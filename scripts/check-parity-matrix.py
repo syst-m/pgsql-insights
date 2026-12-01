@@ -1791,12 +1791,12 @@ def check_d_ids(root, exempt=None):
     that is not the shipped one, the way check_commit_citations does it.
     """
     exempt = D_BARE_EXEMPT if exempt is None else exempt
-    # The two D tables' rows, aggregated over every implementation doc: `cur` resets per file
-    # so a phase file's tail lines cannot be appended to the root doc's §5. For one doc the
-    # tables dict is exactly what the single-file version built.
+    # The two D tables' rows, aggregated over every implementation doc: `cur` resets per
+    # file, seeded from the filename for the two decomposed files (a `# Decisions log` H1
+    # gives D_SECTION_RE no `## 4.` heading to read) and None for every other doc.
     tables = {}
     for _rel, impl in _impl_lines(root):
-        cur = None
+        cur = {"docs/implementation/decisions.md": 4, "docs/implementation/deviations.md": 5}.get(_rel)
         for line in impl:
             m = D_SECTION_RE.match(line)
             if m:
