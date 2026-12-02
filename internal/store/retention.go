@@ -87,7 +87,7 @@ const daySeconds = 86400
 // PurgeReport is what one Purge call measured.
 //
 // It is a struct rather than an error-and-count because the caller is a maintenance
-// loop (and R16.3's `pgsi` subcommand surface, which renders it): the counts are
+// loop (and R11.1's `pgsi` binary, which renders it): the counts are
 // the answer to "did retention run", and a report with zeros is a different answer
 // from a failed call. Every count is a RowsAffected, not an estimate.
 type PurgeReport struct {
