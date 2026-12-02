@@ -43,7 +43,7 @@ without line numbers, and the new cell's numbers (`23`, `40`, `10`) are measurem
 | `cmd/pgsi/main_test.go` | 6 / 6 | — | the six `newRegistry(...)` call sites gain the trailing `collector.SQLConfig{}` argument |
 | `cmd/pgsi/budget_test.go` | 181 / 0 | — | `TestSQLConfigThreadsToTheOpener` (R2.7) and `TestPollCostBudget` (R13.1), with the `r131RoundTripBudget = 40` and `wantWireCollectors = 10` constants |
 | `docs/implementation/phases/phase-2-proposal-r2.7-r13.1.md` | 94 / 0 | 8 / 7 | the proposal; then its four ambiguous d-id mentions spelled out as `§4-D20`/`§5-D20` (that number is defined by both the §4 decisions log and the §5 deviations table, so an unqualified mention of it is ambiguous outside the two tables) and two off-by-one `pgxopener.go` cites corrected (:439 → :440, :449 → :450) |
-| `docs/implementation/phases/phase-2.md` | — | 3 / 3 | rows :171 (R13.1) and :177 (R2.7) rewritten to `**implemented**`; row :36's `cmd/pgsi/main.go:587` retargeted to `:610` |
+| `docs/implementation/phases/phase-2.md` | — | 3 / 3 | rows :171 (R13.1) and :177 (R2.7) rewritten to `**implemented**`; row :36's cmd/pgsi/main.go:587 retargeted to :610 |
 | `docs/implementation/phases/phase-3.md` | — | 1 / 1 | A5's R9.5 row (:89): the three `cmd/pgsi/main.go` cites `194aaa9` shifted are retargeted (:757 → :780, :579 → :602, :736 → :759) and the `(was cmd/pgsi/main.go:362)` exhibit is revved to `d221e4f:cmd/pgsi/main.go:362` |
 | `docs/implementation/phases/phase-2-record-r2.7-r13.1.md` | — | — | this record, in its own commit `696bb85` (amended once to spell its d-id mentions in the section-qualified form the gate requires outside the two D tables) |
 

@@ -32,7 +32,7 @@ Full text at `1b11199:IMPLEMENTATION.md` §3.17; the short version:
   union of what the phase's twelve requirement rows name. Mine: `internal/collector/activity.go`
   (900 l, `49b3210`, last touched `e043850`), `internal/collector/activity_test.go` (985 l,
   `49b3210`, last touched `8099036`), `internal/collector/locks.go` (469 l, `b51ea03`, last touched
-  `e043850`), and the two registry entries at `cmd/pgsi/main.go:1054` and `:1058`. A2's:
+  `e043850`), and the two registry entries at `cmd/pgsi/main.go:1270` and `:1274`. A2's:
   `internal/api/active_queries.go` (274 l, `e6a4921`, last touched `3377848`),
   `internal/api/sessions.go` (335 l, `db265b6`), `internal/api/dto/sessions.go` (317 l, `e6a4921`
   + `c5d1772`), and the two `internal/api/server.go` mounts (`server.go:497`, `:506`) with the two
@@ -62,10 +62,10 @@ Full text at `1b11199:IMPLEMENTATION.md` §3.17; the short version:
      genuinely no code are R10.25 and R10.26 at `19eb117:requirements.md:438` and `:439` — and those two
      rows write their ids bold, `| **R10.25** |`, where R10.1–R10.14 write them plain, so
      `grep '^| R10\.25 '` returns nothing on a file that has the row.
-  2. `cmd/pgsi/main.go:579` builds `api.Config` with six fields and assigns neither
+  2. `cmd/pgsi/main.go:603` builds `api.Config` with six fields and assigns neither
      `ActiveQueries` (`server.go:228`) nor `Terminate` (`server.go:244`), so both of the phase's
      routes answer from their empty defaults (`active_queries.go:117`) in a running binary even
-     though the activity collector is registered at `main.go:1054`. Rowed as §5-D20 in the same
+     though the activity collector is registered at `main.go:1270`. Rowed as §5-D20 in the same
      commit — the same class as §5-D18's store finding: the collector exists, the DTO exists, the route
      exists, and the one line that would connect them was not written.
   3. `internal/api/sessions.go:3` and `:89` cite `19eb117:requirements.md:330` for R4.5; `19eb117:requirements.md:330`
@@ -83,11 +83,11 @@ Full text at `1b11199:IMPLEMENTATION.md` §3.17; the short version:
 
 | Req | File | Status |
 |---|---|---|
-| R4.1 | `internal/collector/activity.go` (A1, `49b3210`), `internal/api/active_queries.go` (A2, `e6a4921`) | **in-progress (A1)** — collector, DTO and route all exist; the missing piece is `cmd/pgsi/main.go:579`, which builds `api.Config` without `ActiveQueries` (`server.go:228`), so a running binary answers from `active_queries.go:117`'s empty source — §5-D20 |
+| R4.1 | `internal/collector/activity.go` (A1, `49b3210`), `internal/api/active_queries.go` (A2, `e6a4921`) | **in-progress (A1)** — collector, DTO and route all exist; the missing piece is `cmd/pgsi/main.go:603`, which builds `api.Config` without `ActiveQueries` (`server.go:228`), so a running binary answers from `active_queries.go:117`'s empty source — §5-D20 |
 | R4.2 | `internal/collector/activity.go:46` (`ActivityInterval`, 15 s), returned by `Descriptor` at `activity.go:284` | **implemented (A1)** — the const is the descriptor's own and `activity_test.go:106` asserts it; the cadence matches the requirement's number exactly, and the UI half of the refresh belongs to R10.8 |
 | R4.3 | `internal/collector/activity.go:624` (`WaitEventCount`), `:650` (`waitCatalogue`), `:673` (`ValidateWaitEvents`), `:690` (`WaitEventRollup`) | **in-progress (A1)** — the rollup and its catalogue validation are built and tested (`activity_test.go:655`, `:689`, `:744`), but `/api/v1/insights/wait-events` is still `api/x-planned-paths.yaml:146` rather than an `openapi.yaml` path, so there is no handler and A6's page reads the active-queries fetcher instead |
 | R4.4 | `internal/collector/activity.go:733` (`BlockingChain`), `:752` (`BlockingChains`), `internal/collector/locks.go` (A1, `b51ea03`) | **implemented (A1)** — built on `pg_catalog.pg_blocking_pids` with the depth cap the requirement names (`activity.go:122`, `MaxChainDepth` 3) and the cycle-cut `activity_test.go:798` pins |
-| R4.5 | `internal/api/sessions.go` (A2, `db265b6`), `internal/api/dto/sessions.go:302` (`TerminateResponse`, mine, `c5d1772`) | **in-progress (A2)** — mounted at `server.go:506` and gated behind the R12.8 vocabulary (`internal/api/actions.go`, `3377848`), but `Config.Terminate` (`server.go:244`) is unset at `main.go:579`, so the endpoint cannot succeed in a running binary — §5-D20 |
+| R4.5 | `internal/api/sessions.go` (A2, `db265b6`), `internal/api/dto/sessions.go:302` (`TerminateResponse`, mine, `c5d1772`) | **in-progress (A2)** — mounted at `server.go:506` and gated behind the R12.8 vocabulary (`internal/api/actions.go`, `3377848`), but `Config.Terminate` (`server.go:244`) is unset at `main.go:603`, so the endpoint cannot succeed in a running binary — §5-D20 |
 | R4.6 | `internal/collector/activity.go:219` (`BackendType`), `:178`–`:180` (the three duration fields) | **implemented (A1)** — idle-in-transaction age is a field separate from active duration and `backend_type` is carried so autovacuum and parallel workers are distinguishable; `activity_test.go:263` and `:392` pin both |
 | R4.7 | `internal/collector/activity.go:224` (`QueryID`), `internal/api/dto/sessions.go:126`, `web/src/pages/ActiveQueries.tsx:137` | **in-progress (A1)** — the id is collected, serialized and rendered as a column, but the requirement's second half — link it to the R3 query detail — is not built, so the id is text with no destination |
 | R4.8 | `internal/collector/activity_test.go:418-423` (`TestActivityDropsRowsWithoutPid`), `:896` (`TestActivitySamples`), `:957` (`TestCollectReturnsSamplesAndNoRows`) | **implemented (A1)** — `activity.go:305-306` names the entry point the requirement's [A] clause calls, and the three tests assert value equality rather than presence, which is what "a card that renders `NaN` passes a presence check and fails this one" is for |
