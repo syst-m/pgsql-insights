@@ -804,6 +804,18 @@ func runServe(args []string) int {
 		cfg.Queries = bundle.queries
 		cfg.Series = bundle.series
 		cfg.QueryDetail = bundle.detail
+		// R3.7's other three rollups, same handle, same defect one field over:
+		// `internal/api/server.go:282-284` declares the three fields and
+		// `internal/store/rollups.go:570-572` proves *Store answers all three, but
+		// nothing assigned them, so a SQLite-backed pgsi served emptyDatabasesSource,
+		// emptyUsersSource and emptyClientAddressesSource on
+		// `api/openapi.yaml:2012`, `api/openapi.yaml:2149` and
+		// `api/openapi.yaml:2273` while holding the rows. The memory profile leaves
+		// all three nil and each accessor applies its documented empty source,
+		// exactly as the four lines above do for theirs.
+		cfg.Databases = bundle.databases
+		cfg.Users = bundle.users
+		cfg.ClientAddresses = bundle.clientAddresses
 		cfg.Tags = bundle.tags
 		// R3.1's extension-presence route, and the one api.Config field not fed by
 		// sinkBundle: NewProbePresenceSource needs the fleet, which openSink has no
@@ -943,6 +955,18 @@ type sinkBundle struct {
 	series  api.QuerySeriesSource
 	detail  api.QueryDetailSource
 	tags    api.TagsSource
+	// R3.7's other three per-dimension rollups — the databases, users and
+	// client-addresses views. `internal/api/server.go:282-284` declares them and
+	// `internal/store/rollups.go:570-572` asserts all three on *Store; the four
+	// fields above got their assigning lines first and these three did not, so a
+	// SQLite-backed process answered three documented routes with their empty
+	// sources. R3.7's fourth rollup is the tags field above. Declared as the api
+	// interface types for the reason the four above are: each assignment stays a
+	// compile-time check that the store satisfies that route's contract.
+	databases       api.DatabasesSource
+	users           api.UsersSource
+	clientAddresses api.ClientAddressesSource
+
 
 	// close is the SQLite handle's Close, nil for the memory profile because a
 	// collector.MemSink owns no file. A func field rather than an io.Closer
@@ -1001,12 +1025,12 @@ func openSink(spec string, cfg store.Config) (sinkBundle, error) {
 	}
 }
 
-// openStoreFile fills all eight fields from one *store.Store, which is the whole
+// openStoreFile fills all eleven fields from one *store.Store, which is the whole
 // point: the sink the scheduler writes to, the gauge /metrics reads, the two
-// catalogue families R9.5 and R9.6 render and the four read routes the API serves
+// catalogue families R9.5 and R9.6 render and the seven read routes the API serves
 // are one handle, opened once, closed once. Splitting the write side from the read side — a store the
 // scheduler fills and a second store the routes read — is the shape the struct's
-// docblock refuses, and it is the shape the four read fields had before this
+// docblock refuses, and it is the shape the seven read fields had before this
 // function filled them: the store existed, the assignment did not.
 //
 // cfg arrives complete except for Path. Path is set here rather than by the
@@ -1022,6 +1046,7 @@ func openStoreFile(path string, cfg store.Config) (sinkBundle, error) {
 	}
 	return sinkBundle{
 		sink: st, storeSize: st, perQuery: st, tagMetrics: st,
+		databases: st, users: st, clientAddresses: st,
 		queries: st, series: st, detail: st, tags: st,
 		close: st.Close,
 	}, nil
