@@ -112,6 +112,7 @@ import { TIME_RANGES, type TimeRange, type UrlState } from "../state/urlState";
 import type { Phase } from "../state/useFleet";
 import { formatDurationMs, formatNumber, formatPercent, formatTimestamp, NULL_VALUE } from "../lib/format";
 import { ColumnMenu, type ColumnDef, useColumnVisibility } from "../components/ColumnMenu";
+import { ShortcutHelp, useKeyboardShortcuts } from "../components/KeyboardShortcuts";
 import { ExtensionNotInstalled } from "../components/ExtensionNotInstalled";
 import { DensityToggle, ROW_HEIGHT, useVirtualWindow, type Density } from "../components/VirtualList";
 import { StatePanel, TAGS_COPY, copyFor, deriveTagsPanelState, type FetchPhase } from "../components/StatePanel";
@@ -120,7 +121,7 @@ import { StatePanel, TAGS_COPY, copyFor, deriveTagsPanelState, type FetchPhase }
  *  measurement, for the reason `web/src/components/VirtualList.tsx:162-165`
  *  gives (a ResizeObserver's first frame is 0, which is the empty-table flash
  *  R10.22's skeleton exists to prevent) and the same value
- *  `web/src/components/QueryTable.tsx:326` defaults its `viewportHeight` prop
+ *  `web/src/components/QueryTable.tsx:330` defaults its `viewportHeight` prop
  *  to — the app's windowed tables all window against one height. */
 const VIEWPORT_HEIGHT = 640;
 
@@ -182,7 +183,7 @@ export function TagsPage(props: TagsPageProps): ReactElement {
   // The params-identity contract every page in this tree observes: the hook
   // puts `params` in `load`'s dep list, so a fresh object per render is a
   // refetch per render, and since `load` calls `setState` that is a render
-  // loop, not merely an extra request. `Fleet.tsx:45-47` states it; every page
+  // loop, not merely an extra request. `Fleet.tsx:47-49` states it; every page
   // since has memoised for the same reason.
   const params = useMemo(() => tagsParamsFrom(state), [state]);
   const { state: data, refresh } = useTagsFetch(props.cfg, params);
@@ -191,7 +192,7 @@ export function TagsPage(props: TagsPageProps): ReactElement {
   // named fixture without a fetch; before the first response lands the contract
   // fixture is what is on screen, as on every other page. These two are plain
   // consts, not hooks, but they moved up with `useColumnVisibility` for the
-  // reason `web/src/pages/ActiveQueries.tsx:163-168` gives for its own file: the
+  // reason `web/src/pages/ActiveQueries.tsx:164-169` gives for its own file: the
   // comment below claims every hook sits above the early return, and `columns`
   // did not — a render that turned a malformed URL into a valid one rendered
   // more hooks than the render before it and threw.
@@ -200,8 +201,8 @@ export function TagsPage(props: TagsPageProps): ReactElement {
   const columns = useColumnVisibility({ viewId: "tags", columns: TAG_COLUMNS });
 
   // R10.18's two halves, from the one primitive the requirement is satisfied
-  // through elsewhere: `web/src/pages/Queries.tsx:386` holds `density` as page
-  // state and hands it to `QueryTable`, and `web/src/pages/ActiveQueries.tsx:191`
+  // through elsewhere: `web/src/pages/Queries.tsx:388` holds `density` as page
+  // state and hands it to `QueryTable`, and `web/src/pages/ActiveQueries.tsx:192`
   // does the same. `useVirtualWindow` is a hook, so it belongs above the early
   // return with the rest of them; `density` and `scrollTop` are its two inputs
   // and `onScroll` is how the scroll container feeds the second one.
@@ -218,9 +219,21 @@ export function TagsPage(props: TagsPageProps): ReactElement {
     scrollTop,
   });
 
+  // R10.25's keyboard layer. The row track is the whole payload, not the
+  // windowed slice: `j` has to be able to reach a tag the virtual window has not
+  // mounted, and scrolling it into view is what makes the window mount it.
+  // `Enter` has nothing to open — a tag rollup row has no detail route — so the
+  // hook no-ops it.
+  const kb = useKeyboardShortcuts({
+    rows: resp.data.map((r) => r.tagHash),
+    timeRanges: TIME_RANGES,
+    timeRange: state.range,
+    onTimeRangeChange: (range) => props.onPatch({ range }),
+  });
+
   // Every hook is above this line, because `tagsParamsFrom` can return `null`
   // and the early return below has to come after them — the rule
-  // `Fleet.tsx:64-65` states and `QueryDetail.tsx`'s no-such-query frame follows.
+  // `Fleet.tsx:66-67` states and `QueryDetail.tsx`'s no-such-query frame follows.
   if (params === null) return <NoCluster {...props} />;
 
   const panel = deriveTagsPanelState({
@@ -289,7 +302,7 @@ export function TagsPage(props: TagsPageProps): ReactElement {
             mounted. The table is the page's own — `TagRow` needs props the
             generic div renderer cannot pass — which is why this page takes the
             hook and renders its own `<table>`, the way
-            `web/src/components/QueryTable.tsx:345` does. */}
+            `web/src/components/QueryTable.tsx:349` does. */}
         <div
           className="table-wrap"
           onScroll={onScroll}
@@ -316,7 +329,12 @@ export function TagsPage(props: TagsPageProps): ReactElement {
                 </tr>
               )}
               {resp.data.slice(win.start, win.end).map((row) => (
-                <TagRow key={row.tagHash} row={row} columns={columns.visible} />
+                <TagRow
+                  key={row.tagHash}
+                  row={row}
+                  columns={columns.visible}
+                  cursor={kb.cursor === row.tagHash}
+                />
               ))}
               {win.padBottom > 0 && (
                 <tr className="virtual-spacer" aria-hidden="true">
@@ -327,6 +345,8 @@ export function TagsPage(props: TagsPageProps): ReactElement {
           </table>
         </div>
       </section>
+
+      {kb.helpOpen && <ShortcutHelp onClose={() => kb.setHelpOpen(false)} />}
     </div>
   );
 }
@@ -400,14 +420,22 @@ function PageHeader({
 function TagRow({
   row,
   columns,
+  cursor = false,
 }: {
   row: TagView;
   /** The visible column keys, in order — `useColumnVisibility`'s output, the
    *  same shape `QueryTableProps.columns` takes. */
   columns: readonly string[];
+  /** R10.25's keyboard cursor, resolved by the caller to a boolean for this row
+   *  so the row can carry `aria-selected` without knowing what a cursor is. */
+  cursor?: boolean;
 }): ReactElement {
   return (
-    <tr data-tag-hash={row.tagHash}>
+    <tr
+      data-tag-hash={row.tagHash}
+      data-shortcut-row={row.tagHash}
+      aria-selected={cursor || undefined}
+    >
       {columns.map((key) => (
         <td key={key} className={numericCol(key) ? "num" : undefined}>
           {cell(row, key)}

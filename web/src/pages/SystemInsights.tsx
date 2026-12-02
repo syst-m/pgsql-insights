@@ -298,7 +298,7 @@ export function summaryCardValue(
  *  this replaces is what made `cpu` answer `R5.2`). `R5.10` for the one card
  *  with no group (R5.1's [A] clause sources Log errors from log ingestion) —
  *  which is what R10.4's marker names as the pending source.
- *  `web/src/components/QueryTable.tsx:488` passes the same kind of string
+ *  `web/src/components/QueryTable.tsx:493` passes the same kind of string
  *  (`source="R7.1"`). */
 export function cardSource(card: SummaryCard): string {
   if (card.group === null) return "R5.10";
@@ -401,7 +401,7 @@ export function SystemInsightsPage(props: SystemInsightsPageProps): ReactElement
   const { state } = props;
 
   // Every hook above every early return — the rule
-  // `web/src/pages/WaitEvents.tsx:107-109` states after Active Queries was
+  // `web/src/pages/WaitEvents.tsx:108-110` states after Active Queries was
   // bitten by it: a render that turns a malformed URL into a valid one renders
   // more hooks than the render before it and throws.
   const cluster = useMemo(
@@ -430,7 +430,7 @@ export function SystemInsightsPage(props: SystemInsightsPageProps): ReactElement
 
   const panel = deriveSystemPanelState({ phase, system });
   // R10.22's composed body for `partial` comes from `copyFor` with the payload as
-  // its source — the same call `web/src/pages/Tags.tsx:235` makes for its own
+  // its source — the same call `web/src/pages/Tags.tsx:248` makes for its own
   // table — so the page never re-types a sentence `StatePanel` already owns.
   const bannerCopy = copyFor(
     panel,
@@ -494,7 +494,7 @@ export function SystemInsightsPage(props: SystemInsightsPageProps): ReactElement
 
 /* ── header ─────────────────────────────────────────────────────────────────── */
 
-/** The header block, in the shape `web/src/pages/WaitEvents.tsx:204-232` gives
+/** The header block, in the shape `web/src/pages/WaitEvents.tsx:220-248` gives
  *  it: crumb, title, then the R10.21 stamp with the absolute UTC on hover.
  *
  *  No refresh indicator. R10.8's widget prints a poll interval, and this page has
@@ -529,7 +529,7 @@ function PageHeader({
         <h1 className="page-title">System Insights</h1>
         {/* R10.21's pair: the local rendering in the text, the absolute UTC in
             the hover title, both from the one `meta.generatedAt` field — the
-            shape `web/src/pages/WaitEvents.tsx:223` gives it. With no payload
+            shape `web/src/pages/WaitEvents.tsx:239` gives it. With no payload
             there is no timestamp to stamp, so the title is absent rather than
             empty, and the text carries the sentence that says why. */}
         <p
@@ -547,7 +547,7 @@ function PageHeader({
 
 /** The URL names no cluster, or names one that is not a namespace/name pair.
  *
- *  Same shape as `web/src/pages/WaitEvents.tsx:235-240`'s `NoCluster`, with this
+ *  Same shape as `web/src/pages/WaitEvents.tsx:251-256`'s `NoCluster`, with this
  *  route's sentence: R10.10's page is per-cluster (`web/src/routes.ts:288`'s
  *  `scope: "cluster"`), because R5.1's cards and R5.7's instances are both
  *  computed per cluster and neither has a fleet-wide form. */

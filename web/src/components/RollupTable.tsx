@@ -187,6 +187,9 @@ export interface RollupTableProps<T extends RollupRow> {
   /** The `<caption>` text: the table's accessible name, spelled with the
    *  cluster the rows belong to. */
   caption: string;
+  /** R10.25's keyboard cursor — the row `j`/`k` is on, marked with the
+   *  `aria-selected` that `web/src/styles/base.css:255` already styles. */
+  cursor?: string | null;
   /** R10.18's density, defaulted rather than hoisted to the page: the toggle
    *  and the `data-density` attribute are both the table's, so the value they
    *  share is too. `Tags.tsx:208` keeps it in its page only because
@@ -213,6 +216,7 @@ export function RollupTable<T extends RollupRow>({
   cellFor,
   rowKey,
   caption,
+  cursor = null,
   defaultDensity = "compact",
 }: RollupTableProps<T>): ReactElement {
   const columns = useColumnVisibility({ viewId: subject, columns: allColumns });
@@ -268,7 +272,12 @@ export function RollupTable<T extends RollupRow>({
               </tr>
             )}
             {rows.slice(win.start, win.end).map((row) => (
-              <tr key={rowKey(row)} data-rollup-row={rowKey(row)}>
+              <tr
+                key={rowKey(row)}
+                data-rollup-row={rowKey(row)}
+                data-shortcut-row={rowKey(row)}
+                aria-selected={cursor === rowKey(row) || undefined}
+              >
                 {columns.visible.map((key) => (
                   <td key={key} className={isNumericColumn(key) ? "num" : undefined}>
                     {cellFor(row, key)}

@@ -152,7 +152,7 @@ export function QueryDetailPage(props: QueryDetailPageProps): ReactElement {
   // shadow this exported one and drop the two optionals A3 ruled on.
   const { state: detail } = useQueryDetail(props.cfg, params);
   // The payload is the prop when a caller has one, the fetched detail once the
-  // hook has one, the fixture otherwise — `Fleet.tsx:45-47`'s three lines, in the
+  // hook has one, the fixture otherwise — `Fleet.tsx:47-49`'s three lines, in the
   // order the other pages use.
   const view: QueryDetailView = props.fixtureOverride ?? detail.detail ?? FIXTURE_QUERY_DETAIL;
 
@@ -173,7 +173,7 @@ export function QueryDetailPage(props: QueryDetailPageProps): ReactElement {
     seriesData.series?.data.find((entry) => entry.fingerprint === view.fingerprint);
 
   // Every hook above runs before this return: a hook below an early return is a
-  // different hook count between renders, which is the rule `Fleet.tsx:64-65`
+  // different hook count between renders, which is the rule `Fleet.tsx:66-67`
   // states for its column menu. A detail URL with no fingerprint has nothing to
   // render and no fixture to render either — `useQueryDetail` answers `idle` for
   // null params and never fetches (`useQueryDetail.ts:123-127`), so the page says

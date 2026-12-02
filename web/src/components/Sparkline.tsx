@@ -83,7 +83,7 @@
  *     chart, so the absence is written down instead of shipped as a disabled
  *     control.
  *   - **click-through**: none. In the table cell the row is the link —
- *     `QueryTable.tsx:452` says so for the row and `LoadBars.test.tsx:54` proves
+ *     `QueryTable.tsx:457` says so for the row and `LoadBars.test.tsx:54` proves
  *     the same rule for a chart inside a cell — so a sparkline is content of the
  *     row, not a second target; in the framed case it is one of five multiples
  *     under one title, none of which has anywhere to go.

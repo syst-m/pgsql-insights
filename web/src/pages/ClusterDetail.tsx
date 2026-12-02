@@ -41,7 +41,7 @@
  * renders a whole list can hand it over entire without tripping the cap; a
  * page that wants 80 needs a paging story, and that ask predates this wiring.
  *
- * The `querySeries` prop stays as the caller's override — `Fleet.tsx:44-47`'s
+ * The `querySeries` prop stays as the caller's override — `Fleet.tsx:46-49`'s
  * shape, prop first, then the fetched payload, then the contract fixture so the
  * chart has something to render before the first response lands — and in
  * fixture mode both fetchers ignore their params entirely (`client.ts:468-471`
@@ -84,7 +84,7 @@ const TABS: readonly { key: ClusterTab; label: string }[] = [
  *
  *  `querySeries` is the caller's copy of the R8.11 batch, and it is optional
  *  because the page no longer needs one handed to it: the page calls
- *  `useQuerySeries` itself, which is `Fleet.tsx:44-47`'s pattern and the same
+ *  `useQuerySeries` itself, which is `Fleet.tsx:46-49`'s pattern and the same
  *  shape `QueryDetailPageProps` uses for R10.7's chart. A caller that has a
  *  batch — the visual suite, a test, a parent that already fetched one — passes
  *  it here and the page uses that instead of its own; the header's "where the
@@ -113,7 +113,7 @@ export interface ClusterDetailPageProps extends PageProps {
 export function ClusterDetailPage(props: ClusterDetailPageProps) {
   // Every hook runs above the unknown-cluster return: a hook below an early
   // return is a different hook count between renders, which is the rule
-  // `Fleet.tsx:64-65` states for its column menu.
+  // `Fleet.tsx:66-67` states for its column menu.
   //
   // The two memos are the caller half of the params contract — `useQueries.ts:22-28`
   // says it outright ("a page passing params has to do the same to them"):

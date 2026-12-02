@@ -182,7 +182,7 @@ describe("WaitEventsPage — the drill follows the chart", () => {
   it("marks an unrecognised pair in the cell, not only on the bar", () => {
     // The bucket is chosen *from* the flag, so the row has to repeat the
     // qualification — the `?` + "Not in pg_wait_events" treatment the Active
-    // Queries page gives the same cell (`web/src/pages/ActiveQueries.tsx:656-663`).
+    // Queries page gives the same cell (`web/src/pages/ActiveQueries.tsx:678-685`).
     const { container } = renderPage({
       fixtureOverride: respWith([rowWith(LOCK, { unknownWaitEvent: true })]),
     });

@@ -250,7 +250,7 @@ describe("DatabasesPage — R10.12's named states", () => {
 
   it("renders the contract fixture while the first fetch is in flight", () => {
     // `props.fixtureOverride ?? data.databases ?? FIXTURE_DATABASES`
-    // (`Databases.tsx:129`): with no override and a slow client the payload on
+    // (`Databases.tsx:130`): with no override and a slow client the payload on
     // screen is the contract fixture, so the page never blanks mid-fetch. The
     // assertion is the fixture's own row count.
     const { container } = renderPage({
@@ -274,7 +274,7 @@ describe("DatabasesPage — R10.12's named states", () => {
     expect(panel).not.toBeNull();
     expect(panel?.textContent).toContain("pg_stat_statements is not installed");
     // The prop the page passes is `params.cluster` — the name half of the pair,
-    // not the `namespace/name` string the URL carries (`Databases.tsx:156`) — so
+    // not the `namespace/name` string the URL carries (`Databases.tsx:167`) — so
     // that is what the screen names, and asserting the full pair would fail.
     expect(panel?.textContent).toContain("open-webui-pg");
     // R3.15's four steps, from the shared component rather than a copy.
@@ -334,13 +334,13 @@ describe("DatabasesPage — R10.12's named states", () => {
 
   it("shows the contract fixture under the partial copy when the first fetch fails", async () => {
     // The consequence of `props.fixtureOverride ?? data.databases ??
-    // FIXTURE_DATABASES` (`Databases.tsx:129`) read together with
+    // FIXTURE_DATABASES` (`Databases.tsx:130`) read together with
     // `deriveDatabasesPanelState:369`'s `phase === "error"` arm, which returns
     // `"error"` only when the payload is `null`: the fallback makes the payload
     // never `null`, so a page with no override cannot render the error panel at
     // all — a failed fetch renders the fixture rows under the partial copy.
     //
-    // That is the same shape `Tags.tsx:237-263` ships and the reason
+    // That is the same shape `Tags.tsx:250-276` ships and the reason
     // `Tags.test.tsx` has no error-state render test: the state exists in the
     // union and in `DATABASES_COPY.error`, and the render path to it is closed by
     // the fallback. Asserting the reachable behaviour (fixture + partial banner)
@@ -436,7 +436,7 @@ describe("databasesParamsFrom", () => {
 
   it("leaves db and sort unmapped", () => {
     // `db` reads oddly on a by-database rollup and the page does not set it
-    // (`Databases.tsx:291-299`'s reason); `UrlState.SortKey` names the *fleet*
+    // (`Databases.tsx:305-313`'s reason); `UrlState.SortKey` names the *fleet*
     // table's columns and none of them is a database column.
     const params = databasesParamsFrom(
       { ...DEFAULT_STATE, page: "databases", cluster: CLUSTER_ID, sort: "tps" },
@@ -583,7 +583,7 @@ describe("useDatabasesFetch — the R10.22 envelope (S96/S97)", () => {
 
   it("holds the rows and flags refreshing when the same subject refetches", async () => {
     // The other half of the key. The page memoises `params` with
-    // `useMemo(..., [state])` (`Databases.tsx:121`), so patching any *other* URL
+    // `useMemo(..., [state])` (`Databases.tsx:122`), so patching any *other* URL
     // param hands over a new object for the same cluster; that must refetch
     // without blanking the table.
     const held = holdFetch();
