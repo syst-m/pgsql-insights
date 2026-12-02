@@ -22,6 +22,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/signal"
 	"strings"
@@ -636,6 +637,14 @@ func runServe(args []string) int {
 	var disc *discovery.Discoverer
 	discDone := make(chan error, 1)
 	schedDone := make(chan error, 1)
+	// retentionDone closes when runRetention returns. It is a struct channel and
+	// not a third error channel like the two above it because there is no error to
+	// carry: runRetention logs its own failures and exits only on cancellation, so
+	// an error channel it could only ever send nil through would make the drain
+	// below an assertion that cannot fail. The channel's whole job is ordering — it
+	// is what guarantees the deferred bundle.close() cannot close the SQLite handle
+	// while a Purge is in flight on it.
+	retentionDone := make(chan struct{})
 	if *sf.discover {
 		kc, err := kube.New(sf.kubeConfig())
 		if err != nil {
@@ -805,6 +814,18 @@ func runServe(args []string) int {
 		cfg.Series = bundle.series
 		cfg.QueryDetail = bundle.detail
 		cfg.Tags = bundle.tags
+		// R3.7's other three rollups, same handle, same defect one field over:
+		// `internal/api/server.go:282-284` declares the three fields and
+		// `internal/store/rollups.go:570-572` proves *Store answers all three, but
+		// nothing assigned them, so a SQLite-backed pgsi served emptyDatabasesSource,
+		// emptyUsersSource and emptyClientAddressesSource on
+		// `api/openapi.yaml:2012`, `api/openapi.yaml:2149` and
+		// `api/openapi.yaml:2273` while holding the rows. The memory profile leaves
+		// all three nil and each accessor applies its documented empty source,
+		// exactly as the four lines above do for theirs.
+		cfg.Databases = bundle.databases
+		cfg.Users = bundle.users
+		cfg.ClientAddresses = bundle.clientAddresses
 		// R3.1's extension-presence route, and the one api.Config field not fed by
 		// sinkBundle: NewProbePresenceSource needs the fleet, which openSink has no
 		// handle on, so it is built here rather than added to the bundle. The sink is
@@ -837,6 +858,29 @@ func runServe(args []string) int {
 		go func() {
 			schedDone <- sched.Run(ctx, func() []collector.Target { return collectTargets(disc.Inventory()) })
 		}()
+		// R3.14's retention loop, on the same ctx as the other two loops. This is
+		// Purge's first non-test caller: the function existed with 12 tests in
+		// internal/store/retention_test.go and nothing in the binary ever called
+		// it, so a running SQLite process accumulated rows forever and R3.14's
+		// retention window and R13.5's byte ceiling were both enforced only by
+		// whatever a test happened to invoke.
+		//
+		// It is gated on bundle.store rather than on the branch it sits in, because
+		// the two store profiles differ here even though the branch does not: the
+		// memory profile has no *store.Store at all (a collector.MemSink owns no
+		// file, and R13.5's ring eviction inside MemSink is that profile's whole
+		// retention story), so Purge would have nothing to purge and the loop would
+		// log a zero report once a day for a store that does not exist. The
+		// else-branch close below covers the --discover=false case, where openSink
+		// never ran and there is no bundle to gate on.
+		if bundle.store != nil {
+			go func() {
+				defer close(retentionDone)
+				runRetention(ctx, bundle.store, defaultRetentionInterval, log)
+			}()
+		} else {
+			close(retentionDone)
+		}
 	} else {
 		// D9's `api` role: no fleet, so New gives the server a source-less
 		// Readiness that turns true once the socket opens (R8.7(ii)).
@@ -846,6 +890,11 @@ func runServe(args []string) int {
 		// needs a value for the same reason discDone does, and Run's error is the
 		// one thing this branch can guarantee.
 		schedDone <- nil
+		// Same rule for the retention loop: this branch never reaches openSink, so
+		// there is no store to purge and no goroutine to wait for. Closing it here
+		// is what lets the drain below be unconditional rather than a second copy of
+		// the branch above.
+		close(retentionDone)
 	}
 
 	srv := api.New(cfg)
@@ -874,10 +923,75 @@ func runServe(args []string) int {
 			return 1
 		}
 	}
+	// Joined last because it is the last loop started, and joined at all because of
+	// what happens on the way out: bundle.close() is deferred at the top of the
+	// discovery branch, so it runs the instant this function returns. Without the
+	// join, a Purge still in flight would find its database handle closed under it
+	// — an error that used to be unreachable only because nothing called Purge.
+	<-retentionDone
 	if serveErr != nil {
 		return 1
 	}
 	return 0
+}
+
+// runRetention is the maintenance loop Store.Purge's docblock promises ("the
+// caller is a maintenance loop") and that no file in the repo provided: Purge
+// existed with tests in internal/store/retention_test.go and no non-test caller,
+// so a running SQLite process never expired rows and never enforced R13.5's
+// ceiling through the store.
+//
+// Purge runs first and the wait comes after it, rather than the loop starting on
+// a time.Ticker. A ticker fires its first tick one interval after it starts, so
+// a pod that restarts more often than the cadence — a daily interval on a pod
+// that lives six hours — never runs the pass in its lifetime. Purging at start
+// makes the first round immediate and costs one extra pass per restart, which is
+// the pass R3.14's window is enforced by either way.
+//
+// It returns without an error value because there is no error to return: Purge's
+// own failure is logged inside the loop, and the only way out of the for is a
+// cancelled ctx. That is why runServe joins a closed chan struct{} rather than a
+// chan error — an error channel this function could only ever send nil through
+// would make the receive an assertion that cannot fail.
+func runRetention(ctx context.Context, st *store.Store, interval time.Duration, log *slog.Logger) {
+	for {
+		report, err := st.Purge(ctx)
+		if err != nil {
+			// context.Canceled is the shutdown case: a Purge interrupted mid-call
+			// by the signal ctx is not a retention failure. The suppression matches
+			// the one runServe applies to the discovery and scheduler drains, which
+			// log every error but that one.
+			if !errors.Is(err, context.Canceled) {
+				log.Error("retention purge", "error", err.Error())
+			}
+		} else {
+			// Every field of the report, not a subset: the counts are the answer to
+			// "did retention run", and a report logged with two of its ten fields
+			// present is a log line that cannot be audited against the struct.
+			log.Info("retention purge",
+				"rollups_deleted", report.RollupsDeleted,
+				"evicted_rollups", report.EvictedRollups,
+				"plans_deleted", report.PlansDeleted,
+				"changes_deleted", report.ChangesDeleted,
+				"sink_deleted", report.SinkDeleted,
+				"latency_samples_deleted", report.LatencySamplesDeleted,
+				"queries_deleted", report.QueriesDeleted,
+				"bytes_before", report.BytesBefore,
+				"bytes_after", report.BytesAfter,
+				"window", report.Window.String(),
+			)
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		timer := time.NewTimer(interval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+	}
 }
 
 // defaultStoreProfile is --store's default value: §3.4:219's memory profile,
@@ -896,6 +1010,26 @@ const defaultStoreProfile = "memory"
 // — so this is the third copy of an existing agreement, not a new one. A future
 // --store-path flag would replace it rather than contradict it.
 const defaultStoreFile = "/var/lib/pgsi/store.db"
+
+// defaultRetentionInterval is how often runServe re-runs Store.Purge.
+//
+// A constant and not a flag, because §3.4:222 names three retention knobs
+// (retention.statementSnapshots, retention.plans, retention.maxBytes) and none of
+// the three is a purge cadence. A --retention-interval flag would be a config
+// surface the spec does not have, and every serve flag needs its row in config.go's
+// R11.8 table — which is exactly where a flag with no requirement behind it gets
+// caught, by config_test.go's TestEveryRowCitesARequirement.
+//
+// The value is the daily cadence retention.go's own eviction-pass argument assumes:
+// "The expire pass therefore does not VACUUM (a daily rewrite of a 1 GiB file to
+// make room the next insert would reuse anyway is cost without a consumer)"
+// (internal/store/retention.go:62). That sentence prices one VACUUM a day, so
+// running the pass that contains the VACUUM more often than daily would be paying
+// more often than the file's own reasoning says to. The expire half is four DELETEs
+// and an orphan pass and would tolerate an hourly cadence; the eviction half
+// VACUUMs, and the two halves share one function, so the cadence is set by the
+// expensive half.
+const defaultRetentionInterval = 24 * time.Hour
 
 // sinkBundle is one store resolved into every api.Config field that reads it.
 //
@@ -943,6 +1077,31 @@ type sinkBundle struct {
 	series  api.QuerySeriesSource
 	detail  api.QueryDetailSource
 	tags    api.TagsSource
+
+	// R3.7's other three per-dimension rollups — the databases, users and
+	// client-addresses views. `internal/api/server.go:282-284` declares them and
+	// `internal/store/rollups.go:570-572` asserts all three on *Store; the four
+	// fields above got their assigning lines first and these three did not, so a
+	// SQLite-backed process answered three documented routes with their empty
+	// sources. R3.7's fourth rollup is the tags field above. Declared as the api
+	// interface types for the reason the four above are: each assignment stays a
+	// compile-time check that the store satisfies that route's contract.
+	databases       api.DatabasesSource
+	users           api.UsersSource
+	clientAddresses api.ClientAddressesSource
+
+	// store is the *store.Store behind the two sqlite profiles, nil for the memory
+	// profile because a collector.MemSink is not a store.Store. Every other field
+	// here is a narrower interface over the same object — collector.Sink,
+	// metrics.StoreSizer, the two catalogue families, the read routes — and the one
+	// method on that object that belongs to none of those interfaces, Purge
+	// (R3.14's retention pass), consequently had no caller outside
+	// internal/store/retention_test.go. runRetention takes this field as its
+	// argument. It is a declared field rather than a type assertion off `sink` for
+	// the reason the docblock above gives for the four read views: an assertion
+	// degrades silently to "no store" the day a second collector.Sink implementation
+	// appears, and a nil check on a declared field cannot.
+	store *store.Store
 
 	// close is the SQLite handle's Close, nil for the memory profile because a
 	// collector.MemSink owns no file. A func field rather than an io.Closer
@@ -1001,12 +1160,12 @@ func openSink(spec string, cfg store.Config) (sinkBundle, error) {
 	}
 }
 
-// openStoreFile fills all eight fields from one *store.Store, which is the whole
+// openStoreFile fills all eleven fields from one *store.Store, which is the whole
 // point: the sink the scheduler writes to, the gauge /metrics reads, the two
-// catalogue families R9.5 and R9.6 render and the four read routes the API serves
+// catalogue families R9.5 and R9.6 render and the seven read routes the API serves
 // are one handle, opened once, closed once. Splitting the write side from the read side — a store the
 // scheduler fills and a second store the routes read — is the shape the struct's
-// docblock refuses, and it is the shape the four read fields had before this
+// docblock refuses, and it is the shape the seven read fields had before this
 // function filled them: the store existed, the assignment did not.
 //
 // cfg arrives complete except for Path. Path is set here rather than by the
@@ -1023,6 +1182,7 @@ func openStoreFile(path string, cfg store.Config) (sinkBundle, error) {
 	return sinkBundle{
 		sink: st, storeSize: st, perQuery: st, tagMetrics: st,
 		queries: st, series: st, detail: st, tags: st,
+		databases: st, users: st, clientAddresses: st,
 		close: st.Close,
 	}, nil
 }

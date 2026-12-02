@@ -72,6 +72,8 @@ import { listParamsFrom, useQueries } from "../state/useQueries";
 import { seriesParamsFor, useQuerySeries } from "../state/useQuerySeries";
 import { formatTimestamp } from "../lib/format";
 import { ColumnMenu, useColumnVisibility } from "../components/ColumnMenu";
+import { SEARCH_ATTR } from "../components/KeyboardShortcuts";
+import { ShortcutHelp, useKeyboardShortcuts } from "../components/KeyboardShortcuts";
 import { ExtensionNotInstalled } from "../components/ExtensionNotInstalled";
 import { QUERY_COLUMNS, QueryTable, isQuerySortKey, type QuerySortKey } from "../components/QueryTable";
 import { DensityToggle, type Density } from "../components/VirtualList";
@@ -315,7 +317,7 @@ export function QueriesPage(props: QueriesPageProps) {
   const { state, onPatch } = props;
 
   // The swap the previous comment on these lines documented for three rounds,
-  // and it is `Fleet.tsx:45-47` verbatim in shape: the page calls the hook, the
+  // and it is `Fleet.tsx:47-49` verbatim in shape: the page calls the hook, the
   // prop still wins, and the contract fixture is what's on screen before the
   // first response lands. `listParams` is memoised because
   // `useQueries.ts:22-28` makes params identity load identity — "a caller that
@@ -385,6 +387,18 @@ export function QueriesPage(props: QueriesPageProps) {
   // persisted-settings story (R10.20's) and no URL story, so it lives here.
   const [density, setDensity] = useState<Density>("compact");
 
+  // R10.25's keyboard layer. The row track is `rows` — the filtered set the table
+  // renders — and `Enter` runs the same `patch` the row's own link does, so the
+  // keyboard opens a query into the same URL the mouse does rather than a second,
+  // keyboard-only navigation model.
+  const kb = useKeyboardShortcuts({
+    rows: rows.map((r) => r.fingerprint),
+    onOpen: (fingerprint) => patch({ page: "query-detail", row: fingerprint }),
+    timeRanges: TIME_RANGES,
+    timeRange: state.range,
+    onTimeRangeChange: (range) => patch({ range }),
+  });
+
   // R10.12's full-panel states replace the body with header + panel, as Fleet
   // does — with one asymmetry. `unavailable` is on this list and not on
   // Fleet's, and that is R10.27's wording: the not-installed screen is "a
@@ -413,7 +427,7 @@ export function QueriesPage(props: QueriesPageProps) {
 
   // The banner half: `partial` only, and from the response rather than from
   // `rows` — a filter is a view over the served set, not a smaller response
-  // (the same distinction `Fleet.tsx:66` draws).
+  // (the same distinction `Fleet.tsx:68` draws).
   const bannerCopy = copyFor(panel, { meta: resp.meta, data: resp.queries }, QUERY_COPY, QUERY_NOUN);
 
   return (
@@ -441,6 +455,7 @@ export function QueriesPage(props: QueriesPageProps) {
         <QueryTable
           rows={rows}
           columns={columns.visible}
+          cursor={kb.cursor}
           series={series}
           sort={sort}
           dir={state.dir}
@@ -449,6 +464,8 @@ export function QueriesPage(props: QueriesPageProps) {
           density={density}
         />
       </section>
+
+      {kb.helpOpen && <ShortcutHelp onClose={() => kb.setHelpOpen(false)} />}
     </div>
   );
 }
@@ -531,6 +548,7 @@ function FilterRow({
       <label className="field grow">
         <span className="field-label">Search</span>
         <input
+          {...{ [SEARCH_ATTR]: "" }}
           type="search"
           value={filters.q}
           placeholder="normalized query text"

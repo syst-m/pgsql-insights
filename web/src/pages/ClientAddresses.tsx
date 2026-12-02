@@ -70,6 +70,7 @@ import { TIME_RANGES, type TimeRange, type UrlState } from "../state/urlState";
 import type { Phase } from "../state/useFleet";
 import { formatTimestamp } from "../lib/format";
 import type { ColumnDef } from "../components/ColumnMenu";
+import { ShortcutHelp, useKeyboardShortcuts } from "../components/KeyboardShortcuts";
 import { ExtensionNotInstalled } from "../components/ExtensionNotInstalled";
 import {
   CLIENT_ADDRESSES_COPY,
@@ -101,7 +102,7 @@ export const CLIENT_ADDRESS_COLUMNS: readonly ColumnDef[] = [
 
 export type ClientAddressesPageProps = PageProps<Envelope<ClientAddressView>> & {
   /** R3.1's per-database presence, for the R10.27 screen. Same reasoning as
-   *  `Databases.tsx:105-110`: the rollup is computed from the query store, which
+   *  `Databases.tsx:106-111`: the rollup is computed from the query store, which
    *  is what `pg_stat_statements` feeds, so an empty set is ambiguous, the
    *  envelope does not carry the answer, and the prop defaults to *unknown*. */
   extensionInstalled?: boolean;
@@ -110,7 +111,7 @@ export type ClientAddressesPageProps = PageProps<Envelope<ClientAddressView>> & 
 export function ClientAddressesPage(props: ClientAddressesPageProps): ReactElement {
   const { state } = props;
 
-  // The params-identity contract (`Fleet.tsx:45-47`): a fresh params object per
+  // The params-identity contract (`Fleet.tsx:47-49`): a fresh params object per
   // render is a refetch per render, and `load` calls `setState`, so it is a
   // render loop rather than merely an extra request.
   const params = useMemo(() => clientAddressesParamsFrom(state), [state]);
@@ -122,6 +123,16 @@ export function ClientAddressesPage(props: ClientAddressesPageProps): ReactEleme
   const resp: Envelope<ClientAddressView> =
     props.fixtureOverride ?? data.clientAddresses ?? FIXTURE_CLIENT_ADDRESSES;
   const phase: FetchPhase = props.fixtureOverride !== undefined ? "ready" : data.phase;
+
+  // R10.25's keyboard layer. One row per client address, so the row track is the
+  // payload itself. `Enter` has nothing to open — an address rollup has no detail
+  // route — so the hook no-ops it.
+  const kb = useKeyboardShortcuts({
+    rows: resp.data.map((r) => r.clientAddress),
+    timeRanges: TIME_RANGES,
+    timeRange: state.range,
+    onTimeRangeChange: (range) => props.onPatch({ range }),
+  });
 
   // Every hook is above this line; `clientAddressesParamsFrom` can return `null`
   // and the early return has to come after them.
@@ -143,7 +154,7 @@ export function ClientAddressesPage(props: ClientAddressesPageProps): ReactEleme
   );
 
   // R10.27's first-class screen, then R10.12's named states, then the table —
-  // the order `Tags.tsx:237-263` uses and the reason it gives there.
+  // the order `Tags.tsx:250-276` uses and the reason it gives there.
   if (panel === "unavailable") {
     return (
       <div className="page" data-page="client-addresses">
@@ -187,7 +198,10 @@ export function ClientAddressesPage(props: ClientAddressesPageProps): ReactEleme
         cellFor={cell}
         rowKey={(row) => row.clientAddress}
         caption={`Client addresses reported for ${params.namespace}/${params.cluster}`}
+        cursor={kb.cursor}
       />
+
+      {kb.helpOpen && <ShortcutHelp onClose={() => kb.setHelpOpen(false)} />}
     </div>
   );
 }
@@ -281,7 +295,7 @@ export function cell(row: ClientAddressView, key: string): ReactElement | string
  *  rule, and the route is `scope: "cluster"` (`routes.ts:271`), so there is no
  *  fleet-wide form to fall back to.
  *
- *  `db` and `sort` are unmapped for the reasons `Databases.tsx:291-299` gives for
+ *  `db` and `sort` are unmapped for the reasons `Databases.tsx:305-313` gives for
  *  its own params (`UrlState` has no per-database filter field and its `SortKey`
  *  names the *fleet* table's columns); `limit`/`cursor` are paging, which no page
  *  owns yet. There is no `clientAddress` param to map either: all three rollup

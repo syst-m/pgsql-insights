@@ -253,8 +253,8 @@ export type QueryLoadSeriesKey = "exec" | "io";
  *  multi-series chart paints with was never anyone's check. The header alone
  *  can't be the check: it is the thing being asserted.
  *
- *  `web/src/components/WaitEventsChart.tsx:173` solved the same problem for a
- *  sequential ramp by exporting `RampStep` and `WAIT_RAMP` (`web/src/components/WaitEventsChart.tsx:179`)
+ *  `web/src/components/WaitEventsChart.tsx:210` solved the same problem for a
+ *  sequential ramp by exporting `RampStep` and `WAIT_RAMP` (`web/src/components/WaitEventsChart.tsx:216`)
  *  and pinning them in its test; this is that instrument for a categorical
  *  chart. The hexes are carried here rather than read from the theme because
  *  `web/vite.config.ts:53` sets `css: false`, so every `.css` import — `?raw`

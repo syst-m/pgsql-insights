@@ -71,6 +71,7 @@ import { TIME_RANGES, type TimeRange, type UrlState } from "../state/urlState";
 import type { Phase } from "../state/useFleet";
 import { formatTimestamp } from "../lib/format";
 import type { ColumnDef } from "../components/ColumnMenu";
+import { ShortcutHelp, useKeyboardShortcuts } from "../components/KeyboardShortcuts";
 import { ExtensionNotInstalled } from "../components/ExtensionNotInstalled";
 import {
   DATABASES_COPY,
@@ -106,7 +107,7 @@ export type DatabasesPageProps = PageProps<Envelope<DatabaseView>> & {
    *  computed from the query store, which is what `pg_stat_statements` feeds, so
    *  an empty set is ambiguous in the same way the tags page's is; the envelope
    *  does not carry the answer, so it is a prop here exactly as it is one on
-   *  `Queries.tsx:45` and `Tags.tsx:176`, with the same default of *unknown*. */
+   *  `Queries.tsx:45` and `Tags.tsx:177`, with the same default of *unknown*. */
   extensionInstalled?: boolean;
 };
 
@@ -116,7 +117,7 @@ export function DatabasesPage(props: DatabasesPageProps): ReactElement {
   // The params-identity contract every page in this tree observes: the hook
   // puts `params` in `load`'s dep list, so a fresh object per render is a
   // refetch per render, and since `load` calls `setState` that is a render
-  // loop, not merely an extra request. `Fleet.tsx:45-47` states it; every page
+  // loop, not merely an extra request. `Fleet.tsx:47-49` states it; every page
   // since has memoised for the same reason.
   const params = useMemo(() => databasesParamsFrom(state), [state]);
   const { state: data, refresh } = useDatabasesFetch(props.cfg, params);
@@ -125,13 +126,23 @@ export function DatabasesPage(props: DatabasesPageProps): ReactElement {
   // named fixture without a fetch; before the first response lands the contract
   // fixture is what is on screen, as on every other page. Plain consts, not
   // hooks, and above the early return with everything else that is not one —
-  // the rule `ActiveQueries.tsx:163-168` states.
+  // the rule `ActiveQueries.tsx:164-169` states.
   const resp: Envelope<DatabaseView> = props.fixtureOverride ?? data.databases ?? FIXTURE_DATABASES;
   const phase: FetchPhase = props.fixtureOverride !== undefined ? "ready" : data.phase;
 
+  // R10.25's keyboard layer. The rollup has one row per database, so the row
+  // track is the payload itself. `Enter` has nothing to open — a rollup row is
+  // an aggregate with no detail route — so the hook no-ops it.
+  const kb = useKeyboardShortcuts({
+    rows: resp.data.map((r) => r.database),
+    timeRanges: TIME_RANGES,
+    timeRange: state.range,
+    onTimeRangeChange: (range) => props.onPatch({ range }),
+  });
+
   // Every hook is above this line, because `databasesParamsFrom` can return
   // `null` and the early return below has to come after them — the rule
-  // `Fleet.tsx:64-65` states and `QueryDetail.tsx`'s no-such-query frame follows.
+  // `Fleet.tsx:66-67` states and `QueryDetail.tsx`'s no-such-query frame follows.
   if (params === null) return <NoCluster {...props} />;
 
   const panel = deriveDatabasesPanelState({
@@ -146,7 +157,7 @@ export function DatabasesPage(props: DatabasesPageProps): ReactElement {
   const bannerCopy = copyFor(panel, { meta: resp.meta, data: resp.data }, DATABASES_COPY, DATABASE_NOUN);
 
   // R10.27's first-class screen, then R10.12's named states, then the table —
-  // the same order `Tags.tsx:237-263` uses, and for the same stated reason: the
+  // the same order `Tags.tsx:250-276` uses, and for the same stated reason: the
   // not-installed case is a designed screen with the flow and the CLI line on
   // it, and an empty table with a tooltip is what R10.27 rules out.
   if (panel === "unavailable") {
@@ -192,7 +203,10 @@ export function DatabasesPage(props: DatabasesPageProps): ReactElement {
         cellFor={cell}
         rowKey={(row) => row.database}
         caption={`Databases reported for ${params.namespace}/${params.cluster}`}
+        cursor={kb.cursor}
       />
+
+      {kb.helpOpen && <ShortcutHelp onClose={() => kb.setHelpOpen(false)} />}
     </div>
   );
 }
@@ -205,7 +219,7 @@ export function DatabasesPage(props: DatabasesPageProps): ReactElement {
  *  `from`/`to` (`client.ts:737`), so the window is part of what the page asks
  *  for, and R10.15's five presets are the only vocabulary for stating one.
  *  Changing it patches the URL, which re-derives `params`, which refetches — the
- *  same chain `Tags.tsx:343`'s header drives. */
+ *  same chain `Tags.tsx:363`'s header drives. */
 function PageHeader({
   state,
   resp,
@@ -284,7 +298,7 @@ export function cell(row: DatabaseView, key: string): ReactElement | string {
 /** URL state → the params `fetchDatabases` takes.
  *
  *  `null` when the URL names no cluster or a malformed pair — the rule
- *  `clusterPairFrom` carries and the reason `Tags.tsx:537-546` gives for it:
+ *  `clusterPairFrom` carries and the reason `Tags.tsx:565-574` gives for it:
  *  this route is `scope: "cluster"` (`routes.ts:241`) and `DatabasesParams`
  *  takes a pair, so there is no fleet-wide form of this page to fall back to.
  *
@@ -294,7 +308,7 @@ export function cell(row: DatabaseView, key: string): ReactElement | string {
  *  about this exact oddity). The page does not set it: `UrlState` has no
  *  per-database filter field, and inventing one here would be a URL-scheme
  *  change in a page file rather than an R10.16 change in `state/urlState.ts`.
- *  `sort` is unmapped for the reason `Tags.tsx:553-557` gives — `UrlState`'s
+ *  `sort` is unmapped for the reason `Tags.tsx:581-585` gives — `UrlState`'s
  *  `SortKey` names the *fleet* table's columns and none of them is a database
  *  column — and `limit`/`cursor` are paging, which no page owns yet.
  *
@@ -328,7 +342,7 @@ export interface UseDatabases {
 
 /** The subject a `DatabasesParams` names: the cluster pair, and nothing else.
  *
- *  `tagsKey` (`Tags.tsx:618`) in another vocabulary — the pair, not the window —
+ *  `tagsKey` (`Tags.tsx:646`) in another vocabulary — the pair, not the window —
  *  because the window is a query parameter and the subject is the cluster:
  *  changing the range refetches the same cluster, and the rows that belong to
  *  that cluster are the ones worth holding while the new frame is in flight.
@@ -367,7 +381,7 @@ export function useDatabasesFetch(cfg: ClientConfig, params: DatabasesParams | n
    *  one ref: it lets `load` read the previous frame without putting
    *  `state.databases` in `load`'s own dep list, and the `key` half is what
    *  separates "refetch the same cluster with a new range" (hold the rows) from
-   *  "navigate to a different cluster" (drop them). `Tags.tsx:649-666` gives the
+   *  "navigate to a different cluster" (drop them). `Tags.tsx:677-694` gives the
    *  full argument; it is the same argument here. */
   const last = useRef<{ key: string | null; databases: Envelope<DatabaseView> | null }>({
     key: null,

@@ -105,7 +105,7 @@ describe("UsersPage — the table (R10.3's eighth page)", () => {
 
   it("renders one row per user, keyed by userName", () => {
     const { container } = renderPage();
-    // `data-rollup-row` carries what `Users.tsx:158`'s `rowKey` returns —
+    // `data-rollup-row` carries what `Users.tsx:169`'s `rowKey` returns —
     // `row.userName`, the field the header spends a paragraph on.
     const keys = [...container.querySelectorAll("tbody tr[data-rollup-row]")].map((tr) =>
       tr.getAttribute("data-rollup-row"),
@@ -239,7 +239,7 @@ describe("UsersPage — R10.12's named states", () => {
   });
 
   it("renders the contract fixture while the first fetch is in flight", () => {
-    // `props.fixtureOverride ?? data.users ?? FIXTURE_USERS` (`Users.tsx:103`):
+    // `props.fixtureOverride ?? data.users ?? FIXTURE_USERS` (`Users.tsx:104`):
     // with no override and a slow client the payload on screen is the contract
     // fixture, so the page never blanks mid-fetch.
     const { container } = renderPage({
@@ -288,7 +288,7 @@ describe("UsersPage — R10.12's named states", () => {
     expect(panel).not.toBeNull();
     expect(panel?.textContent).toContain("pg_stat_statements is not installed");
     // The prop the page passes is `params.cluster` — the name half of the pair,
-    // not the `namespace/name` string the URL carries (`Users.tsx:126`) — so
+    // not the `namespace/name` string the URL carries (`Users.tsx:137`) — so
     // that is what the screen names, and asserting the full pair would fail.
     expect(panel?.textContent).toContain("open-webui-pg");
     // R3.15's four steps, from the shared component rather than a copy.
@@ -419,7 +419,7 @@ describe("usersParamsFrom", () => {
   it("leaves db and sort unmapped", () => {
     // `UsersParams` (`client.ts:779`) declares the eight uniform params and has
     // no `userName` field at all — the route has one, the TS type does not, so
-    // there is nothing here to map (`Users.tsx:253-258`'s paragraph). `db` reads
+    // there is nothing here to map (`Users.tsx:267-272`'s paragraph). `db` reads
     // oddly on a by-user rollup and `UrlState.SortKey` names the *fleet* table's
     // columns, none of which is a user column.
     const params = usersParamsFrom(
@@ -569,7 +569,7 @@ describe("useUsersFetch — the R10.22 envelope (S96/S97)", () => {
 
   it("holds the rows and flags refreshing when the same subject refetches", async () => {
     // The other half of the key. The page memoises `params` with
-    // `useMemo(..., [state])` (`Users.tsx:97`), so patching any *other* URL param
+    // `useMemo(..., [state])` (`Users.tsx:98`), so patching any *other* URL param
     // hands over a new object for the same cluster; that must refetch without
     // blanking the table.
     const held = holdFetch();
@@ -595,7 +595,7 @@ describe("useUsersFetch — the R10.22 envelope (S96/S97)", () => {
     });
 
     // The error panel's Retry, on a subject whose rows are already on screen.
-    // `phase: held === null ? "error" : "ready"` (`Users.tsx:362`) is the line
+    // `phase: held === null ? "error" : "ready"` (`Users.tsx:376`) is the line
     // this asserts: a failed refresh over a good frame is ready-with-a-banner,
     // not an error screen replacing a table that still has data in it.
     act(() => result.current.refresh());
