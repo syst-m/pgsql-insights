@@ -15,6 +15,13 @@
  * half that stays true; `docs/agents.md` §5 rule 10 is the rule that says a
  * count written in two files needs a third thing asserting they agree.
  *
+ * The table also carries one page R10.3's list does not name: R10.26's Alerts
+ * (requirements.md:223, Phase 6a, A1's). R10.3 enumerates fourteen pages and
+ * alerts is not among them, but this file is the single registration point for
+ * every page, so a page another requirement requires still needs a row here to
+ * be marked planned and mounted — `routes.test.tsx` keeps the two sources apart
+ * rather than folding `alerts` into the verbatim R10.3 list.
+ *
  * Putting the table in one file is what makes it testable as a single artifact.
  * `routes.test.ts` asserts the properties that were previously spread across
  * urlState.ts's regex, App.tsx's JSX and the spec: fourteen entries, unique
@@ -64,7 +71,11 @@ import { TagsPage } from "./pages/Tags";
 import { WaitEventsPage } from "./pages/WaitEvents";
 import type { UrlState } from "./state/urlState";
 
-/** The 14 pages R10.3 names. This is the canonical declaration; `state/urlState.ts`
+/** The pages the app routes to. R10.3's list (requirements.md:200) names fourteen;
+ *  R10.26's Alerts page (requirements.md:223) is the fifteenth — it is not in
+ *  R10.3's list, but `routes.ts` is the single registration point for every page,
+ *  so a page another requirement requires still needs a row here to be marked
+ *  planned and mounted later. This is the canonical declaration; `state/urlState.ts`
  *  re-exports it so existing imports keep working. */
 export type Page =
   | "fleet"
@@ -80,7 +91,8 @@ export type Page =
   | "system"
   | "poolers"
   | "recommendations"
-  | "events";
+  | "events"
+  | "alerts";
 
 /** `implemented` — a component exists and renders real data.
  *  `planned` — the route resolves and renders `NotImplemented`, naming the
@@ -323,6 +335,23 @@ export const ROUTES: readonly Route[] = [
     component: null,
     scope: "cluster",
     path: "/c/:ns/:name/events",
+    inNav: true,
+  },
+  // R10.26's alerts are "fetched from the Prometheus API using R9.11's rules"
+  // (requirements.md:223), so the endpoint is R8.3's PromQL pair rather than an
+  // R8.2 catalogue route — R8.2's list (requirements.md:164) has no alerts route.
+  // `/metrics/query` is the general leg that runs an alert rule's PromQL; the
+  // `endpoint` field's docstring says "The R8.2 endpoint", and this is the one
+  // route whose source is R8.3, because R10.26 itself names the Prometheus API.
+  {
+    page: "alerts",
+    title: "Alerts",
+    requirement: "R10.26",
+    endpoint: "GET /api/v1/metrics/query",
+    phase: "6a",
+    component: null,
+    scope: "cluster",
+    path: "/c/:ns/:name/alerts",
     inNav: true,
   },
 ];

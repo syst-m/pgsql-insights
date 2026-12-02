@@ -70,6 +70,15 @@ const R10_3_TITLES = [
   "Events Timeline",
 ];
 
+/** R10.26's Alerts page. R10.3's list (requirements.md:200) does not name it —
+ *  the requirement is its own row (requirements.md:223) and its own phase (6a) —
+ *  but `routes.ts` is the single registration point for every page, so it is
+ *  here too, after R10.3's fourteen. It is kept in its own list rather than
+ *  folded into `R10_3_PAGES`, which is verbatim R10.3 and would then misreport
+ *  what that requirement names. */
+const R10_26_PAGES: readonly Page[] = ["alerts"];
+const R10_26_TITLES = ["Alerts"];
+
 const CLUSTER = "freeidp/freeidp-pg";
 
 /** Every implemented route: the URL it mounts at, the payload it takes, and the
@@ -124,7 +133,7 @@ const IMPLEMENTED: ReadonlyArray<{ page: Page; location: string; fixture: unknow
     fixture: FIXTURE_ACTIVE_QUERIES,
     heading: "Wait Events",
   },
-  // R3.7's by-database rollup, mounted by the `routes.ts:246` `component:` flip
+  // R3.7's by-database rollup, mounted by the `routes.ts:258` `component:` flip
   // that followed `9b1c6fa` (A4's three `dimensions.go` fetchers). Its props are
   // `DatabasesPageProps` (`Databases.tsx:104`) --
   // `PageProps<Envelope<DatabaseView>>` plus an optional `extensionInstalled`,
@@ -165,7 +174,7 @@ const IMPLEMENTED: ReadonlyArray<{ page: Page; location: string; fixture: unknow
     fixture: FIXTURE_CLIENT_ADDRESSES,
     heading: "Client Addresses",
   },
-  // R10.10's system page, mounted by the `routes.ts:287` `component:` flip that
+  // R10.10's system page, mounted by the `routes.ts:299` `component:` flip that
   // followed `ca0915b`. Its props are `SystemInsightsPageProps`
   // (`SystemInsights.tsx:398`) -- `PageProps<Envelope<SystemGroupView>>` -- so
   // the payload is the page's own exported envelope rather than FIXTURE_FLEET;
@@ -186,9 +195,9 @@ const FIXTURE_BY_PAGE: Partial<Record<Page, unknown>> = Object.fromEntries(
 );
 
 describe("the route table", () => {
-  it("has exactly the fourteen pages R10.3 names, with their titles", () => {
-    expect(ROUTES.map((r) => r.page)).toEqual([...R10_3_PAGES]);
-    expect(ROUTES.map((r) => r.title)).toEqual(R10_3_TITLES);
+  it("has R10.3's fourteen pages plus R10.26's Alerts, with their titles", () => {
+    expect(ROUTES.map((r) => r.page)).toEqual([...R10_3_PAGES, ...R10_26_PAGES]);
+    expect(ROUTES.map((r) => r.title)).toEqual([...R10_3_TITLES, ...R10_26_TITLES]);
   });
 
   it("gives every page a unique id and a unique path", () => {
@@ -345,6 +354,7 @@ describe("navFor", () => {
       "poolers",
       "recommendations",
       "events",
+      "alerts",
     ]);
     // Query Detail is reachable by selecting a row, never from the nav.
     expect(nav.some((r) => r.page === "query-detail")).toBe(false);
