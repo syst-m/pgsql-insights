@@ -290,7 +290,7 @@ export interface QueryTableProps {
    *  labelled, not positional: `internal/api/dto/series.go:79` documents
    *  `QuerySeries` as "one requested fingerprint's answer" and `:90` says the
    *  secondary id is "never the key — `fingerprint` is", which is what
-   *  `web/src/pages/Queries.tsx:306`'s `seriesByFingerprint` projects. Array
+   *  `web/src/pages/Queries.tsx:308`'s `seriesByFingerprint` projects. Array
    *  order carries no meaning, so index arithmetic would pair row 3 with the
    *  wrong series whatever the counts were. Optional because only one column
    *  needs it: a caller that has not fetched the series still renders thirteen
@@ -302,6 +302,9 @@ export interface QueryTableProps {
   dir: SortDir;
   onSort: (key: QuerySortKey) => void;
   onOpen: (fingerprint: string) => void;
+  /** R10.25's keyboard cursor — the row `j`/`k` is on, marked with the
+   *  `aria-selected` that `web/src/styles/base.css:255` already styles. */
+  cursor?: string | null;
   density: Density;
   /** Height of the scroll viewport in px. A number, not a measurement — the
    *  same reason `VirtualList` gives: the tables live in fixed-height cards, and
@@ -322,6 +325,7 @@ export function QueryTable({
   dir,
   onSort,
   onOpen,
+  cursor = null,
   density,
   viewportHeight = 640,
 }: QueryTableProps) {
@@ -420,6 +424,7 @@ export function QueryTable({
               onOpen={onOpen}
               rowHeight={rowHeight}
               series={series?.[row.fingerprint]}
+              cursor={cursor === row.fingerprint}
             />
           ))}
           {win.padBottom > 0 && (
@@ -535,17 +540,24 @@ function QueryRow({
   onOpen,
   rowHeight,
   series,
+  cursor,
 }: {
   row: QueryView;
   columns: readonly QueryColumn[];
   onOpen: (fingerprint: string) => void;
+  /** R10.25's cursor, resolved to this row by the caller. */
+  cursor?: boolean;
   rowHeight: number;
   /** This row's series, already looked up by fingerprint. The row does the
    *  lookup once so eleven cells don't each index the same record. */
   series?: QuerySeries;
 }) {
   return (
-    <tr style={{ height: rowHeight }}>
+    <tr
+      style={{ height: rowHeight }}
+      data-shortcut-row={row.fingerprint}
+      aria-selected={cursor === true || undefined}
+    >
       {columns.map((col) => (
         <QueryCell key={col.key} row={row} col={col} onOpen={onOpen} series={series} />
       ))}

@@ -79,6 +79,7 @@ import { buildPath, type PageProps } from "../routes";
 import { activeParamsFrom, useActiveQueries } from "../state/useActiveQueries";
 import { formatDurationMs, formatTimestamp, utcTitle, NULL_VALUE } from "../lib/format";
 import { ColumnMenu, type ColumnDef, useColumnVisibility } from "../components/ColumnMenu";
+import { ShortcutHelp, useKeyboardShortcuts } from "../components/KeyboardShortcuts";
 import { DensityToggle, ROW_HEIGHT, useVirtualWindow, type Density } from "../components/VirtualList";
 import {
   ACTIVE_COPY,
@@ -97,7 +98,7 @@ const POLL_MS = 15_000;
  *  measurement, for the reason `web/src/components/VirtualList.tsx:162-165`
  *  gives (a ResizeObserver's first frame is 0, which is the empty-table flash
  *  R10.22's skeleton exists to prevent) and the same value
- *  `web/src/components/QueryTable.tsx:326` defaults its `viewportHeight` prop
+ *  `web/src/components/QueryTable.tsx:330` defaults its `viewportHeight` prop
  *  to — the app's two windowed tables window against one height. */
 const VIEWPORT_HEIGHT = 640;
 
@@ -148,7 +149,7 @@ export type ActiveQueriesPageProps = PageProps<ActiveQueriesResponse>;
 export function ActiveQueriesPage(props: ActiveQueriesPageProps): ReactElement {
   const { state } = props;
 
-  // `Fleet.tsx:45-47` verbatim in shape, for the reason every page repeats it:
+  // `Fleet.tsx:47-49` verbatim in shape, for the reason every page repeats it:
   // the page calls the hook, the prop still wins, and the contract fixture is
   // what is on screen before the first response lands. `params` is memoised
   // because `useActiveQueries.ts` puts it in `load`'s dep list — a fresh object
@@ -179,7 +180,7 @@ export function ActiveQueriesPage(props: ActiveQueriesPageProps): ReactElement {
   //     mutation never reaches the read's error state, so without this slot the
   //     only feedback for a refused terminate is a row that quietly stays.
   //   · `density` — R10.18's compact/comfortable choice, held as page state
-  //     exactly as `web/src/pages/Queries.tsx:386` holds it and passed to the
+  //     exactly as `web/src/pages/Queries.tsx:388` holds it and passed to the
   //     table the same way. The primitive owns row height, which is why a table
   //     that skips the primitive cannot offer the toggle either.
   //   · `scrollTop` — the window's other input. It has to be state:
@@ -201,11 +202,22 @@ export function ActiveQueriesPage(props: ActiveQueriesPageProps): ReactElement {
     scrollTop,
   });
 
+  // R10.25's keyboard layer. No `onOpen`: a session row has no detail route
+  // (R10.3 has one active-queries route, and the row's own affordance is R4.5's
+  // Terminate button rather than a link), so `Enter` has nothing to open and the
+  // hook no-ops it. No `t` either: the route takes no window, because
+  // `pg_stat_activity` answers "what is running now". `Esc` closes the row's
+  // R4.5 confirmation, which is this page's only overlay.
+  const kb = useKeyboardShortcuts({
+    rows: resp.data.map((r) => String(r.pid)),
+    onClose: () => setConfirmPid(null),
+  });
+
   // Every hook is above this line. `activeParamsFrom` returns `null` for a URL
   // with no cluster (or a malformed pair), and the route is `scope: "cluster"`
   // — `pg_stat_activity` is per-instance, so there is no cluster-less form of
   // this page to render. The early return has to come after the hooks, which is
-  // the rule `Fleet.tsx:64-65` states and `QueryDetail.tsx`'s no-such-query
+  // the rule `Fleet.tsx:66-67` states and `QueryDetail.tsx`'s no-such-query
   // frame follows.
   if (params === null) return <NoCluster {...props} />;
 
@@ -293,7 +305,7 @@ export function ActiveQueriesPage(props: ActiveQueriesPageProps): ReactElement {
             are mounted. The table is the page's own — `SessionRow` needs props
             the generic div renderer cannot pass — which is why this page takes
             the hook and renders its own `<table>`, the way
-            `web/src/components/QueryTable.tsx:345` does. */}
+            `web/src/components/QueryTable.tsx:349` does. */}
         <div
           className="table-wrap"
           onScroll={onScroll}
@@ -326,6 +338,7 @@ export function ActiveQueriesPage(props: ActiveQueriesPageProps): ReactElement {
                 <SessionRow
                   key={row.pid}
                   row={row}
+                  cursor={kb.cursor === String(row.pid)}
                   columns={columns.visible}
                   chain={chainFor(resp.blockingChains, row.pid)}
                   confirming={confirmPid === row.pid}
@@ -347,6 +360,8 @@ export function ActiveQueriesPage(props: ActiveQueriesPageProps): ReactElement {
           </table>
         </div>
       </section>
+
+      {kb.helpOpen && <ShortcutHelp onClose={() => kb.setHelpOpen(false)} />}
     </div>
   );
 }
@@ -476,6 +491,7 @@ function SessionRow({
   onConfirm,
   onCancel,
   onConfirmed,
+  cursor = false,
 }: {
   row: SessionView;
   /** The visible column keys, in order — `useColumnVisibility`'s output, the
@@ -488,13 +504,19 @@ function SessionRow({
   onConfirm: () => void;
   onCancel: () => void;
   onConfirmed: () => void;
+  /** R10.25's keyboard cursor, resolved by the caller to a boolean for this row. */
+  cursor?: boolean;
 }): ReactElement {
   const [open, setOpen] = useState(false);
   const expandable = chain !== null || row.blockingPids.length > 0;
 
   return (
     <>
-      <tr data-pid={row.pid}>
+      <tr
+        data-pid={row.pid}
+        data-shortcut-row={String(row.pid)}
+        aria-selected={cursor || undefined}
+      >
         <td className="expand-col">
           {expandable ? (
             <button

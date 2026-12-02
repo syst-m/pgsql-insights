@@ -50,6 +50,43 @@
  * non-colour encoding of *selection* is a `--text-secondary` outline plus
  * `aria-current="true"` on the row, not a fill change, so it survives greyscale
  * printing and every CVD mode.
+ * ── R10.19 for this chart type ─────────────────────────────────────────────
+ *
+ * R10.19 (`requirements.md:216`) names four clauses — hover tooltip contents,
+ * legend behaviour (click to isolate/hide a series), click-through target, and
+ * crosshair behaviour on multi-series charts. Three apply to a single-measure
+ * horizontal bar; the fourth is scoped away by its own wording, and saying so is
+ * the requirement rather than a gap:
+ *
+ *   - **hover**: one full-width transparent hit rect per row, not a rect the
+ *     width of the bar — the bar is `BAR_H` and the row is `ROW_H`, and
+ *     interaction.md's rule is that the target is bigger than the mark. The
+ *     `.viz-tooltip` it opens (:443) leads with the count and follows with
+ *     the bucket label, because the label is already printed at the row's left
+ *     and the count is the only thing the bar encodes that the row does not
+ *     print. `onFocus` opens the same tooltip as `onMouseEnter` (:434), so
+ *     the keyboard path and the pointer path show one surface rather than two.
+ *   - **legend**: none, and not needed rather than omitted. The legend clause
+ *     keys on *series*, and there is one series here — one measure (`count` per
+ *     bucket) plotted across categories — so the category names at the row
+ *     labels are the key, and a legend entry per category would duplicate the
+ *     axis. The four-step ramp needs no entry either: a ramp encodes magnitude,
+ *     not identity (colour section above), so no swatch has anything to name.
+ *     Click-to-isolate is undefined for the same reason and is stated here
+ *     rather than shipped as a disabled control.
+ *   - **crosshair**: none, by the clause's own scope — it asks for crosshair
+ *     behaviour "on multi-series charts", and a one-measure bar chart has no
+ *     shared x/y reading to cross. Hovering the row already carries what a
+ *     crosshair would.
+ *   - **click-through**: the drill R10.9 itself names (`requirements.md:206`),
+ *     "a drill to per-event counts and the sessions currently in each". The rect
+ *     is `role="button" tabIndex={0}` (:421) and `onSelect(b.key)` sets the
+ *     page's `selectedKey`, which filters the session table under the chart.
+ *     Enter and Space fire it (:426), which is the chart-local half of
+ *     R10.25's `Enter` = open (`requirements.md:222`); the page-level cursor
+ *     that reaches this rect with `j`/`k` is
+ *     `web/src/components/KeyboardShortcuts.tsx`.
+ *
  */
 
 import { useState, type ReactElement } from "react";
