@@ -25,16 +25,24 @@ import {
   FIXTURE_GENERATED_AT,
   FIXTURE_TAGS,
   FIXTURE_TERMINATE_SESSION,
+  FIXTURE_POOLERS,
+  FIXTURE_DATABASES,
+  FIXTURE_USERS,
+  FIXTURE_CLIENT_ADDRESSES,
 } from "./fixtures";
 import {
   ApiError,
   FIXTURES,
   fetchActiveQueries,
+  fetchClientAddresses,
+  fetchDatabases,
   fetchFleet,
+  fetchPoolers,
   fetchQueries,
   fetchQueryDetail,
   fetchQuerySeries,
   fetchTags,
+  fetchUsers,
   resolveConfig,
   terminateSession,
   type FixtureName,
@@ -44,14 +52,18 @@ import {
   ContractError,
   emptyEnvelope,
   parseActiveQueriesResponse,
+  parseClientAddressView,
+  parseDatabaseView,
   parseEnvelope,
   parseErrorBody,
   parseExtensionPresenceView,
+  parsePoolerView,
   parseQueriesResponse,
   parseQuerySeries,
   parseSessionView,
   parseTagView,
   parseTerminateResponse,
+  parseUserView,
   partialBanner,
   QUERY_NOUN,
   SESSION_NOUN,
@@ -274,7 +286,7 @@ describe("parseQuerySeries", () => {
    *  when the fixture landed the assertions below would not change, only where the
    *  object came from. They did not change, with one exception worth naming: two of
    *  them hardcoded the old fingerprint (see `PREFIX`). A1's `8b046ef` added the
-   *  JSON and the Go test that guards it, `fixtures.ts:109` is the TS half, and
+   *  JSON and the Go test that guards it, `fixtures.ts:117` is the TS half, and
    *  `18ae97d` made the openapi example that file's bytes — so the example, the
    *  fixture and this test are one object now, which is the whole point of R16.8.
    *
@@ -286,7 +298,7 @@ describe("parseQuerySeries", () => {
 
   /** The row-identifying prefix, derived rather than spelled out.
    *
-   *  `envelope.ts:357` builds it as `raw.fingerprint.slice(0, 12)`. Two of the
+   *  `envelope.ts:451` builds it as `raw.fingerprint.slice(0, 12)`. Two of the
    *  cases below hardcoded `9f86d081884c` — the openapi example's fingerprint —
    *  so the moment the object came from the fixture instead, those two went red
    *  while every other assertion in the block stayed green. Deriving it from
@@ -1227,6 +1239,127 @@ describe("fetchTags", () => {
   });
 });
 
+describe("parsePoolerView", () => {
+  const rows = FIXTURE_POOLERS.data;
+  const row = rows[0]!;
+
+  it("parses the row the contract fixture ships and returns it unchanged", () => {
+    // One row, and it is the pooler `clusters.json` nests inside
+    // ai-api-gateway/rev-proxy-pg — the whole fleet's pgbouncer population, since
+    // R1.4 attaches one pooler per cluster that has one. `poolers.json` is derived
+    // from `clusters.json` (R16.8), so this assertion is the TS-side half of the
+    // pair the Go `TestPoolersServesTheFrozenFixture` byte-compares.
+    expect(rows).toHaveLength(1);
+    for (const r of rows) expect(parsePoolerView(r)).toEqual(r);
+  });
+
+  it("names the row by namespace/name in a missing-field error", () => {
+    // The row-identity rule every other parser follows: a bad row in a one-row
+    // payload still says which one, and the identity pair is the row's own.
+    const { readyInstances: _dropped, ...rest } = row;
+    expect(() => parsePoolerView(rest)).toThrow(ContractError);
+    expect(() => parsePoolerView(rest)).toThrow(
+      /pooler ai-api-gateway\/rev-proxy-pg-pooler: missing required field "readyInstances"/,
+    );
+  });
+
+  it("rejects a required count typed as a string, the shape a quoted number makes", () => {
+    expect(() => parsePoolerView({ ...row, instances: "2" })).toThrow(
+      /pooler ai-api-gateway\/rev-proxy-pg-pooler: field "instances" is string, expected number/,
+    );
+  });
+
+  it("accepts the seven omitempty fields absent and rejects one typed as a number", () => {
+    // The fixture row carries all seven, so the all-absent case has to be built:
+    // a pooler mid-rollout has a name, two counts and nothing else (clusters.go
+    // marks each of the seven omitempty, so absence is the documented state, not a
+    // gap). Then one present-but-mistyped field is policed, the way the tags
+    // parser polices one (a) and one (b) dimension.
+    const bare = { name: "cookbook-pg-pooler", namespace: "cookbook", instances: 1, readyInstances: 0 };
+    expect(parsePoolerView(bare)).toEqual(bare);
+    expect(() => parsePoolerView({ ...row, poolMode: 3 })).toThrow(
+      /pooler ai-api-gateway\/rev-proxy-pg-pooler: field "poolMode" is number, expected string/,
+    );
+  });
+
+  it("rejects a parameters value typed as a number, which is not the contract's map of strings", () => {
+    // R6.2's pool sizing reads these three keys, and pgbouncer's own config is a
+    // map of strings (clusters.go:388), so `"default_pool_size": 20` — the number
+    // — is a server bug a page would otherwise render as a plausible `20`.
+    expect(() =>
+      parsePoolerView({ ...row, parameters: { ...row.parameters, default_pool_size: 20 } }),
+    ).toThrow(
+      /pooler ai-api-gateway\/rev-proxy-pg-pooler: parameters\["default_pool_size"\] is number, expected string/,
+    );
+  });
+
+  it("rejects pods typed as an object, and accepts the key absent", () => {
+    // `pods` is omitempty (clusters.go:390), so absence is legal and the type is
+    // the only check; the entries themselves are not validated, for the reason
+    // `parseQuerySeries:574` gives for the arrays that are not a row's payload.
+    expect(() => parsePoolerView({ ...row, pods: {} })).toThrow(
+      /pooler ai-api-gateway\/rev-proxy-pg-pooler: field "pods" is object, expected array/,
+    );
+    const { pods: _dropped, ...rest } = row;
+    expect(parsePoolerView(rest)).toEqual(rest);
+  });
+});
+
+describe("fetchPoolers", () => {
+  const empty = { data: [], meta: { total: 0, truncated: false, generatedAt: FIXTURE_GENERATED_AT } };
+
+  it("GETs the contract path with the params it was given", async () => {
+    stub(empty);
+    await fetchPoolers(http, { namespace: "ai-api-gateway", limit: 50 });
+    expect(vi.mocked(globalThis.fetch).mock.calls[0]?.[0]).toBe(
+      "/api/v1/poolers?namespace=ai-api-gateway&limit=50",
+    );
+  });
+
+  it("sends no query string at all when every param is unset", async () => {
+    // Every param on this route is optional, so an unset one is absent from the URL
+    // rather than empty — asserted per fetcher because each route's param list is
+    // its own contract.
+    stub(empty);
+    await fetchPoolers(http);
+    expect(vi.mocked(globalThis.fetch).mock.calls[0]?.[0]).toBe("/api/v1/poolers");
+  });
+
+  it("passes a limit above the maximum through instead of clamping it (R8.10)", async () => {
+    stub(empty);
+    await fetchPoolers(http, { limit: 5000 });
+    expect(String(vi.mocked(globalThis.fetch).mock.calls[0]?.[0])).toContain("limit=5000");
+  });
+
+  it("returns the parsed envelope for a valid 200", async () => {
+    stub(FIXTURE_POOLERS);
+    // The fixture object itself, so the http arm and the fixture arm are shown to
+    // agree on the type by construction rather than by assertion.
+    await expect(fetchPoolers(http)).resolves.toEqual(FIXTURE_POOLERS);
+  });
+
+  it("throws ContractError on a 200 whose body is not an envelope", async () => {
+    // The `poolers` key where the wire says `data`: the presentation-shape body a
+    // hand-written client would send, and the class `parseEnvelope` exists for.
+    stub({ generatedAt: FIXTURE_GENERATED_AT, poolers: [] });
+    await expect(fetchPoolers(http)).rejects.toThrow(ContractError);
+  });
+
+  it("throws on a row the parser rejects", async () => {
+    stub({
+      data: [{ name: "rev-proxy-pg-pooler", namespace: "ai-api-gateway" }],
+      meta: { total: 1, truncated: false, generatedAt: FIXTURE_GENERATED_AT },
+    });
+    await expect(fetchPoolers(http)).rejects.toThrow(
+      /pooler ai-api-gateway\/rev-proxy-pg-pooler: missing required field "instances"/,
+    );
+  });
+
+  it("serves the poolers fixture on the fixture arm", async () => {
+    await expect(fetchPoolers(fixture)).resolves.toEqual(FIXTURE_POOLERS);
+  });
+});
+
 describe("parseSessionView", () => {
   const rows = FIXTURE_ACTIVE_QUERIES.data;
   const row = rows[0]!;
@@ -1479,6 +1612,288 @@ describe("terminateSession", () => {
   });
 });
 
+describe("parseDatabaseView", () => {
+  const rows = FIXTURE_DATABASES.data;
+  const row = rows[0]!;
+
+  it("parses every row the contract fixture ships, and returns them unchanged", () => {
+    // All six. The three dimensions.go fixtures are the only place these rows
+    // exist on the TS side, and `types.ts:924`'s annotation on the fixture was,
+    // until this parser existed, the only check any of them got.
+    expect(rows).toHaveLength(6);
+    for (const r of rows) expect(parseDatabaseView(r)).toEqual(r);
+  });
+
+  it("throws on a missing load column and names the row by its database", () => {
+    // The row-identity rule the other parsers follow: a bad row in a 6-row
+    // payload says which one.
+    const { avgExecTimeMs: _dropped, ...rest } = row;
+    expect(() => parseDatabaseView(rest)).toThrow(ContractError);
+    expect(() => parseDatabaseView(rest)).toThrow(
+      /database openwebui: missing required field "avgExecTimeMs"/,
+    );
+  });
+
+  it("rejects a load column typed as a string, the shape a quoted number makes", () => {
+    expect(() => parseDatabaseView({ ...row, timesCalled: "4311" })).toThrow(
+      /database openwebui: field "timesCalled" is string, expected number/,
+    );
+  });
+
+  it("requires lockWaitMs, the column R3.2 withholds per query and grants here", () => {
+    const { lockWaitMs: _dropped, ...rest } = row;
+    expect(() => parseDatabaseView(rest)).toThrow(
+      /database openwebui: missing required field "lockWaitMs"/,
+    );
+  });
+
+  it("requires database, and rejects it typed as a number", () => {
+    // No omitempty on any of the ten tags (dimensions.go:61-73), so absence is a
+    // break — and the key is checked before the require helper runs, because
+    // every other message on the row is labelled with it.
+    const { database: _dropped, ...rest } = row;
+    expect(() => parseDatabaseView(rest)).toThrow(
+      /database row: field "database" is undefined, expected string/,
+    );
+    expect(() => parseDatabaseView({ ...row, database: 1 })).toThrow(
+      /database row: field "database" is number, expected string/,
+    );
+  });
+});
+
+describe("fetchDatabases", () => {
+  const empty = { data: [], meta: { total: 0, truncated: false, generatedAt: FIXTURE_GENERATED_AT } };
+
+  it("GETs the contract path with the params it was given", async () => {
+    stub(empty);
+    await fetchDatabases(http, { namespace: "ai-api-gateway", limit: 50 });
+    expect(vi.mocked(globalThis.fetch).mock.calls[0]?.[0]).toBe(
+      "/api/v1/insights/databases?namespace=ai-api-gateway&limit=50",
+    );
+  });
+
+  it("sends no query string at all when every param is unset", async () => {
+    // Every param on this route is optional, so an unset one is absent from the URL
+    // rather than empty — the rule `search()` exists for, asserted per fetcher
+    // because each route's param list is its own contract.
+    stub(empty);
+    await fetchDatabases(http);
+    expect(vi.mocked(globalThis.fetch).mock.calls[0]?.[0]).toBe("/api/v1/insights/databases");
+  });
+
+  it("passes a limit above the maximum through instead of clamping it (R8.10)", async () => {
+    stub(empty);
+    await fetchDatabases(http, { limit: 5000 });
+    expect(String(vi.mocked(globalThis.fetch).mock.calls[0]?.[0])).toContain("limit=5000");
+  });
+
+  it("returns the parsed envelope for a valid 200", async () => {
+    stub(FIXTURE_DATABASES);
+    // The fixture object itself, so the http arm and the fixture arm are shown to
+    // agree on the type by construction rather than by assertion.
+    await expect(fetchDatabases(http)).resolves.toEqual(FIXTURE_DATABASES);
+  });
+
+  it("throws ContractError on a 200 whose body is not an envelope", async () => {
+    stub({ generatedAt: FIXTURE_GENERATED_AT, databases: [] });
+    await expect(fetchDatabases(http)).rejects.toThrow(ContractError);
+  });
+
+  it("throws on a row the parser rejects", async () => {
+    // The class this module exists for: a row the fixture's annotation typed as
+    // DatabaseView without checking it. Now it has to be.
+    stub({
+      data: [{ database: "billing", loadByTotalTime: 1 }],
+      meta: { total: 1, truncated: false, generatedAt: FIXTURE_GENERATED_AT },
+    });
+    await expect(fetchDatabases(http)).rejects.toThrow(
+      /database billing: missing required field "pctLoadByQueries"/,
+    );
+  });
+
+  it("serves the databases fixture on the fixture arm", async () => {
+    await expect(fetchDatabases(fixture)).resolves.toEqual(FIXTURE_DATABASES);
+  });
+});
+
+describe("parseUserView", () => {
+  const rows = FIXTURE_USERS.data;
+  const row = rows[0]!;
+
+  it("parses every row the contract fixture ships, and returns them unchanged", () => {
+    expect(rows).toHaveLength(5);
+    for (const r of rows) expect(parseUserView(r)).toEqual(r);
+  });
+
+  it("throws on a missing load column and names the row by its userName", () => {
+    const { totalExecTimeMs: _dropped, ...rest } = row;
+    expect(() => parseUserView(rest)).toThrow(ContractError);
+    expect(() => parseUserView(rest)).toThrow(
+      /user app_rw: missing required field "totalExecTimeMs"/,
+    );
+  });
+
+  it("rejects a load column typed as a string", () => {
+    expect(() => parseUserView({ ...row, lockWaitMs: "3921.6" })).toThrow(
+      /user app_rw: field "lockWaitMs" is string, expected number/,
+    );
+  });
+
+  it("requires userName, the field a caller spells `user` and gets ignored", () => {
+    // dimensions.go:95's tag is `userName`; TagView's `user` is the other
+    // vocabulary's spelling and this parser does not accept it, which is the point
+    // of checking the key's name rather than just its type.
+    const { userName: _dropped, ...rest } = row;
+    expect(() => parseUserView(rest)).toThrow(
+      /user row: field "userName" is undefined, expected string/,
+    );
+    expect(() => parseUserView({ ...rest, user: "app_rw" })).toThrow(
+      /user row: field "userName" is undefined, expected string/,
+    );
+  });
+});
+
+describe("fetchUsers", () => {
+  const empty = { data: [], meta: { total: 0, truncated: false, generatedAt: FIXTURE_GENERATED_AT } };
+
+  it("GETs the contract path with the params it was given", async () => {
+    stub(empty);
+    await fetchUsers(http, { namespace: "ai-api-gateway", cluster: "rev-proxy-pg", limit: 25 });
+    expect(vi.mocked(globalThis.fetch).mock.calls[0]?.[0]).toBe(
+      "/api/v1/insights/users?namespace=ai-api-gateway&cluster=rev-proxy-pg&limit=25",
+    );
+  });
+
+  it("sends no query string at all when every param is unset", async () => {
+    stub(empty);
+    await fetchUsers(http);
+    expect(vi.mocked(globalThis.fetch).mock.calls[0]?.[0]).toBe("/api/v1/insights/users");
+  });
+
+  it("passes a limit above the maximum through instead of clamping it (R8.10)", async () => {
+    stub(empty);
+    await fetchUsers(http, { limit: 5000 });
+    expect(String(vi.mocked(globalThis.fetch).mock.calls[0]?.[0])).toContain("limit=5000");
+  });
+
+  it("returns the parsed envelope for a valid 200", async () => {
+    stub(FIXTURE_USERS);
+    await expect(fetchUsers(http)).resolves.toEqual(FIXTURE_USERS);
+  });
+
+  it("throws ContractError on a 200 whose body is not an envelope", async () => {
+    stub({ generatedAt: FIXTURE_GENERATED_AT, users: [] });
+    await expect(fetchUsers(http)).rejects.toThrow(ContractError);
+  });
+
+  it("throws on a row the parser rejects", async () => {
+    stub({
+      data: [{ userName: "postgres", avgExecTimeMs: 1 }],
+      meta: { total: 1, truncated: false, generatedAt: FIXTURE_GENERATED_AT },
+    });
+    await expect(fetchUsers(http)).rejects.toThrow(
+      /user postgres: missing required field "loadByTotalTime"/,
+    );
+  });
+
+  it("serves the users fixture on the fixture arm", async () => {
+    await expect(fetchUsers(fixture)).resolves.toEqual(FIXTURE_USERS);
+  });
+});
+
+describe("parseClientAddressView", () => {
+  const rows = FIXTURE_CLIENT_ADDRESSES.data;
+  const row = rows[0]!;
+
+  it("parses every row the contract fixture ships, and returns them unchanged", () => {
+    expect(rows).toHaveLength(3);
+    for (const r of rows) expect(parseClientAddressView(r)).toEqual(r);
+  });
+
+  it("throws on a missing load column and names the row by its clientAddress", () => {
+    const { loadByCPUMs: _dropped, ...rest } = row;
+    expect(() => parseClientAddressView(rest)).toThrow(ContractError);
+    expect(() => parseClientAddressView(rest)).toThrow(
+      /client-address 10\.44\.1\.19: missing required field "loadByCPUMs"/,
+    );
+  });
+
+  it("rejects a load column typed as a string", () => {
+    expect(() => parseClientAddressView({ ...row, avgRowsReturned: "12.8" })).toThrow(
+      /client-address 10\.44\.1\.19: field "avgRowsReturned" is string, expected number/,
+    );
+  });
+
+  it("requires clientAddress, and accepts the empty string R6.4's `local` case makes", () => {
+    // The key is not omitempty (dimensions.go:133), so absence is a break; but a
+    // row whose address is `""` is a legal value, not a malformed one — R6.4's
+    // `local`/absent cases are decided by `--pooler-attribution` when the rows are
+    // produced, and a parser that required a non-empty string would be a second
+    // implementation of that rule with no access to the config.
+    const { clientAddress: _dropped, ...rest } = row;
+    expect(() => parseClientAddressView(rest)).toThrow(
+      /client-address row: field "clientAddress" is undefined, expected string/,
+    );
+    expect(() => parseClientAddressView({ ...row, clientAddress: 10 })).toThrow(
+      /client-address row: field "clientAddress" is number, expected string/,
+    );
+    expect(parseClientAddressView({ ...row, clientAddress: "" })).toEqual({
+      ...row,
+      clientAddress: "",
+    });
+  });
+});
+
+describe("fetchClientAddresses", () => {
+  const empty = { data: [], meta: { total: 0, truncated: false, generatedAt: FIXTURE_GENERATED_AT } };
+
+  it("GETs the contract path with the params it was given", async () => {
+    stub(empty);
+    await fetchClientAddresses(http, { namespace: "open-webui", limit: 50 });
+    expect(vi.mocked(globalThis.fetch).mock.calls[0]?.[0]).toBe(
+      "/api/v1/insights/client-addresses?namespace=open-webui&limit=50",
+    );
+  });
+
+  it("sends no query string at all when every param is unset", async () => {
+    stub(empty);
+    await fetchClientAddresses(http);
+    expect(vi.mocked(globalThis.fetch).mock.calls[0]?.[0]).toBe(
+      "/api/v1/insights/client-addresses",
+    );
+  });
+
+  it("passes a limit above the maximum through instead of clamping it (R8.10)", async () => {
+    stub(empty);
+    await fetchClientAddresses(http, { limit: 5000 });
+    expect(String(vi.mocked(globalThis.fetch).mock.calls[0]?.[0])).toContain("limit=5000");
+  });
+
+  it("returns the parsed envelope for a valid 200", async () => {
+    stub(FIXTURE_CLIENT_ADDRESSES);
+    await expect(fetchClientAddresses(http)).resolves.toEqual(FIXTURE_CLIENT_ADDRESSES);
+  });
+
+  it("throws ContractError on a 200 whose body is not an envelope", async () => {
+    stub({ generatedAt: FIXTURE_GENERATED_AT, clientAddresses: [] });
+    await expect(fetchClientAddresses(http)).rejects.toThrow(ContractError);
+  });
+
+  it("throws on a row the parser rejects", async () => {
+    stub({
+      data: [{ clientAddress: "10.44.9.9", lockWaitMs: 1 }],
+      meta: { total: 1, truncated: false, generatedAt: FIXTURE_GENERATED_AT },
+    });
+    await expect(fetchClientAddresses(http)).rejects.toThrow(
+      /client-address 10\.44\.9\.9: missing required field "loadByTotalTime"/,
+    );
+  });
+
+  it("serves the client-addresses fixture on the fixture arm", async () => {
+    await expect(fetchClientAddresses(fixture)).resolves.toEqual(FIXTURE_CLIENT_ADDRESSES);
+  });
+});
+
 describe("the fixture payload", () => {
   it("is served with the four clusters the contract promises", () => {
     expect(FIXTURE_FLEET.clusters).toHaveLength(FIXTURE_CLUSTERS.length);
@@ -1545,7 +1960,7 @@ describe("the fixture payload", () => {
  * `Envelope<Row>`). Neither half reaches the request line: `efdabb3` shipped
  * `terminateSession` building `/api/v1/sessions/48213?...` for a route the
  * contract publishes as `/api/v1/sessions/{pid}/terminate`, and the suite was
- * green because `client.test.ts:1286` asserted the same suffix-less string the
+ * green because `client.test.ts:1410` asserted the same suffix-less string the
  * fetcher built — a fixture pins the body, and the bug was in the URL. A6 found
  * it from the page three commits later; `9790fda` fixed it.
  *
@@ -1648,6 +2063,11 @@ describe("every fetcher path is a contract path", () => {
       call: () => fetchTags(http, { namespace: "open-webui", limit: 50 }),
     },
     {
+      name: "fetchPoolers",
+      body: FIXTURE_POOLERS,
+      call: () => fetchPoolers(http, { namespace: "ai-api-gateway", limit: 50 }),
+    },
+    {
       name: "fetchActiveQueries",
       body: FIXTURE_ACTIVE_QUERIES,
       call: () => fetchActiveQueries(http, { namespace: "postgres-operator", cluster: "ha-cluster" }),
@@ -1656,6 +2076,21 @@ describe("every fetcher path is a contract path", () => {
       name: "terminateSession",
       body: FIXTURE_TERMINATE_SESSION,
       call: () => terminateSession(http, { pid: 48213, namespace: "freeidp", cluster: "freeidp-pg", confirm: "true" }),
+    },
+    {
+      name: "fetchDatabases",
+      body: FIXTURE_DATABASES,
+      call: () => fetchDatabases(http, { namespace: "ai-api-gateway", limit: 50 }),
+    },
+    {
+      name: "fetchUsers",
+      body: FIXTURE_USERS,
+      call: () => fetchUsers(http, { namespace: "ai-api-gateway", limit: 50 }),
+    },
+    {
+      name: "fetchClientAddresses",
+      body: FIXTURE_CLIENT_ADDRESSES,
+      call: () => fetchClientAddresses(http, { namespace: "open-webui", limit: 50 }),
     },
   ];
 

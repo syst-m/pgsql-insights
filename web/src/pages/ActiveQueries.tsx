@@ -1,16 +1,16 @@
 /* The Active Queries page (R10.8).
  *
- * R10.8's sentence (`requirements.md:421`) names four things and this file owns
+ * R10.8's sentence (`19eb117:requirements.md:421`) names four things and this file owns
  * all four: the **live table** (R4.1), the **15 s auto-refresh indicator**,
  * **row expansion to the blocking chain**, and the **Terminate action behind
- * the R4.5 gate**. The route entry is `routes.ts:212-222` (`page: "active"`,
+ * the R4.5 gate**. The route entry is `routes.ts:215-225` (`page: "active"`,
  * `requirement: "R10.8"`, `endpoint: "GET /api/v1/active-queries"`,
  * `path: "/c/:ns/:name/active"`, `inNav: true`); its `component:` was flipped
  * from `null` to this file by A4 in `a5e5be0`, the other half of the pair.
  *
  * ── why the blocking chain is in this file and not in a `BlockingChains.tsx` ─
  *
- * R4.2's chain is R10.8's third clause, and `api/types.ts:806-808` says where
+ * R4.2's chain is R10.8's third clause, and `api/types.ts:864` says where
  * it renders: "R10.8 renders it as the row expansion of the Active Queries
  * table". A chain is not a section of the page, it is a row opened — so it is
  * `ChainRows` below, inside this file, and there is no sibling component file
@@ -34,7 +34,7 @@
  * (`transactionDurationSeconds`, `backendType`) rather than with a button.
  *
  * The legal values are the Go side's two constants, not a local union:
- * `active_queries.go:89` `ActionNameTerminate = "terminate"` and `:97`
+ * `actions.go:47` `ActionNameTerminate = "terminate"` and `:54`
  * `ActionDisabled = "disabled"`. R4.1's rule for the column is that it
  * "renders disabled with a link to the R12.8 gate … so the column is never
  * silently blank", which is the whole argument for rendering a *disabled*
@@ -46,16 +46,15 @@
  *
  * R4.5 also requires the action be "confirmed", so an enabled button does not
  * fire on click — it arms a Confirm/Cancel pair (`confirmPid` below), and
- * confirming fires the mutation: `terminateSession` (`client.ts:602`,
+ * confirming fires the mutation: `terminateSession` (`client.ts:667`,
  * A4's `efdabb3`). That signature is this paragraph written in the type system:
  * `confirm` is the literal `"true"`, so a caller that has not shown the dialog
- * cannot spell the argument and the button cannot fire without the step. The
- * response is not rendered. The fixture arm answers with its own pid (48213)
- * whatever was asked — the same property the other param-taking fetchers have —
- * so the page re-reads the list it acted on instead of showing what came back,
- * and afterwards the row's own `action` field decides whether Terminate is
- * still there, which is R4.1's read doing the job a response echo could only
- * guess at.
+ * cannot spell the argument and the button cannot fire without the step. The response
+ * is not rendered. The fixture arm answers with its own pid (48213) whatever was
+ * asked — the same property the other param-taking fetchers have — so the page
+ * re-reads the list it acted on instead of showing what came back, and afterwards
+ * the row's own `action` field decides whether Terminate is still there, which is
+ * R4.1's read doing the job a response echo could only guess at.
  *
  * ── the 15 s indicator ─────────────────────────────────────────────────────
  *
@@ -88,6 +87,7 @@ import {
   deriveActivePanelState,
   type FetchPhase,
 } from "../components/StatePanel";
+import { SessionStatusChip } from "../components/StatusGlyph";
 
 /** R10.8's interval, in ms — the number the header prints and the number the
  *  hook polls at, from one declaration. */
@@ -101,10 +101,10 @@ const POLL_MS = 15_000;
  *  to — the app's two windowed tables window against one height. */
 const VIEWPORT_HEIGHT = 640;
 
-/** `active_queries.go:89` — the only value that renders an enabled control. */
+/** `actions.go:47` — the only value that renders an enabled control. */
 const ACTION_TERMINATE = "terminate";
 
-/** The page's column set: R4.1's twenty columns as `dto/sessions_test.go:52-54`
+/** The page's column set: R4.1's nineteen columns as `dto/sessions_test.go:44-61`
  *  enumerates them (`pid`, `query`, `queryType`, `status`, the three durations,
  *  `waitEventType`, `waitEvent`, `database`, `applicationName`, `userName`,
  *  `clientAddress`, `action`, plus `clientPort`, `backendType`, `queryid`,
@@ -115,9 +115,9 @@ const ACTION_TERMINATE = "terminate";
  *  `(type, name)` pair is not in PG's own `pg_wait_events` list, which changes
  *  how the value in that cell should be read, not what sits next to it.
  *
- *  The default *visible* set is nine of the twenty (see
+ *  The default *visible* set is nine of the nineteen (see
  *  `ColumnMenu.DEFAULTS["active-queries"]`); the menu is what makes the other
- *  eleven reachable, which is R10.20's contract rather than this file's. */
+ *  ten reachable, which is R10.20's contract rather than this file's. */
 export const ACTIVE_COLUMNS: readonly ColumnDef[] = [
   { key: "pid", label: "PID" },
   { key: "query", label: "Query", required: true },
@@ -356,7 +356,7 @@ export function ActiveQueriesPage(props: ActiveQueriesPageProps): ReactElement {
 /** Breadcrumb, title, the R10.21 stamp, and R10.8's auto-refresh indicator.
  *
  *  No range control: the route takes `namespace`/`cluster` and no time window
- *  (`client.ts:549-552`'s two required params), because `pg_stat_activity`
+ *  (`client.ts:614`'s two required params), because `pg_stat_activity`
  *  answers "what is running now" — a window is R10.15's question about the
  *  query store, not this route's. */
 function PageHeader({ state, resp }: { state: PageProps["state"]; resp: ActiveQueriesResponse }) {
@@ -643,7 +643,7 @@ function cell(
     case "queryType":
       return row.queryType;
     case "status":
-      return row.status;
+      return <SessionStatusChip status={row.status} blocked={row.blockingPids.length > 0} />;
     case "sessionDurationSeconds":
       return formatDurationMs(row.sessionDurationSeconds * 1000);
     case "transactionDurationSeconds":

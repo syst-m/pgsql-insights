@@ -52,11 +52,16 @@ import type { ComponentType } from "react";
 import type { ClientConfig } from "./api/client";
 import type { FleetResponse } from "./api/types";
 import { ActiveQueriesPage } from "./pages/ActiveQueries";
+import { ClientAddressesPage } from "./pages/ClientAddresses";
 import { ClusterDetailPage } from "./pages/ClusterDetail";
+import { DatabasesPage } from "./pages/Databases";
+import { UsersPage } from "./pages/Users";
 import { FleetPage } from "./pages/Fleet";
 import { QueryDetailPage } from "./pages/QueryDetail";
 import { QueriesPage } from "./pages/Queries";
+import { SystemInsightsPage } from "./pages/SystemInsights";
 import { TagsPage } from "./pages/Tags";
+import { WaitEventsPage } from "./pages/WaitEvents";
 import type { UrlState } from "./state/urlState";
 
 /** The 14 pages R10.3 names. This is the canonical declaration; `state/urlState.ts`
@@ -227,7 +232,7 @@ export const ROUTES: readonly Route[] = [
     requirement: "R10.9",
     endpoint: "GET /api/v1/insights/wait-events",
     phase: "6a",
-    component: null,
+    component: WaitEventsPage,
     scope: "cluster",
     path: "/c/:ns/:name/wait-events",
     inNav: true,
@@ -238,7 +243,7 @@ export const ROUTES: readonly Route[] = [
     requirement: "R10.3 · R3.7 · R8.2",
     endpoint: "GET /api/v1/insights/databases",
     phase: "5",
-    component: null,
+    component: DatabasesPage,
     scope: "cluster",
     path: "/c/:ns/:name/databases",
     inNav: true,
@@ -249,7 +254,7 @@ export const ROUTES: readonly Route[] = [
     requirement: "R10.3 · R3.7 · R8.2",
     endpoint: "GET /api/v1/insights/users",
     phase: "5",
-    component: null,
+    component: UsersPage,
     scope: "cluster",
     path: "/c/:ns/:name/users",
     inNav: true,
@@ -271,7 +276,7 @@ export const ROUTES: readonly Route[] = [
     requirement: "R10.3 · R3.7 · R6.4",
     endpoint: "GET /api/v1/insights/client-addresses",
     phase: "5",
-    component: null,
+    component: ClientAddressesPage,
     scope: "cluster",
     path: "/c/:ns/:name/client-addresses",
     inNav: true,
@@ -282,7 +287,7 @@ export const ROUTES: readonly Route[] = [
     requirement: "R10.10",
     endpoint: "GET /api/v1/insights/system",
     phase: "7",
-    component: null,
+    component: SystemInsightsPage,
     scope: "cluster",
     path: "/c/:ns/:name/system",
     inNav: true,

@@ -44,6 +44,7 @@ usage: pgsi <command> [flags]
 
 commands:
   serve     run the API + collector + UI in one process (the v1 role, §3.1)
+  enable    enable an extension on one cluster (R3.15, R12.8's gated mutation)
   collect   reserved: the collector role of the v1.x role split (D9) — no-op in v1
   api       reserved: the API-only role of the v1.x role split (D9) — no-op in v1
   version   print the build version and commit (R11.3)
@@ -62,6 +63,7 @@ serve flags (run "pgsi serve -h" for the full set):
   --cors-allow-origin           CORS allow-list (R8.9); empty = same-origin  (none)
   --cors-allow-credentials      Access-Control-Allow-Credentials (R8.9)      false
   --cors-max-age                preflight cache lifetime (R8.9)              5m
+  --allow-actions               mutations this process may perform (R12.8)   (none)
   --prometheus-url              Prometheus the R8.3 pair proxies PromQL to;  (unset)
                                 empty serves the fixed catalogue only (R8.3)
 
@@ -91,6 +93,10 @@ serve flags (run "pgsi serve -h" for the full set):
   --log-field                   k=v structured field, repeatable; also accepts
                                 R13.7's --log-field-<key>=<value> shape       (none)
 
+enable flags (R3.15; declared on serve's set, the way config dump's are):
+  --cluster                     cluster to act on, as namespace/name         (required)
+  --dry-run                     print the offer and exit without patching      false
+
 `
 
 func main() {
@@ -102,6 +108,12 @@ func main() {
 	switch os.Args[1] {
 	case "serve":
 		os.Exit(runServe(os.Args[2:]))
+	case "enable":
+		// R3.15 — pg_stat_statements enablement as a product flow
+		// (`requirements.md:322`, implemented in cmd/pgsi/enable.go). The
+		// extension name is positional there, so this one takes os.Args[2:]
+		// apart before it parses anything.
+		os.Exit(runEnable(os.Args[2:]))
 	case "config":
 		// R11.8 — resolve the chain and print it, without starting anything.
 		// The flags it accepts are serve's, so `pgsi config dump --listen=:9`
@@ -188,6 +200,16 @@ type serveFlags struct {
 	maxConcurrentHTTPScrapes *int
 	schedulerQueueDepth      *int
 
+	// R2.7 — the per-query statement_timeout the SQL collectors run under. One
+	// field because R2.7 spells one value ("`statement_timeout` from config
+	// (default 5 s)"); the 5 s it names is internal/collector/sql.go:49's
+	// DefaultStatementTimeout, and this is the config half of that sentence —
+	// sql.go's own docblock documents the constant and R2.7's row named this flag
+	// as the thing that was missing. Its own alignment group for the same reason
+	// the R2.9 block above has one: a new 16-character field name would otherwise
+	// re-pad the R2.9 block's three.
+	statementTimeout *time.Duration
+
 	// R2.3's two halves, which the requirement spells in two shapes and so cannot
 	// share one declaration. disableCollector is a declared flag: R2.3's
 	// `--disable-collector=a,b` is a single static string whose value is the list.
@@ -221,6 +243,17 @@ type serveFlags struct {
 	// than restated, so the flag's value set and the Config's cannot drift apart.
 	recordClientAddress  *bool
 	applicationTagSource *string
+
+	// R12.8's --allow-actions (`requirements.md:475`) and R3.15's --cluster and
+	// --dry-run (`requirements.md:322`). All three are declared here rather than in
+	// a per-command FlagSet because newServeFlags is the one place this binary
+	// declares a flag — which is why runConfig calls it instead of declaring its own
+	// subset, and why runEnable does too. Only Actions is read by serve: --cluster
+	// and --dry-run are enable-only, so serve accepts and ignores them, the same
+	// wart `config dump` accepts for every flag it dumps but does not act on.
+	actions *string
+	cluster *string
+	dryRun  *bool
 }
 
 // prescan is everything argv holds that the serve FlagSet cannot declare.
@@ -393,10 +426,23 @@ func newServeFlags(pre prescan) *serveFlags {
 	sf.maxConcurrentHTTPScrapes = fs.Int("max-concurrent-http-scrapes", 0, "global cap on concurrent HTTP scrapes (R2.9); 0 selects 64")
 	sf.schedulerQueueDepth = fs.Int("scheduler-queue-depth", 0, "collections the scheduler queues before it starts shedding them (R2.9); 0 selects 512")
 
+	// --- R2.7 SQL collector settings -------------------------------------------
+	//
+	// R2.7's sentence has two halves and only one of them is a flag: the
+	// transaction half is internal/collector/sql.go's Tx interface (one
+	// read-only transaction per view group), and the `statement_timeout` from
+	// config half is this line. Default 0 with the number in the usage string,
+	// the pattern the R2.9 block above sets: SQLConfig.withDefaults maps every
+	// non-positive StatementTimeout to DefaultStatementTimeout, so 0 means "use
+	// the requirement's 5 s" and a negative value lands on the same constant
+	// instead of reaching pgxopener.go:562's `SET LOCAL statement_timeout TO
+	// -1000`, which Postgres rejects.
+	sf.statementTimeout = fs.Duration("statement-timeout", 0, "per-query statement_timeout on every SQL collector (R2.7); 0 selects 5s")
+
 	// --- R2.3 collector selection --------------------------------------------
 	//
 	// One requirement, two flags, and only one of them is declarable here.
-	// registry.go:186-189 says which one and why: --disable-collector "is a single
+	// registry.go:188-191 says which one and why: --disable-collector "is a single
 	// static flag (its value is the list, `--disable-collector=a,b`), so cmd/pgsi
 	// declares it with fs.String and splits on commas. Only the interval form has a
 	// dynamic *name*, and only it needs this function." So the interval half is
@@ -439,7 +485,48 @@ func newServeFlags(pre prescan) *serveFlags {
 	sf.applicationTagSource = fs.String("application-tag-source", store.DefaultApplicationTagSource,
 		"source for the application tag dimension (R3.13, R3.12's two sources plus off): application_name | query_comment | off")
 
+	// --- R12.8 action gate, R3.15 enablement ---------------------------------
+	// The default is the empty string, which parseAllowActions reads as the empty
+	// action set — `requirements.md:475`'s "off by default so a read-only product
+	// cannot become a mutation surface by surprise". The value grammar (a
+	// comma-separated list of action names, plus the true/false/none spellings
+	// R4.1's row kept) is parseAllowActions's and is documented there rather than
+	// restated in full here, so the flag and the parser describe the value once.
+	//
+	// --cluster and --dry-run are R3.15's (`requirements.md:322`). They are here
+	// because this function is the binary's only flag-declaration site; the struct
+	// comment says what serve does with the two enable-only flags (nothing).
+	sf.actions = fs.String("allow-actions", "",
+		"mutations this process may perform (R12.8): comma-separated action names, or true|false|none")
+	sf.cluster = fs.String("cluster", "",
+		"cluster to act on, as namespace/name (R3.15; required by `pgsi enable`)")
+	sf.dryRun = fs.Bool("dry-run", false,
+		"print the plan and exit without applying it (R3.15; enable-only)")
+
 	return sf
+}
+
+// kubeConfig is the kube.Config the serve and enable paths both hand to kube.New.
+//
+// It was, until now, a twelve-line literal inside runServe's `if *sf.discover`
+// block. runEnable needs the identical eleven dereferences, and a second copy of
+// them is how a flag gets read by one path and not the other — the failure this
+// file already names for the two dynamic flag families and for the DTO. One
+// function, two callers.
+func (sf *serveFlags) kubeConfig() kube.Config {
+	return kube.Config{
+		Kubeconfig:         *sf.kubeconfig,
+		Context:            *sf.kubeContext,
+		APIServerURL:       *sf.apiServer,
+		BearerToken:        *sf.bearer,
+		ClientCertFile:     *sf.clientCert,
+		ClientKeyFile:      *sf.clientKey,
+		InsecureSkipVerify: *sf.insecure,
+		UseProxy:           *sf.useProxy,
+		QPS:                float32(*sf.qps),
+		Burst:              *sf.burst,
+		Timeout:            *sf.reqTimeout,
+	}
 }
 
 func runServe(args []string) int {
@@ -500,7 +587,19 @@ func runServe(args []string) int {
 		return 2
 	}
 
-	cfg := api.Config{Listen: *sf.listen, ShutdownTimeout: *sf.shutdown, ServeUI: sf.serveUI, Auth: authz, Log: log}
+	// R12.8's gate, parsed here because the docblock on api.Config.Actions
+	// (`internal/api/server.go:104`) names this flag as the field's source and
+	// until now no such flag existed: main.go declared none, so the field was
+	// always empty and actionFor (`internal/api/active_queries.go:158`) answered
+	// "disabled" for every request on every deployment. Parsing the flag is the
+	// fix; enabling an action stays the operator's, through the flag.
+	actions, err := parseAllowActions(*sf.actions)
+	if err != nil {
+		log.Error("allow-actions", "error", err.Error())
+		return 2
+	}
+
+	cfg := api.Config{Listen: *sf.listen, ShutdownTimeout: *sf.shutdown, ServeUI: sf.serveUI, Auth: authz, Log: log, Actions: actions}
 
 	// --- CORS (R8.9) -----------------------------------------------------
 	// An empty allow-list leaves cfg.CORS nil, which cors.go treats as "no CORS
@@ -538,19 +637,7 @@ func runServe(args []string) int {
 	discDone := make(chan error, 1)
 	schedDone := make(chan error, 1)
 	if *sf.discover {
-		kc, err := kube.New(kube.Config{
-			Kubeconfig:         *sf.kubeconfig,
-			Context:            *sf.kubeContext,
-			APIServerURL:       *sf.apiServer,
-			BearerToken:        *sf.bearer,
-			ClientCertFile:     *sf.clientCert,
-			ClientKeyFile:      *sf.clientKey,
-			InsecureSkipVerify: *sf.insecure,
-			UseProxy:           *sf.useProxy,
-			QPS:                float32(*sf.qps),
-			Burst:              *sf.burst,
-			Timeout:            *sf.reqTimeout,
-		})
+		kc, err := kube.New(sf.kubeConfig())
 		if err != nil {
 			log.Error("kube client", "error", err.Error())
 			return 2
@@ -605,7 +692,7 @@ func runServe(args []string) int {
 		reg, err := newRegistry(kc, opener, collector.Overrides{
 			Intervals: pre.intervals,
 			Disabled:  collector.DisabledFromFlag(*sf.disableCollector),
-		})
+		}, collector.SQLConfig{StatementTimeout: *sf.statementTimeout})
 		if err != nil {
 			log.Error("collector registry", "error", err.Error())
 			return 2
@@ -691,6 +778,20 @@ func runServe(args []string) int {
 		// meaningful once the store is the sink. That is why it lands in this commit
 		// rather than as the one-line change on its own.
 		cfg.PerQueryMetrics = bundle.perQuery
+		// R9.6's per-tag family is the fourth field fed by the same object, and it
+		// follows the line above in every respect: only *store.Store has a
+		// RenderTags (internal/store/pertag.go:248, A5's 2a36c33), so the memory
+		// profile leaves this nil and /metrics renders the family absent rather
+		// than emitting an empty one. api.Config.TagMetrics — the field, its
+		// docblock and the metrics.WithTags(s.cfg.TagMetrics) line in
+		// metricsBody — is the server half of R9.6's wiring; this line is the
+		// cmd/pgsi half, and it is the assignment that field's docblock is written
+		// in the present tense about ("the assignment cmd/pgsi makes has no
+		// constraint on which nil it uses") because until this commit the field
+		// existed with no caller outside metrics_test.go, which is the same
+		// half-wired shape the four read routes below had before their own
+		// assigning lines landed.
+		cfg.TagMetrics = bundle.tagMetrics
 		// The four Phase 3 read routes, from the same handle. api.Config names one
 		// field per route and each docblock says the Phase 3 store "replaces the
 		// default by assigning this field"; Phase 3 shipped the store, and these four
@@ -816,6 +917,18 @@ type sinkBundle struct {
 	storeSize metrics.StoreSizer
 	perQuery  metrics.PerQueryFamily
 
+	// R9.6's per-tag family, the second catalogue member the R9.8 hub composes,
+	// and the reason this struct has two metrics fields rather than one per
+	// catalogue section. It is a separate field from Tags for the reason Tags is
+	// separate from PerQueryMetrics: R9.1's two-plane rule splits the API row
+	// (dto.TagView off GET /api/v1/insights/tags, the Tags field) from the
+	// metrics-plane export of those same rows (internal/metrics's TagFamily, this
+	// field). The two differ in type, owner and renderer while reading one table,
+	// so assigning one from the other is not possible and omitting this one leaves
+	// R9.6's family absent from /metrics on a store that has the tags to render.
+	// api.Config.TagMetrics carries the same rule on the assignment's other side.
+	tagMetrics metrics.TagFamily
+
 	// The four Phase 3 read-side views of the same handle: R3.2's query list,
 	// R3.9's series, R3.13's detail and R3.11's tags. They are in this struct for
 	// the reason the three above are — api.Config names one field per route and
@@ -843,9 +956,10 @@ type sinkBundle struct {
 // Three value shapes, tested in this order:
 //
 //   - "memory" (case-insensitive) → collector.NewMemSink(0), R13.5's ring-buffer
-//     store at its own DefaultMaxBytes. R9.5's family is nil here: MemSink has no
-//     RenderPerQuery to offer, so the field stays nil and /metrics renders the
-//     family absent. The four read-side views are nil for the same reason — a
+//     store at its own DefaultMaxBytes. R9.5's and R9.6's families are both nil
+//     here: MemSink has no RenderPerQuery and no RenderTags to offer, so both
+//     fields stay nil and /metrics renders both catalogue families absent. The
+//     four read-side views are nil for the same reason — a
 //     MemSink holds samples, not the normalised query rows R3.2's route serves —
 //     and api's accessors turn each nil into its documented empty source.
 //   - "sqlite" / "sqlite:" (case-insensitive) → the §3.4:218 profile at
@@ -887,10 +1001,10 @@ func openSink(spec string, cfg store.Config) (sinkBundle, error) {
 	}
 }
 
-// openStoreFile fills all seven fields from one *store.Store, which is the whole
-// point: the sink the scheduler writes to, the gauge /metrics reads, the family
-// R9.5 renders and the four read routes the API serves are one handle, opened
-// once, closed once. Splitting the write side from the read side — a store the
+// openStoreFile fills all eight fields from one *store.Store, which is the whole
+// point: the sink the scheduler writes to, the gauge /metrics reads, the two
+// catalogue families R9.5 and R9.6 render and the four read routes the API serves
+// are one handle, opened once, closed once. Splitting the write side from the read side — a store the
 // scheduler fills and a second store the routes read — is the shape the struct's
 // docblock refuses, and it is the shape the four read fields had before this
 // function filled them: the store existed, the assignment did not.
@@ -907,7 +1021,7 @@ func openStoreFile(path string, cfg store.Config) (sinkBundle, error) {
 		return sinkBundle{}, err
 	}
 	return sinkBundle{
-		sink: st, storeSize: st, perQuery: st,
+		sink: st, storeSize: st, perQuery: st, tagMetrics: st,
 		queries: st, series: st, detail: st, tags: st,
 		close: st.Close,
 	}, nil
@@ -959,7 +1073,14 @@ func openStoreFile(path string, cfg store.Config) (sinkBundle, error) {
 // landed at bf55762, the second scan landed with the prescan/scanArgs pair in this
 // file, and both helpers are called from runServe now — so the registry gets the
 // intervals and the disable list the operator actually passed instead of defaults.
-func newRegistry(kc *kube.Client, opener collector.SQLOpener, ov collector.Overrides) (*collector.Registry, error) {
+//
+// The sqlCfg argument is R2.7's other half. The body used to build
+// `cfg := collector.SQLConfig{}` inline, which let every field fall through to
+// SQLConfig.withDefaults: correct defaults, unreachable by config, which is
+// exactly what R2.7's row filed as pending ("the value exists ... but nothing
+// reads a config yet"). R11.8's chain landed at bf55762, so runServe now passes
+// the resolved SQLConfig in and the literal is gone.
+func newRegistry(kc *kube.Client, opener collector.SQLOpener, ov collector.Overrides, sqlCfg collector.SQLConfig) (*collector.Registry, error) {
 	pooler, err := collector.NewPoolerCollector(kc.GetDirect, collector.PoolerConfig{})
 	if err != nil {
 		return nil, err
@@ -984,18 +1105,17 @@ func newRegistry(kc *kube.Client, opener collector.SQLOpener, ov collector.Overr
 	// collect, which is the exact condition this gate exists to detect. pooler.go
 	// above needs kc.GetDirect and nothing else, which is why it is outside.
 	if opener != nil {
-		cfg := collector.SQLConfig{}
 		collectors = append(collectors,
-			collector.NewPoolerClientsCollector(opener, cfg),
-			collector.NewActivityCollector(opener, cfg),
-			collector.NewBloatCollector(opener, cfg),
-			collector.NewDatabaseCollector(opener, cfg),
-			collector.NewIOCollector(opener, cfg),
-			collector.NewLocksCollector(opener, cfg),
-			collector.NewReplicationCollector(opener, cfg),
-			collector.NewSettingsCollector(opener, cfg),
-			collector.NewStatementsCollector(opener, cfg),
-			collector.NewWALCollector(opener, cfg),
+			collector.NewPoolerClientsCollector(opener, sqlCfg),
+			collector.NewActivityCollector(opener, sqlCfg),
+			collector.NewBloatCollector(opener, sqlCfg),
+			collector.NewDatabaseCollector(opener, sqlCfg),
+			collector.NewIOCollector(opener, sqlCfg),
+			collector.NewLocksCollector(opener, sqlCfg),
+			collector.NewReplicationCollector(opener, sqlCfg),
+			collector.NewSettingsCollector(opener, sqlCfg),
+			collector.NewStatementsCollector(opener, sqlCfg).WithPlanSampler(collector.NewPlanSampler(collector.PlanConfig{Now: sqlCfg.Now})),
+			collector.NewWALCollector(opener, sqlCfg),
 		)
 	}
 	return collector.NewRegistry(collectors, ov)

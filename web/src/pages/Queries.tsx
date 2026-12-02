@@ -13,7 +13,7 @@
  * R10.6's chips are *database, user, tag*. They have three different sources:
  *
  *   database  on the row (`QueryView.database`, R3.2's own column). Built here.
- *   user      on `QueryDetailView` only. `api/types.ts:565` says so outright:
+ *   user      on `QueryDetailView` only. `api/types.ts:646` says so outright:
  *               "The list view keeps it off the row (R3.12 folds it into the
  *               tag) and the detail view shows it." So there is no set of users
  *               to build a chip from without fetching a detail per row.
@@ -205,7 +205,7 @@ export function routeCluster(resp: QueryResponse, state: UrlState): string {
  *  nil (unknown beats false — an unreported database is not a missing one),
  *  **false** if any row is false and none is nil, **true** only when every row
  *  is true. Zero matching rows is also nil: a payload that says nothing about
- *  this cluster has not said it lacks the extension, and `StatePanel.tsx:110`
+ *  this cluster has not said it lacks the extension, and `StatePanel.tsx:111`
  *  renders that as the plain empty rather than R10.27's screen.
  *
  *  The route's databases are every row whose `namespace`/`cluster` pair matches
@@ -231,13 +231,13 @@ export interface QueriesPageProps extends PageProps<QueryResponse> {
   /** R3.1's per-database `pg_stat_statements` presence, for R10.27's
    *  not-installed screen.
    *
-   *  Not on `QueryResponse` today, and not on `PageProps` — it belongs to the
-   *  cluster. It is a prop here rather than a field invented on the payload
-   *  because R16.8 pins `api/types.ts` to the Go DTO field-for-field: adding a
-   *  field to `QueryResponse` without adding it to `dto/queries.go` is a parity
-   *  break, and adding it to `PageProps` is an edit to A4's file. Optional, and
-   *  absent-means-unknown, so `routes.ts` mounting this component with plain
-   *  `PageProps<any>` needs no change to pass.
+   *  It is on the payload now — `web/src/api/types.ts:1055` declares
+   *  `pgStatStatements: ExtensionPresenceView[]` (A4's `79d4c4f`), so the
+   *  sentence that opened here, "Not on `QueryResponse` today, and not on
+   *  `PageProps`", is stale and deleted rather than reworded; the paragraph
+   *  below carries the type's history. The prop stays because `PageProps`
+   *  is A4's file and a caller with the fact outside the payload needs a
+   *  place to pass it. Optional, so `routes.ts` needs no change to pass.
    *
    *  The named type that replaces it, as written by A1 in `dto/queries.go` and
    *  confirmed by A2 on 2026-11-24 — the shape went through three forms in one
@@ -274,7 +274,7 @@ export interface QueriesPageProps extends PageProps<QueryResponse> {
    *  **false** if any row is `&false` and none is nil, **true** only when every
    *  row is `&true`. "Installed everywhere" is the conservative reading: any
    *  database lacking it makes this panel's data partial, and
-   *  `StatePanel.tsx:108` renders that as `unavailable` rather than a false
+   *  `StatePanel.tsx:109` renders that as `unavailable` rather than a false
    *  "installed and quiet". The per-database rows are in the payload once the
    *  type lands, so surfacing them per database later is a rendering change, not
    *  another API change. */
@@ -283,7 +283,7 @@ export interface QueriesPageProps extends PageProps<QueryResponse> {
    *  fingerprint.
    *
    *  The page fetches its own batch now — `useQuerySeries` over the fingerprints
-   *  in the payload it is rendering, the batch-of-N `client.ts:384-385` names as
+   *  in the payload it is rendering, the batch-of-N `client.ts:388-389` names as
    *  this column's source — and this prop is the caller's override, the same role
    *  `fixtureOverride` plays for the rows. It cannot become a field on
    *  `QueryResponse`: R16.8 pins `web/src/api/types.ts` to the Go DTO and the DTO
@@ -298,7 +298,7 @@ export interface QueriesPageProps extends PageProps<QueryResponse> {
  *  `series` prop takes.
  *
  *  The envelope carries one entry per fingerprint that has data
- *  (`client.ts:362-367`), so indexing a 50-row page's batch to 37 entries is the
+ *  (`client.ts:366-371`), so indexing a 50-row page's batch to 37 entries is the
  *  normal answer. A later entry for the same fingerprint wins over an earlier
  *  one, which is what R5.7's per-pod entries (`QuerySeries.pod`) make possible:
  *  the table row asks for the cluster-aggregated one, and the last one in the
@@ -358,12 +358,12 @@ export function QueriesPage(props: QueriesPageProps) {
   const databases = useMemo(() => databaseOptions(resp.queries), [resp.queries]);
 
   // R8.11's batch for the sparkline column: every fingerprint in the served
-  // payload, in one call (`client.ts:384-385`'s batch-of-N). It is fed from
+  // payload, in one call (`client.ts:388-389`'s batch-of-N). It is fed from
   // `resp.queries` and not from `rows` for the reason the banner below draws for
   // the same pair — a filter is a view over the served set, so typing in the
   // search box must not change what was asked for. The params are memoised for
   // the load-identity reason above. An empty list is `InvalidRequest`
-  // (`client.ts:362-367`), so the call only means something once the payload has
+  // (`client.ts:366-371`), so the call only means something once the payload has
   // rows; its error is not this page's error state (the rows' own is, via
   // `panel`), and the column degrades to `—`.
   const seriesParams = useMemo(

@@ -3,7 +3,7 @@
  *
  * R10.3 (`requirements.md:416`) names the page in its list of fourteen; R3.12
  * (`:317`) is what the page is *about*, and this file is that requirement's UI
- * half. The route entry is `routes.ts:256-266` (`page: "tags"`,
+ * half. The route entry is `routes.ts:259-269` (`page: "tags"`,
  * `requirement: "R10.3 · R3.12 · R8.2"`, `endpoint: "GET /api/v1/insights/tags"`,
  * `path: "/c/:ns/:name/tags"`, `inNav: true`); its `component:` is `null`
  * until A4 flips it, which is the same half-pair as `99f37f0`/`a5e5be0` were
@@ -14,7 +14,7 @@
  *
  * ── what a tag is, and which columns the answer needs ──────────────────────
  *
- * R3.12 defines a tag in two families, and `api/types.ts:640-665`'s `TagView`
+ * R3.12 defines a tag in two families, and `api/types.ts:656`'s `TagView`
  * is that definition typed:
  *   (a) Postgres' own, always available — `application_name`, `usename`,
  *       `datname` → `application`, `user`, `database`;
@@ -24,7 +24,7 @@
  * Plus `tagHash` (R3.12's `tag_hash`, the hash of the dimension set and R8.2's
  * path key) and R3.7's load rollup over every query carrying the tag — the
  * eight `LoadColumns` fields plus `lockWaitMs`, which the rollup has and the
- * per-query row does not (`types.ts:661-664`).
+ * per-query row does not (`types.ts:680`).
  *
  * The fixture's three rows are exactly the three cases R3.12 allows, and the
  * table renders all eighteen columns so the difference between them is visible
@@ -42,7 +42,7 @@
  *     the dimensions a row has would show this row as three columns wide.
  *
  * `TAG_COLUMNS` is exhaustive by construction: its eighteen keys are `TagView`'s
- * eighteen json tags, the same set `client.ts:467-476`'s `TagsParams` docblock
+ * eighteen json tags, the same set `client.ts:515`'s `TagsParams` docblock
  * counts when it says the route "lists all eighteen of TagView's json tags as
  * sort keys". `ColumnMenu.DEFAULTS["tags"]` shows eight of them; the menu is
  * what makes the other ten reachable, which is R10.20's contract, not this
@@ -77,7 +77,7 @@
  * *imported* from `../state/useFleet` rather than restated — written so that
  * extracting it to `state/useTags.ts` later is a cut-paste rather than a
  * rewrite. The standing ask on `web/src/api/` is otherwise unchanged by this
- * file: `fetchTags` exists (`client.ts:477`), the hook does not.
+ * file: `fetchTags` exists (`client.ts:526`), the hook does not.
  *
  * No polling. R10.8 names 15 s for Active Queries and `useQueries.ts:111`
  * defaults to 30 s; R3.7 and R8.2 name no interval at all for the tag rollup,
@@ -94,7 +94,7 @@
  * and this is a page-level one, so the catalogue is the one place both kinds
  * are listed.
  *
- * `extensionInstalled` is the interim `pages/Queries.tsx:45` carries too. The
+ * `extensionInstalled` is the sibling of the prop `pages/Queries.tsx:45` carries.
  * tags envelope has no presence field — R3.1's per-database detection is
  * `dto.ExtensionPresenceView`, which A1 added at `dto/queries.go:268` for the
  * *queries* route — so `unavailable` renders on an explicit `false` and every
@@ -336,7 +336,7 @@ export function TagsPage(props: TagsPageProps): ReactElement {
 /** Breadcrumb, title, the R10.21 stamp, and R10.15's range control.
  *
  *  The range is here because the route takes it: `TagsParams` has `from`/`to`
- *  (`client.ts:467-476`), so the window is part of what the page asks for, and
+ *  (`client.ts:515`), so the window is part of what the page asks for, and
  *  R10.15's five presets are the only vocabulary for stating one. Changing it
  *  patches the URL, which re-derives `params`, which refetches — the same chain
  *  `Queries.tsx`'s header drives. */
@@ -367,7 +367,7 @@ function PageHeader({
           )}
           <span>Tags</span>
         </p>
-        {/* The exact nav label, which `routes.ts:259`'s `title` is and
+        {/* The exact nav label, which `routes.ts:261`'s `title` is and
             `routes.test.tsx:53-68`'s `R10_3_TITLES` asserts. */}
         <h1 className="page-title">Tags</h1>
         <p className="page-meta" title={`${resp.meta.generatedAt} UTC`}>
@@ -430,7 +430,7 @@ function TagRow({
 export function cell(row: TagView, key: string): ReactElement | string {
   switch (key) {
     case "tagHash":
-      // 64 lowercase hex (`types.ts:641-644`). The full string is the value and
+      // 64 lowercase hex (`types.ts:660`). The full string is the value and
       // the full string is rendered — a page-invented shortening would be a
       // second formatting rule for the field R8.2 uses as a path key, and the
       // `trunc` class is what bounds the column instead.
@@ -456,7 +456,7 @@ export function cell(row: TagView, key: string): ReactElement | string {
     case "dbDriver":
       return row.dbDriver ?? NULL_VALUE;
     case "loadByTotalTime":
-      // A percentage of the cluster's total load (`LoadColumns`, types.ts:430-433).
+      // A percentage of the cluster's total load (`LoadColumns`, types.ts:448).
       return formatPercent(row.loadByTotalTime);
     case "pctLoadByQueries":
       return formatPercent(row.pctLoadByQueries);
@@ -537,7 +537,7 @@ const RANGE_SECONDS: Record<TimeRange, number> = {
  *  `null` when the URL names no cluster or a malformed pair. That is stricter
  *  than `listParamsFrom` (useQueries.ts:92-106), which returns `{}` for a
  *  cluster-less URL because the queries route has a fleet-wide form; this
- *  route's row is `scope: "cluster"` (`routes.ts:256-266`) and `TagsParams`
+ *  route's row is `scope: "cluster"` (`routes.ts:259-269`) and `TagsParams`
  *  takes a `namespace`/`cluster` pair, so there is no cluster-less form of this
  *  page to fall back to and a page that cannot name its cluster should say so
  *  rather than fetch a fleet-wide rollup and label it with a cluster's name.
@@ -555,7 +555,7 @@ const RANGE_SECONDS: Record<TimeRange, number> = {
  *  the *fleet table's* columns (`health`, `tps`, `diskPct`) and none of them is
  *  a tag column, so forwarding it would ask this route to sort by a field it
  *  does not have. The route's own sort vocabulary is `TagView`'s eighteen json
- *  tags (client.ts:467-476), which `UrlState` has no field for. `db` is the
+ *  tags (`client.ts:515`), which `UrlState` has no field for. `db` is the
  *  other unmapped field with no `UrlState` source, and `limit`/`cursor` are
  *  paging, which no page owns yet.
  *
@@ -619,7 +619,7 @@ export function tagsKey(params: TagsParams): string {
   return `${params.namespace ?? ""}/${params.cluster ?? ""}`;
 }
 
-/** `fetchTags` (client.ts:477) behind R10.22's refetch envelope.
+/** `fetchTags` (`client.ts:526`) behind R10.22's refetch envelope.
  *
  *  `useActiveQueries.ts`'s body, inlined for the reason the header gives: the
  *  state layer is A4's and this page's payload is the fourth one no hook there

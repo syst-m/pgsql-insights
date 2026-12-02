@@ -261,6 +261,28 @@ type Config struct {
 	// applies here too.
 	Tags TagsSource
 
+	// Databases, Users and ClientAddresses are R3.7's three remaining per-dimension
+	// rollups — GET /api/v1/insights/databases, /users and /client-addresses,
+	// implemented in databases.go, users.go and client_addresses.go. R3.7's fourth,
+	// the by-application-name rollup, is the Tags field above (requirements.md:314's
+	// ruling names `application` as TagView's dimension spelling, and
+	// requirements.md:359 (R6.4) letters the four as (a) the session list and (b) the
+	// by-client-address rollup, with the routes at requirements.md:380).
+	//
+	// They are three fields because they are three interfaces over one store table:
+	// the rows all live in store.DimensionRollup (rollups.go:307), and the
+	// store's per-dimension accessors are separate methods, so a build that wires the
+	// databases rollup and not the users rollup is a build the Config can express —
+	// the same reason Tags sits beside Queries rather than inside it.
+	//
+	// All three follow the list-route rule (200 with an empty list when nil), not the
+	// keyed-route rule Terminate documents, and each default is applied in its own
+	// accessor rather than in New, the way Tags and the five fields above it do it;
+	// their shared typed-nil caveat (2b63f1e) applies to all three.
+	Databases       DatabasesSource
+	Users           UsersSource
+	ClientAddresses ClientAddressesSource
+
 	// Metrics is the collector self-observability state whose two R2.2 families
 	// (pgsi_collector_duration_seconds, pgsi_collector_errors_total) /metrics
 	// renders alongside pgsi_build_info — R9.8's composition, and the call
@@ -316,6 +338,22 @@ type Config struct {
 	// nil — render the family absent, and the assignment cmd/pgsi makes has no
 	// constraint on which one it uses.
 	PerQueryMetrics metrics.PerQueryFamily
+	// TagMetrics is R9.6's per-tag family, the second catalogue member the R9.8 hub
+	// composes (internal/metrics's TagFamily, implemented by
+	// internal/store/pertag.go:248's RenderTags, A5's 2a36c33). It sits beside
+	// PerQueryMetrics rather than beside Tags for the reason that field has for
+	// sitting beside Queries: Tags is the API's R3.12 rollup (dto.TagView rows off
+	// GET /api/v1/insights/tags) and this is the metrics-plane export of the same
+	// rows — R9.1's two-plane rule splits them, so the two fields differ in type,
+	// owner and renderer while reading one table.
+	//
+	// Nil renders the family absent (internal/metrics/metrics.go:408 guards on
+	// h.tags != nil), so this needs no default in New. The typed-nil hazard the
+	// PerQueryMetrics doc above spells out is already closed on this provider:
+	// internal/store/pertag.go:249 opens with an s == nil return, so
+	// cfg.TagMetrics = (*store.Store)(nil) renders absent as well and the
+	// assignment cmd/pgsi makes has no constraint on which nil it uses.
+	TagMetrics metrics.TagFamily
 	// HTTPMetrics is R9.8's pgsi_http_request_duration_seconds family, the fifth
 	// one the hub composes (internal/metrics's HTTPRequests, fed by
 	// internal/api/metrics_mw.go's instrumentRequests and rendered by
@@ -520,6 +558,23 @@ func (s *Server) Handler() http.Handler {
 	// checkable, and the promotion deletes the line in both files because the
 	// generator re-emits the planned manifest into the document).
 	mux.HandleFunc("GET "+TagsPath, s.handleTags)
+	// R3.7's three remaining rollups (databases.go, users.go, client_addresses.go),
+	// mounted beside the fourth they complete. The block above orders routes by path,
+	// and two of these three break that order to stay with their requirement:
+	// `/insights/client-addresses` and `/insights/databases` sort before
+	// `/insights/queries`, and `/insights/users` after `/insights/tags`, where it
+	// already sits. The grouping is stated here rather than left to be rediscovered,
+	// for the reason the pooler pair gives for landing in one commit ("a list route
+	// and its detail route that share one source cannot be staged apart") — three
+	// routes that are one requirement's remaining half land together, and splitting
+	// them to satisfy the alphabetical rule would put one commit's work in two places.
+	// The paths come from DatabasesPath, UsersPath and ClientAddressPath so these
+	// lines, the three annotation entries and api/openapi.yaml cannot spell them three
+	// ways (R14.7), and the three api/x-planned-paths.yaml lines they occupy are
+	// deleted in this same commit.
+	mux.HandleFunc("GET "+DatabasesPath, s.handleDatabases)
+	mux.HandleFunc("GET "+UsersPath, s.handleUsers)
+	mux.HandleFunc("GET "+ClientAddressPath, s.handleClientAddresses)
 	// R6's pooler pair (poolers.go), promoted from api/x-planned-paths.yaml's
 	// r8.2-catalogue in the same commit that registers them: the two paths move out
 	// of the planned manifest and into `paths` together, because R14.7 counts one
@@ -709,21 +764,22 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 }
 
 // metricsBody is the one call site connecting this server to the R9.8 hub. The
-// hub composes six families, in internal/metrics/metrics.go's RenderContext
+// hub composes seven families, in internal/metrics/metrics.go's RenderContext
 // order: the build info, the collector duration/error pair, the scrape-target
-// gauge, R13.5's store-size gauge, R9.8's own HTTP-request family, and R9.5's
-// per-query catalogue family. This server supplies five of them — its own
-// *collector.Stats, its scheduler's *collector.UpTracker, cfg.PerQueryMetrics,
-// cfg.HTTPMetrics, and cfg.StoreSize — as values rather than as rendered
+// gauge, R13.5's store-size gauge, R9.8's own HTTP-request family, R9.5's
+// per-query catalogue family, and R9.6's per-tag one. This server supplies six
+// of them — its own *collector.Stats, its scheduler's *collector.UpTracker,
+// cfg.PerQueryMetrics, cfg.HTTPMetrics, cfg.StoreSize, and cfg.TagMetrics — as
+// values rather than as rendered
 // strings, which is what keeps the server owning its sources and the hub owning
 // the composition, the part that stops the move being a rewrite of the Config
 // fields.
 //
 // The ctx is the request's, threaded to metrics.RenderContext rather than
-// dropped on Render()'s context.Background() floor: one of the six families now
-// reads the SQLite store, so a scrape whose client disconnects mid-render can
-// cancel that read instead of finishing a query for a body nobody is reading.
-// The per-query family is the only one that can use it — StoreSize(src, prefix),
+// dropped on Render()'s context.Background() floor: two of the seven families
+// now read the SQLite store, so a scrape whose client disconnects mid-render can
+// cancel those reads instead of finishing a query for a body nobody is reading.
+// The per-query and per-tag families are the two that can use it — StoreSize(src, prefix),
 // HTTPRequests.Render(prefix) (http.go:151) and collector.Stats.Render()
 // (collector/metrics.go:200) are synchronous string renders with no ctx
 // parameter — so adding the store-size source neither gains nor loses anything
@@ -732,6 +788,7 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 func (s *Server) metricsBody(ctx context.Context) string {
 	return metrics.New(s.metrics, s.cfg.Scheduler.Up(),
 		metrics.WithPerQuery(s.cfg.PerQueryMetrics),
+		metrics.WithTags(s.cfg.TagMetrics),
 		metrics.WithHTTPRequests(s.cfg.HTTPMetrics),
 		metrics.WithStoreSize(s.cfg.StoreSize),
 		// R2.9's scheduler pair, from the scheduler itself rather than from a

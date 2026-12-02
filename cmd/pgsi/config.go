@@ -123,6 +123,12 @@ type setting struct {
 // grouped by requirement (auth together, CORS together, kube together) and the
 // dump is meant to be read by a human who just read the flag set. The resolver
 // does not depend on it; TestTableCoversEveryFlag does the set comparison.
+//
+// The last two rows are the exception worth naming: --cluster and --dry-run are
+// R3.15's enable flags (`requirements.md:322`), declared on serve's set because
+// newServeFlags is the binary's only declaration site and therefore required here
+// by TestTableCoversEveryFlag, but read by nothing in runServe. The dump prints
+// them for `pgsi serve` because the table covers the flag set, not the code path.
 var settings = []setting{
 	// R8.7 — the listener; R13.8 — the drain budget.
 	{Flag: "listen", Req: "R8.7"},
@@ -189,6 +195,15 @@ var settings = []setting{
 	{Flag: "max-concurrent-http-scrapes", Req: "R2.9"},
 	{Flag: "scheduler-queue-depth", Req: "R2.9"},
 
+	// R2.7 — the SQL collectors' statement_timeout. One row because R2.7 spells
+	// one value; the value's other half is internal/collector/sql.go:49's
+	// DefaultStatementTimeout constant, which is what this flag's 0 selects, and
+	// the pgxopener applies it as `SET LOCAL` inside every transaction it begins
+	// (pgxopener.go:449). It sits here because the table's order follows
+	// newServeFlags' declaration order and the flag is declared after the R2.9
+	// block, and TestTableCoversEveryFlag is what keeps the two lists together.
+	{Flag: "statement-timeout", Req: "R2.7"},
+
 	// R2.3 — the collector disable list. requirements.md:294 names two flags and
 	// this is the one with a static name. --interval.<collector>= is the other and
 	// is deliberately not a row here: the table lists flags the FlagSet declares,
@@ -220,6 +235,13 @@ var settings = []setting{
 	// TestTableCoversEveryFlag is the seam that keeps the two lists from parting.
 	{Flag: "record-client-address", Req: "R3.13"},
 	{Flag: "application-tag-source", Req: "R3.13"},
+
+	// R12.8 — the action gate whose value api.Config.Actions now holds
+	// (`internal/api/server.go:127`), and R3.15's two enable flags, which are here
+	// for the reason the docblock above gives.
+	{Flag: "allow-actions", Req: "R12.8"},
+	{Flag: "cluster", Req: "R3.15"},
+	{Flag: "dry-run", Req: "R3.15"},
 }
 
 // EnvVar is R11.8's `PGSI_*` naming rule, stated as a function rather than as

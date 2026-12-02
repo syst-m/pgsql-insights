@@ -54,8 +54,8 @@ who owns frontend/Helm/docs, when the phase is assigned to A2).
 
 | Slot | Name | Model | Spawned for | Now owns |
 |---|---|---|---|---|
-| **A1** | `a1-backend` | opus | Cloud SQL Query/System Insights research | Go backend: discovery, collector framework, PG version matrix, `cmd/pgsi`, `api/dto` |
-| **A2** | `a2-api-metrics` | sonnet | CloudNativePG surface research | Go API surface: HTTP handlers, OpenAPI, auth/CORS middleware, `/metrics` export, PromQL pair; **`ci.yml` and the root `Makefile`** (R11.11 makes the two files one contract — D6 and the `4e10ed4` writeup are the cost of splitting them; A4's charter excludes the Makefile, so their Makefile commits are edits outside their row) |
+| **A1** | `a1-backend` | opus | Cloud SQL Query/System Insights research | Go backend: discovery, collector framework, PG version matrix, `cmd/pgsi`, `api/dto`, `internal/api/server.go` |
+| **A2** | `a2-api-metrics` | sonnet | CloudNativePG surface research | Go API surface: HTTP handlers, OpenAPI, auth/CORS middleware, `/metrics` export, PromQL pair; **`ci.yml` and the root `Makefile`** (R11.11 makes the two files one contract — D6 and the `4e10ed4` writeup are the cost of splitting them; A4's charter excludes the Makefile, so their Makefile commits are edits outside their row; `.golangci.yml` is the config `ci.yml:134` runs, reached through that contract, and `748e7ae` is the precedent for an A2 commit there) |
 | **A3** | `a3-review` | opus | Round-1 adversarial architecture review | Architecture, spec maintenance, per-phase validation, review of every spec change |
 | **A4** | `a4-frontend` | sonnet | Round-1 adversarial product review | `web/` shell + build (`App.tsx`, `routes.ts`, `web/src/api/`, `web/src/lib/`, `web/src/state/`, `styles/`, `dist`, `e2e`, `web/src/test/`, and the `web/*.config.*` + `embed.go` at the `web/` root), Helm chart, packaging, docs |
 | **A5** | `a5-query-store` | opus | *(added 2026-11-22 with the cap raise)* | `internal/query/` (normalizer, top-N), `internal/store/`, the `pg_stat_statements` collector — **Phase 3** |
@@ -286,12 +286,25 @@ These apply to every slot.
    fall out of the three instances: **an extract, always, for any probe that writes**; and **read
    the diffstat before you commit** — a diffstat that disagrees with the edit you made is the
    finding, whether the edit was correct or not.
-   Scope note on the extract, from A2 and verified: a `git archive` export has no `.git`, so
-   `tracked_files()` takes its non-git fallback (`rglob` minus `.git/node_modules/dist/build`)
-   rather than `git ls-files`. The two agree only when the tree holds nothing untracked or ignored
-   beyond those four names — the live tree lists 210 tracked against 219 on disk — so an extract
-   tests the tracked set exactly, and a probe run in a dirty working tree through the fallback
-   checks files the repo does not have yet.
+   Scope note on the extract, from A2, corrected by A3's S195: a `git archive` export has no
+   `.git`, so `tracked_files()` (`scripts/check-parity-matrix.py:271-277`) takes its non-git
+   fallback (`rglob` minus `.git/node_modules/dist/build`) rather than `git ls-files`, and the
+   extract's file set is the tracked set **minus** every tracked file living under one of those
+   four names — measured at `ab3e144`, 485 files via the fallback against 488 via `git ls-files`,
+   the three being `web/dist/assets/index.css`, `web/dist/assets/index.js` and `web/dist/index.html`.
+   The wording this replaces said the two sets "agree" whenever the tree holds nothing untracked or
+   ignored beyond those names; that condition constrains *untracked* files and says nothing about
+   tracked ones, and it is tracked files inside the excluded names that break the agreement.
+   Second half, and the one that cost a number: the extract also degrades the tiers that read git
+   rather than the filesystem. A rev-prefixed cite resolves at `git show REV:path` and nowhere else
+   (`:376`), so with no object db every form-R cite moves from `resolved` to
+   `unresolvable (reported, not failed)` — 1034 of them at `ab3e144`, where the graded line reads
+   1116 against the 2117 the same commit scores in a detached worktree — and the commit-message
+   tier reads `0 messages · 0 cites checked` against 40 messages / 140 cites. **Both runs exit 0.**
+   So an extract is a valid substrate only for tiers that read files; for the git-dependent ones
+   (path citations, commit-message citations) the substrate is `git worktree add --detach <dir>
+   <rev>`, which carries an object db. A4 ran the gate from an `ab3e144` extract and reported its
+   1116 as that commit's number, and the number was the substrate's.
 10. **A fact written in two files needs a third thing asserting they agree.** The phase-status
    claim lives in three places — `README.md`'s status line, `IMPLEMENTATION.md` §1's milestone
    table, and §3's per-phase table — and all three are hand-maintained, so each one moves only
@@ -357,7 +370,7 @@ about the finding are two claims.** The headline gets verified because it is the
 on; the quantified sentence attached to it rides out on the headline's credibility, unchecked. Four
 instances in one session, across three slots: A3's `R8.12 → R8.6` fix in `docs/architecture.md`
 was correct, and the enumeration justifying it — "R8 has exactly R8.1, R8.1b, R8.1c, R8.2–R8.9" —
-was short by two, since R8.10 and R8.11 exist (`requirements.md:388-389`). A2 twice corrected a
+was short by two, since R8.10 and R8.11 exist (`19eb117:requirements.md:388-389`). A2 twice corrected a
 number correctly while overstating what that number implied ("the form that survives the next
 insertion", then "stops owing you a fix"); A4 doubted an arithmetic claim of their own that was
 correct once it was checked against the diffs. The coordinator catches the headline and inherits
@@ -406,10 +419,10 @@ When a slot's ownership changes, update **all four** places in one commit:
 
 | Place | Why it's in the set |
 |---|---|
-| `requirements.md` § "7.1 Agent allocation (the brief's hard constraint: 4 subagents max — 2 opus + 2 sonnet, amended to 6 — 3 opus + 3 sonnet on 2026-11-22)" (:643) | The heading itself states the cap and the table names every slot's agent id. It is spec text, so it is A3's to edit. Written in the checker's durable form on purpose: `check-parity-matrix.py` asserts the quoted heading *is* the text at that line, so this row cannot go stale the way the ellipsis quote it replaced did (`(the brief's hard constraint: …)`) — that form matches none of the three citation regexes, so it was an unvalidated copy of another owner's heading. |
-| `requirements.md` § "7.2 Phase table" (:665) | The per-phase **Owner** column — a reassigned phase changes a cell here, and this is the authoritative phase→slot map. |
+| `19eb117:requirements.md:643` § "7.1 Agent allocation (the brief's hard constraint: 4 subagents max — 2 opus + 2 sonnet, amended to 6 — 3 opus + 3 sonnet on 2026-11-22)" | The heading itself states the cap and the table names every slot's agent id. It is spec text, so it is A3's to edit. Written in the checker's durable form on purpose: `check-parity-matrix.py` grades a revved cite against that rev's copy, so the cite cannot go stale when requirements.md is decomposed into docs/requirements/**; the pre-pin form also quoted the heading text, which the B grammar asserted was the text at that line -- the R grammar asserts only that the line exists and is non-blank. |
+| `19eb117:requirements.md:665` § "7.2 Phase table" | The per-phase **Owner** column — a reassigned phase changes a cell here, and this is the authoritative phase→slot map. |
 | `agents.md` § "3. The six slots" (:53) | The *who*, with each slot's current ownership. |
-| `IMPLEMENTATION.md` § "2. The agent roster (cap: 6 subagents — 3 opus + 3 sonnet, amended from the brief's 4 on 2026-11-22)" (:70) | The handoff file's roster table, which the brief requires to exist and stay current (R14.1). |
+| `IMPLEMENTATION.md` § "2. The agent roster (cap: 6 subagents — 3 opus + 3 sonnet, amended from the brief's 4 on 2026-11-22)" (:41) | The handoff file's roster table, which the brief requires to exist and stay current (R14.1). |
 
 Plus the slot's own `.claude/agents/<name>.md` frontmatter `description`, which is what a fresh
 instance of that slot actually reads at spawn time.
