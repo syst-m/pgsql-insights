@@ -133,6 +133,7 @@ pgsi/
 │   ├── metrics/              # MetricHub: our registry, label contract, top-N   (R9)
 │   ├── api/                  # REST handlers, query catalogue, auth, OpenAPI    (R8)
 │   ├── web/                  # go:embed of the built SPA                        (R10.1)
+│   ├── logx/                 # structured JSON logging, --log-level   (R13.7)
 │   └── config/               # flags + env + ConfigMap + defaults precedence    (R11.8)
 ├── web/                      # React + Vite + TS SPA                            (R10)
 ├── chart/                    # Helm chart: deployment, rbac, svc, servicemonitor,
