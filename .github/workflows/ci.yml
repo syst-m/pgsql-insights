@@ -212,7 +212,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Set up Helm ${{ env.HELM_VERSION }}
-        uses: azure/setup-helm@v4
+        uses: azure/setup-helm@v5
         with:
           version: ${{ env.HELM_VERSION }}
       # R11.12: lint every named profile, not just the implicit one.
@@ -271,7 +271,7 @@ jobs:
       # helm-lint`/`image`)"); the helm job was the other home, and a step there would
       # move every line from :229 down — four cited numbers (:243, :245, :246, :280)
       # across seven citing lines, four of them in release.yml.
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@v5
         with:
           version: ${{ env.HELM_VERSION }}
       - name: "package the chart (R11.9)"
