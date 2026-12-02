@@ -1745,7 +1745,6 @@ D_BARE_EXEMPT_KEYS = {
     ('IMPLEMENTATION.md', 'D17'),
     ('IMPLEMENTATION.md', 'D18'),
     ('IMPLEMENTATION.md', 'D6'),
-    ('IMPLEMENTATION.md', 'D9'),
     ('README.md', 'D9'),
     ('docs/agents.md', 'D12'),
     ('docs/agents.md', 'D13'),
