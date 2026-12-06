@@ -15,10 +15,10 @@ COMMIT  ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 # R11.3: the same values feed the binary, the OCI labels, /api/v1/version and pgsi_build_info.
 LDFLAGS := -s -w -X $(MODULE)/internal/version.Version=$(VERSION) -X $(MODULE)/internal/version.Commit=$(COMMIT)
 
-# R11.16 / Q6: ghcr.io/<org>/pgsql-insights, org provisional (see README).
+# R11.16 / Q6: settled 2026-11-30 by e13d120 — the local registry is the primary and ghcr is the CI-published secondary (§4-D24), so this line carries the answer.
 # Override per environment, e.g. the reference cluster's own registry:
 #   make image IMAGE=10.10.111.134:5000/frankellis/pgsql-insights:dev
-IMAGE     ?= ghcr.io/frankellis/pgsql-insights:dev
+IMAGE     ?= 10.10.111.134:5000/frankellis/pgsql-insights:dev
 # R11.2: multi-arch is a Phase 0 blocker — all five reference nodes are amd64
 # while the dev machine is arm64 (live-probe.md §7).
 PLATFORMS ?= linux/amd64,linux/arm64

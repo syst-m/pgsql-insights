@@ -149,9 +149,9 @@ opening the diff.
 
 R15.2 fixes the scheme; nothing about it is improvised at release time.
 
-- **Image tags**: `ghcr.io/<org>/pgsql-insights:vX.Y.Z` plus `:latest`. Q6 settled the
-  org on 2026-11-30 as `10.10.111.134:5000/frankellis` — `README.md` § "Image registry
-  (Q6)" (:120); `Makefile:21` and `ci.yml:27` still carry the pre-answer value.
+- **Image tags**: `ghcr.io/syst-m/pgsql-insights:vX.Y.Z` plus `:latest`. Q6 settled the
+  primary on 2026-11-30 as `10.10.111.134:5000/frankellis` (§4-D10) — `README.md` § "Image registry
+  (Q6)" (:120) — with ghcr the CI-published secondary (D24); `Makefile:21` and `ci.yml:27` now carry both.
   `make image` builds both
   platforms with buildx (`linux/amd64` + `linux/arm64`, no QEMU) and pushes; on
   `main`, CI logs in to ghcr.io with `GITHUB_TOKEN` first. From a machine with no
