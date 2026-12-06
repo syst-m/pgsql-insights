@@ -562,9 +562,9 @@ func TestActivitySourceTerminateTable(t *testing.T) {
 			switch {
 			case tc.wantErr == nil && err != nil:
 				t.Errorf("err = %v, want nil", err)
-			case tc.wantErr != nil && tc.wantErr != errAny && !errors.Is(err, tc.wantErr):
+			case tc.wantErr != nil && !errors.Is(tc.wantErr, errAny) && !errors.Is(err, tc.wantErr):
 				t.Errorf("err = %v, want %v", err, tc.wantErr)
-			case tc.wantErr == errAny && err == nil:
+			case errors.Is(tc.wantErr, errAny) && err == nil:
 				t.Error("err = nil, want an error (the row's contract is that the failure surfaces)")
 			}
 			if tc.wantErr == nil && got != tc.want {
