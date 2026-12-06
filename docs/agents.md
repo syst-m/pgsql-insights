@@ -11,25 +11,25 @@ two disagree, the frontmatter wins on spawn mechanics and this file wins on char
 
 ---
 
-## 1. The cap (from the brief, amended by the user on 2026-11-22)
+## 1. The cap (from the brief, amended by the user on 2026-11-22 and 2026-12-05)
 
 The brief's original wording:
 
 > *"you shall spread the work throughout this WHOLE process amongst a maximum of 4 subagents —
 > two opus and two sonnet — a total of 4 subagents at maximum."*
 
-The user's amendment, verbatim:
+The user's first amendment (2026-11-22), verbatim:
 
 > *"let's bump up to 6 total subagents max- 3 sonnet, 3 opus - going forward"*
 
-**Six slots now. Three opus, three sonnet.** The cap is still **for the whole process**, not per
-phase — it is spent once and stays spent. Adding a seventh agent, even briefly, violates it; so
-does letting an opus slot execute sonnet-class work while the sonnet slots are full.
+The user's second amendment (2026-12-05): the cap is **four agents in parallel including the
+coordinator session — two opus and two sonnet**: the coordinator session (sonnet) plus
+`a1-backend` (opus), `a3-review` (opus) and `a4-frontend` (sonnet). The cap is still **for the
+whole process**, not per phase — it is spent once and stays spent; adding a fifth violates it.
 
-**Consequence worth stating plainly:** once the six exist, all further work is *reuse*. New work
-goes to an existing slot via `SendMessage`, never to a fresh `Agent` spawn. A spawn that appears to
-be "just a quick extra agent for this one thing" is the most common way this project breaks its own
-constraint — the amendment raised the number, it did not remove the rule.
+**Consequence worth stating plainly:** once the slots exist, all further work is *reuse*. New
+work goes to an existing slot via `SendMessage`, never to a fresh `Agent` spawn — the
+amendments changed the number, never the rule.
 
 ## 2. Saturation (the cap is a floor, not just a ceiling)
 
@@ -50,37 +50,37 @@ single chain, so only one agent can be *on* it, and the answer is to pull work o
 produces two agents on one phase and one idle — which happened once (a Phase 4 brief went to A4,
 who owns frontend/Helm/docs, when the phase is assigned to A2).
 
-## 3. The six slots
+## 3. The four slots
 
 | Slot | Name | Model | Spawned for | Now owns |
 |---|---|---|---|---|
+| **Coordinator** | *(the session itself)* | sonnet | *(not spawned — the parent session the brief's cap counts)* | Dispatch, verification before forwarding, the shared-tree commit gates |
 | **A1** | `a1-backend` | opus | Cloud SQL Query/System Insights research | Go backend: discovery, collector framework, PG version matrix, `cmd/pgsi`, `api/dto`, `internal/api/server.go` |
-| **A2** | `a2-api-metrics` | sonnet | CloudNativePG surface research | Go API surface: HTTP handlers, OpenAPI, auth/CORS middleware, `/metrics` export, PromQL pair; **`ci.yml` and the root `Makefile`** (R11.11 makes the two files one contract — D6 and the `4e10ed4` writeup are the cost of splitting them; A4's charter excludes the Makefile, so their Makefile commits are edits outside their row; `.golangci.yml` is the config `ci.yml:134` runs, reached through that contract, and `748e7ae` is the precedent for an A2 commit there) |
 | **A3** | `a3-review` | opus | Round-1 adversarial architecture review | Architecture, spec maintenance, per-phase validation, review of every spec change |
-| **A4** | `a4-frontend` | sonnet | Round-1 adversarial product review | `web/` shell + build (`App.tsx`, `routes.ts`, `web/src/api/`, `web/src/lib/`, `web/src/state/`, `styles/`, `dist`, `e2e`, `web/src/test/`, and the `web/*.config.*` + `embed.go` at the `web/` root), Helm chart, packaging, docs |
-| **A5** | `a5-query-store` | opus | *(added 2026-11-22 with the cap raise)* | `internal/query/` (normalizer, top-N), `internal/store/`, the `pg_stat_statements` collector — **Phase 3** |
-| **A6** | `a6-insights-ui` | sonnet | *(added 2026-11-22 with the cap raise)* | `web/src/pages/**`, `web/src/components/**` — the Query Insights UI, **Phase 6b** |
+| **A4** | `a4-frontend` | sonnet | Round-1 adversarial product review | `web/` shell + build (`App.tsx`, `routes.ts`, `web/src/api/`, `web/src/lib/`, `web/src/state/`, `styles/`, `dist`, `e2e`, `web/src/test/`, and the `web/*.config.*` + `embed.go` at the `web/` root), `web/src/pages/**` + `web/src/components/**` (folded from A6 on 2026-12-05), Helm chart, packaging, docs |
+
+**The 2026-12-05 drop.** The cap went 4 → 6 on 2026-11-22 (the amendment quoted in §1) and back to
+4 on 2026-12-05, counting the coordinator session as one of the four — two opus (`a1-backend`,
+`a3-review`) and two sonnet (the session, `a4-frontend`). A2 and A5 are vacated, not merged (their
+charters stay in §4, D6's ci.yml/Makefile pairing included); A6 is folded into A4, whose row above now carries `web/src/pages/**` and `web/src/components/**`.
 
 Phase → slot assignment is authoritative in [`requirements.md` §7.2](../requirements.md), not here.
 This table is the *who*; §7.2 is the *what*. The roster table in
-[`IMPLEMENTATION.md` §2](../IMPLEMENTATION.md) is the same six and must not diverge from this file.
+[`IMPLEMENTATION.md` §2](../IMPLEMENTATION.md) is the same four and must not diverge from this file.
 
 **What moved when the cap went to six.** Two phases were reassigned rather than two slots given
 invented work, and both moves fix a pre-existing awkwardness rather than creating a new one:
 
 - **Phase 3: A1 → A5.** Phase 3 (`pg_stat_statements` collector + normalizer + query store + top-N
-  API) was the largest untouched chunk on A1's queue and the only one with no in-flight code to
-  collide with — it was ⬜, so nothing had to be handed over mid-flight. A1 keeps Phases 1a, 2, 6a
-  and 8, and the collector *framework* that A5's statements collector plugs into.
+  API) was the largest untouched chunk on A1's queue and the only one with nothing in flight to
+  collide with; A1 keeps Phases 1a, 2, 6a and 8, and the collector *framework* A5 plugs into.
 - **Phase 6b: A2 → A6.** 6b is `web/` UI work that §7.2 had assigned to a slot owning no `web/`
-  files — so A2 was speccing pages it couldn't build, and A4 owned the files it needed. A6 now
-  builds 6b's pages, A4 owns the shell and route table that mounts them, and A2 stays in its own
-  domain (Phases 4 and 5) and supplies 6b's endpoints.
+  files — so A2 was speccing pages it couldn't build, and A4 owned the files it needed. A6 built
+  6b's pages, A4 kept the shell and route table that mounts them, A2 stayed in Phases 4 and 5.
 
 The general rule this encodes: **when the cap rises, take a phase off a slot that was never the
 right owner for it before taking work off one that was.** A new slot adjacent to an overloaded one
-creates a two-owners-one-file problem; a new slot holding a phase the previous owner couldn't
-build creates a clean handoff.
+creates a two-owners-one-file problem; a new slot holding a phase the previous owner couldn't build creates a clean handoff.
 
 ## 4. Per-slot charter
 
@@ -421,8 +421,8 @@ When a slot's ownership changes, update **all four** places in one commit:
 |---|---|
 | `19eb117:requirements.md:643` § "7.1 Agent allocation (the brief's hard constraint: 4 subagents max — 2 opus + 2 sonnet, amended to 6 — 3 opus + 3 sonnet on 2026-11-22)" | The heading itself states the cap and the table names every slot's agent id. It is spec text, so it is A3's to edit. Written in the checker's durable form on purpose: `check-parity-matrix.py` grades a revved cite against that rev's copy, so the cite cannot go stale when requirements.md is decomposed into docs/requirements/**; the pre-pin form also quoted the heading text, which the B grammar asserted was the text at that line -- the R grammar asserts only that the line exists and is non-blank. |
 | `19eb117:requirements.md:665` § "7.2 Phase table" | The per-phase **Owner** column — a reassigned phase changes a cell here, and this is the authoritative phase→slot map. |
-| `agents.md` § "3. The six slots" (:53) | The *who*, with each slot's current ownership. |
-| `IMPLEMENTATION.md` § "2. The agent roster (cap: 6 subagents — 3 opus + 3 sonnet, amended from the brief's 4 on 2026-11-22)" (:41) | The handoff file's roster table, which the brief requires to exist and stay current (R14.1). |
+| `agents.md` § "3. The four slots" (:53) | The *who*, with each slot's current ownership. |
+| `IMPLEMENTATION.md` § "2. The agent roster (cap: 4 agents in parallel including the coordinator session — 2 opus + 2 sonnet, amended from 6 on 2026-12-05)" (:41) | The handoff file's roster table, which the brief requires to exist and stay current (R14.1). |
 
 Plus the slot's own `.claude/agents/<name>.md` frontmatter `description`, which is what a fresh
 instance of that slot actually reads at spawn time.
