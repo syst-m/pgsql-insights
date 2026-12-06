@@ -698,13 +698,47 @@ func runServe(args []string) int {
 		// collector.Overrides{}, which newRegistry's docblock documented as a gap
 		// left open on purpose pending R2.3's cmd/pgsi half — this is that half, so
 		// the two registry.go helpers that existed uncalled are now called.
+		sqlCfg := collector.SQLConfig{StatementTimeout: *sf.statementTimeout}
 		reg, err := newRegistry(kc, opener, collector.Overrides{
 			Intervals: pre.intervals,
 			Disabled:  collector.DisabledFromFlag(*sf.disableCollector),
-		}, collector.SQLConfig{StatementTimeout: *sf.statementTimeout})
+		}, sqlCfg)
 		if err != nil {
 			log.Error("collector registry", "error", err.Error())
 			return 2
+		}
+		// R4.1's session list and R4.5's terminate action, from the activity
+		// collector the registry above just built — §5-D20's fix.
+		//
+		// api.Config declares both fields (`internal/api/server.go:228`,
+		// `internal/api/server.go:244`) and A2 mounted both routes, but the
+		// construction at `cmd/pgsi/main.go:603` assigned six fields and neither of
+		// those two, so each route fell back to its empty default and answered a
+		// valid-but-empty payload. The reason no test, probe or page noticed is the
+		// one the row gives: an empty 200 looks like a quiet cluster.
+		//
+		// Registry.Get plus a type assertion, rather than a registry field or a
+		// constructor that returns ten collectors and one collector: the registry
+		// owns ten and the Config needs one. The assertion is also what makes the
+		// nil-opener shape correct — `newRegistry`'s gate registers pooler alone when
+		// the opener is nil, so `Get` misses, both fields stay nil, and each api
+		// accessor hands back its documented empty source. That is the answer for a
+		// process that cannot run the query, and it is not the same thing as
+		// assigning a source that cannot answer, which is the typed-nil class
+		// 2b63f1e documents for these fields.
+		//
+		// One value fills both fields. server.go:214-226 argues at length for
+		// separating the two *fields* — the routes "answer different questions from
+		// different data" and a deployment can serve one without the other — and that
+		// argument does not require two implementations. §5-D20's resolution names
+		// one source for both, and one value is what stops the list route and the
+		// action route disagreeing about which instance a pid lives on.
+		if e, ok := reg.Get(collector.CollectorActivity); ok {
+			if ac, ok := e.Col.(*collector.ActivityCollector); ok {
+				src := newActivitySource(ac, opener, sqlCfg, targetResolver(disc))
+				cfg.ActiveQueries = src
+				cfg.Terminate = src
+			}
 		}
 		// The sink comes from --store. The comment that used to sit here called
 		// the SQLite sink "A5's" and said selecting between the two was
