@@ -33,7 +33,7 @@ env:
   # version against chart/Chart.yaml, and chart/values.yaml's registry default
   # against this repo string, so a drift between ci.yml's and this file's copy
   # fails the release instead of publishing an image the chart cannot pull.
-  IMAGE_REPO: ghcr.io/frankellis/pgsql-insights
+  IMAGE_REPO: ghcr.io/syst-m/pgsql-insights
   HELM_VERSION: "v4.3.1"
   # No SYFT_VERSION here. The pin this block carried ("v1.57.2") went away with the
   # syft step when `§4-D23` made the release SBOM the committed `docs/licenses/`

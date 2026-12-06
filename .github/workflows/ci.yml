@@ -24,7 +24,7 @@ env:
   GO_LICENSES_VERSION: "v1.6.0"
   HELM_VERSION: "v4.3.1"
   # R11.16 / Q6: provisional registry org — see README and IMPLEMENTATION.md §5.
-  IMAGE_REPO: ghcr.io/frankellis/pgsql-insights
+  IMAGE_REPO: ghcr.io/syst-m/pgsql-insights
 
 jobs:
   build:
