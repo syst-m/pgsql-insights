@@ -9,10 +9,10 @@ anything.
 | | |
 |---|---|
 | **Spec** | `requirements.md` — **v0.3.0** (Phase 1 split into 1a/1b; the UI is no longer scheduled last) |
-| **Current phase** | **Phase 1 — 1a discovery/API (A1) 🔄 + 1b web UI (A4) ⚠️, in parallel** |
+| **Current phase** | **Phase 1 — 1a discovery/API (A1) 🔄; 1b web UI closed, so 1a is the only open half** |
 | **Phase 0 status** | ⚠️ done with deviations — owned by A4 (sonnet); deviations in §5 |
-| **Phase 1b status** | ⚠️ done with deviations — A4 (sonnet), branch `phase-1b-ui`; §3.4–§3.6, deviations §5-D7…D12 |
-| **Last updated** | 2026-12-01 |
+| **Phase 1b status** | ⚠️ done with deviations — A4 (sonnet); merged to `main` at `8718b76`, the `phase-1b-ui` branch has since been deleted; §3.4–§3.6, deviations §5-D7…D12 |
+| **Last updated** | 2026-12-05 |
 
 ---
 
@@ -38,9 +38,9 @@ anything.
 
 ---
 
-## 2. The agent roster (cap: 6 subagents — 3 opus + 3 sonnet, amended from the brief's 4 on 2026-11-22)
+## 2. The agent roster (cap: 4 agents in parallel including the coordinator session — 2 opus + 2 sonnet, amended from 6 on 2026-12-05)
 
-The six-slot table that used to sit here is in [docs/agents.md](docs/agents.md) §3, beside
+The roster table that used to sit here is in [docs/agents.md](docs/agents.md) §3, beside
 the cap (§1), the saturation rule (§2), the per-slot charters (§4) and the shared operating
 contract (§5); the spawnable definitions are in [.claude/agents/](.claude/agents/). The
 heading stays so this file's section numbering stays contiguous — the roster itself has one
