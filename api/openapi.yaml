@@ -5637,3 +5637,44 @@ components:
             R3.7 sources `Load by lock wait` at database/user level from
             `pg_locks` + `pg_stat_activity` and says so in the same sentence
             that withholds it per query.
+
+    SystemGroupView:
+      type: object
+      description: |
+        One metric family's aggregate — one row of
+        `GET /api/v1/insights/system` and one tab's headline number on
+        R10.10's System Insights page. The `group` value is one of the
+        fourteen family names R5.3's ruling pins (its own four OS families
+        plus the ten R5.2's ruling settles for the DB side); the page's
+        navigation type is a separate, eleven-member vocabulary and is not
+        this field's domain, which is why R5.1's CPU and Disk cards join on
+        `cpu` and `disk` and never on `os`.
+      required: [group, promql, value]
+      properties:
+        group:
+          type: string
+          description: |
+            Which family this row answers — one of the fourteen. R10.10's
+            metric-group tabs render from it and it is the join key for
+            R5.1's five summary cards.
+        promql:
+          type: string
+          description: |
+            The query the value came from. R5.6's chart toolbar offers an
+            external link "built from the panel's PromQL", so the panel
+            needs the string itself, not only the number — without it the
+            only way to build that link is to re-derive a query the server
+            already had.
+        value:
+          type: number
+          format: double
+          nullable: true
+          description: |
+            The family's aggregate. Nullable because a family can have no
+            value: R5.3's degraded-with-a-note state has to be
+            representable, and the house rule (R8.3's ruling, the one that
+            makes `QuerySeriesPoint.lockTimeSeconds` nullable too) is that
+            the wire says "no value" with `null`, not with a sentinel.
+            No `omitempty`: omitting the key and sending `null` are
+            different statements, and the nullable one is the one the
+            requirement asks for.
