@@ -135,7 +135,7 @@ const IMPLEMENTED: ReadonlyArray<{ page: Page; location: string; fixture: unknow
   },
   // R3.7's by-database rollup, mounted by the `routes.ts:258` `component:` flip
   // that followed `9b1c6fa` (A4's three `dimensions.go` fetchers). Its props are
-  // `DatabasesPageProps` (`Databases.tsx:104`) --
+  // `DatabasesPageProps` (`Databases.tsx:105`) --
   // `PageProps<Envelope<DatabaseView>>` plus an optional `extensionInstalled`,
   // documented as defaulting to *unknown* -- so the entry carries the envelope and
   // leaves the prop unset, the shape every other cluster-scoped entry here uses.
@@ -146,7 +146,7 @@ const IMPLEMENTED: ReadonlyArray<{ page: Page; location: string; fixture: unknow
     heading: "Databases",
   },
   // R3.7's by-user rollup, from the same flip. `UsersPageProps`
-  // (`Users.tsx:83`) is `PageProps<Envelope<UserView>>` plus the same optional
+  // (`Users.tsx:84`) is `PageProps<Envelope<UserView>>` plus the same optional
   // presence prop.
   {
     page: "users",
@@ -166,7 +166,7 @@ const IMPLEMENTED: ReadonlyArray<{ page: Page; location: string; fixture: unknow
     heading: "Tags",
   },
   // R3.7's by-client-address rollup, from the same flip as the databases and users
-  // entries. `ClientAddressesPageProps` (`ClientAddresses.tsx:102`) is
+  // entries. `ClientAddressesPageProps` (`ClientAddresses.tsx:103`) is
   // `PageProps<Envelope<ClientAddressView>>` plus the same optional presence prop.
   {
     page: "client-addresses",

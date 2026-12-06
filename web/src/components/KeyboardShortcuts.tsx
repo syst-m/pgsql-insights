@@ -37,7 +37,7 @@
  *
  * Why the search target is an attribute and not a ref prop. `/` needs the page's
  * search input, but only two pages have one (`web/src/pages/Fleet.tsx:209`,
- * `web/src/pages/Queries.tsx:534`), and threading an optional ref prop through
+ * `web/src/pages/Queries.tsx:551`), and threading an optional ref prop through
  * the hook's args means every page passes one or passes `undefined`. The
  * `SEARCH_ATTR` convention below is one attribute on the input that has it and
  * nothing on the ones that don't, so `/` degrades to a no-op by absence rather
