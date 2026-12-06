@@ -6,10 +6,16 @@
  * builds first, so what Playwright screenshots is byte-identical to what
  * `pgsi serve` serves.
  *
- * One project (chromium) is deliberate. The app is CSS-only responsive; adding
- * firefox/webkit triples the screenshot matrix and the flake rate for no extra
- * coverage of the requirements, and CI on a linux runner renders fonts
- * differently from macOS anyway — hence the generous maxDiffPixelRatio.
+ * Two projects: chromium and webkit. Chromium is the engine the suite shipped
+ * with; webkit is §5-D10's "Add webkit in Phase 5" resolution pulled forward
+ * at the coordinator's request (2026-12-05). Firefox stays out: the third
+ * engine triples the screenshot matrix and the flake rate for no extra
+ * coverage of the requirements, which is what §5-D10 originally ruled and
+ * still rules for firefox alone. The template gained {projectName} so the two
+ * projects keep separate baseline trees — without it both projects compare
+ * against the same png and the second one always fails. CI on a linux runner
+ * renders fonts differently from macOS anyway — hence the generous
+ * maxDiffPixelRatio.
  */
 
 import { defineConfig, devices } from "@playwright/test";
@@ -21,7 +27,7 @@ export default defineConfig({
   testDir: "./e2e",
   // Screenshots are committed: a diff in review *is* the visual review.
   snapshotDir: "./e2e/__snapshots__",
-  snapshotPathTemplate: "{snapshotDir}/{testFileDir}/{arg}{ext}",
+  snapshotPathTemplate: "{snapshotDir}/{testFileDir}/{projectName}/{arg}{ext}",
   outputDir: "./e2e/.artifacts",
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
@@ -57,5 +63,8 @@ export default defineConfig({
   // documented 1440. Naming browserName keeps the single viewport the file
   // already declares and drops the device fields (a Windows UA, a 1920x1080
   // screen) that a desktop screenshot never consults; `src/` reads neither.
-  projects: [{ name: "chromium", use: { browserName: "chromium" } }],
+  projects: [
+    { name: "chromium", use: { browserName: "chromium" } },
+    { name: "webkit", use: { browserName: "webkit" } },
+  ],
 });
