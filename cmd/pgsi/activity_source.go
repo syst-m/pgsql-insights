@@ -334,8 +334,8 @@ func projectActiveQueries(sessions []collector.Session) dto.ActiveQueriesRespons
 //
 // The empty case returns an empty non-nil slice, never nil: dto's contract is that
 // its list fields are never null, because "`[]` and `null` would be two encodings
-// of one fact and every consumer would have to handle both"
-// (`internal/api/dto/sessions.go:104-106`). `make([]dto.SessionView, 0, n)` gives
+// of one fact and the UI would have to handle both"
+// (`internal/api/dto/sessions.go:130-132`). `make([]dto.SessionView, 0, n)` gives
 // that for every n including zero.
 func projectSessions(sessions []collector.Session) []dto.SessionView {
 	out := make([]dto.SessionView, 0, len(sessions))
@@ -392,7 +392,7 @@ func projectSession(s collector.Session) dto.SessionView {
 // projectScorecard projects collector.Scorecard onto dto.ScorecardView.
 //
 // The two pointer fields keep their pointer-ness for the reason the dto gives
-// (`internal/api/dto/sessions.go:184-186`): "no such session exists" is a third
+// (`internal/api/dto/sessions.go:179-181`): "no such session exists" is a third
 // state besides every row, and a zero-valued SessionView would say "pid 0, 0
 // seconds" where the omission says the truth. Copying through a local and taking
 // its address is what keeps the projected copy independent of the collector's
