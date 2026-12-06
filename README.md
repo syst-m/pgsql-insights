@@ -26,7 +26,7 @@ catch that class of error: it asserts a cited id exists, not that the row citing
 the same owner. **Dated 2026-11-25 (A4)** this section is copied from §3 rather than
 restated beside it, which is the R14.8 single-authority rule and the R14.9 one-entry rule.
 
-![The Fleet page, as rendered by the R16.7 visual suite](web/e2e/__snapshots__/fleet-fleet.png)
+![The Fleet page, as rendered by the R16.7 visual suite](web/e2e/__snapshots__/chromium/fleet-fleet.png)
 
 The screenshot is the Playwright baseline itself (`web/e2e/__snapshots/`), not a
 separate asset — so the image in this README and the image CI compares against are

@@ -193,7 +193,7 @@ jobs:
         working-directory: web
       - name: visual regression (Playwright, R16.7)
         run: |
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps chromium webkit
           npm run test:e2e
         working-directory: web
       # The screenshots are the artefact a reviewer looks at: R16.7's visual

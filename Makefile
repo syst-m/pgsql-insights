@@ -72,7 +72,7 @@ typecheck-web:
 # screenshots the exact files go:embed ships, not a dev-server transform.
 test-web: web typecheck-web
 	@cd web && npm run test
-	@cd web && npx playwright install --with-deps chromium
+	@cd web && npx playwright install --with-deps chromium webkit
 	@cd web && npm run test:e2e
 
 ## palette-check: validate the chart palettes in web/src/styles/tokens.css in both modes (R10.23, D12).
