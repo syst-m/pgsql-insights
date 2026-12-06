@@ -81,7 +81,7 @@ const freeidp = rows.find((r) => r.namespace === "freeidp") as FleetRow;
  *  no source that can answer — live-probe Finding 1), so the *populated* half of
  *  the four metric columns has no fixture. It is built here rather than in
  *  `fixtures.ts` because `metrics` is a presentation field, not a wire one
- *  (`web/src/api/types.ts:1010`), and the numbers below are chosen to be exactly
+ *  (`web/src/api/types.ts:1044`), and the numbers below are chosen to be exactly
  *  representable so the formatter assertions can't fail on rounding: 1234 not
  *  1234.5, 71.5 not 71.25. */
 const MEASURED: ClusterMetrics = {

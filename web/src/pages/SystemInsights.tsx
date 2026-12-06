@@ -35,11 +35,11 @@
  * ── the payload type, and why it is here ────────────────────────────────────
  *
  * R16.8 pins `web/src/api/types.ts` to `internal/api/dto/*.go` field-for-field,
- * and the Phase 7 DTO does not exist. The ruling names the shipped precedent —
+ * and the Phase 7 DTO has landed (`internal/api/dto/system.go`). The ruling names
  * `web/src/components/ResourceLoadPanel.tsx:59-64` — and its rule: declare the
  * type in the component from the requirement's own sentence, mark it the standing
- * ask on A2, and move it to `types.ts` when the Go DTO does. `SystemGroupView`
- * below is that declaration, and its three fields are the three the requirements
+ * ask on A2, and move it to `types.ts` when the Go DTO does. It is, from
+ * `../api/types` now, and its three fields are the three the requirements
  * name: the group (R10.10's tabs are the groups), the PromQL (R5.6's external
  * link is "built from the panel's PromQL"), and the aggregate value (A3's "the
  * group aggregate"). A2's ruling on the sibling type — `OsMetricsSource` lands in
@@ -82,7 +82,7 @@
 import { useMemo, useState, type ReactElement } from "react";
 
 import { FIXTURE_CLUSTERS, FIXTURE_GENERATED_AT } from "../api/fixtures";
-import type { Envelope, FleetRow } from "../api/types";
+import type { Envelope, FleetRow, SystemGroupView } from "../api/types";
 import { buildPath, type PageProps } from "../routes";
 import { formatNumber, formatTimestamp, NULL_VALUE } from "../lib/format";
 import { LoadSourcePending } from "../components/LoadBars";
@@ -91,7 +91,6 @@ import {
   deriveSystemPanelState,
   StatePanel,
   SYSTEM_COPY,
-  type SystemGroupView,
 } from "../components/StatePanel";
 
 /* ── the requirement's inventories ──────────────────────────────────────────── */
@@ -450,7 +449,7 @@ export function SystemInsightsPage(props: SystemInsightsPageProps): ReactElement
   // `unavailable` and `partial` render as a banner over the body and `ready`
   // renders the body alone: R10.12's rule that the two warning states are a
   // banner over real content rather than a replacement for it
-  // (`web/src/components/StatePanel.tsx:623-624` says so for the pair). Here the
+  // (`web/src/components/StatePanel.tsx:603-604` says so for the pair). Here the
   // content is the inventory the requirement states, and the banner is the
   // sentence that says why none of it has numbers.
   const options = compareOptions(cluster);

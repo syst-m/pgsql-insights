@@ -21,6 +21,7 @@ import type {
   FleetResponse,
   FleetRow,
   QueryResponse,
+  SystemGroupView,
   TagView,
   UserView,
 } from "../api/types";
@@ -251,27 +252,6 @@ export function deriveTagsPanelState(input: TagsPanelInput): PanelState {
   }
   if (partialBanner({ meta: tags.meta, data: tags.data }) !== null) return "partial";
   return "ready";
-}
-
-/** The interim row type for R8.2's `/api/v1/insights/system` (R10.10's page).
- *
- *  R16.8 pins `web/src/api/types.ts` to `internal/api/dto/*.go` field-for-field
- *  and the Phase 7 DTO does not exist, so this is the same interim declaration
- *  `web/src/components/ResourceLoadPanel.tsx:59-64` makes for R5.3's source
- *  union: declared from the requirement's own sentence, marked the standing ask
- *  on A2, and moved to `types.ts` when the Go DTO lands rather than kept as a
- *  second copy beside it. Its three fields are the three the requirements name —
- *  the group (R10.10's tabs are the groups), the PromQL (R5.6's external link is
- *  "built from the panel's PromQL"), and the aggregate value (the group aggregate
- *  the route exists to serve).
- *
- *  It lives here rather than in `SystemInsights.tsx` because the other five
- *  derivations take their payload types from this file's import block, and a
- *  second copy in the page would be two places to update when the DTO lands. */
-export interface SystemGroupView {
-  group: string;
-  promql: string;
-  value: number | null;
 }
 
 export interface SystemPanelInput {
@@ -692,7 +672,7 @@ export const TAGS_COPY: Record<Exclude<PanelState, "ready">, PanelCopy> = {
  *    (`GET /api/v1/insights/system`, `web/src/routes.ts:285`), not one it calls
  *    today — there is no request to report a failure about until the fetcher
  *    exists, which is the same situation `WAIT_EVENTS_COPY.error` documents at
- *    `web/src/components/StatePanel.tsx:481` for a page that reads a different route.
+ *    `web/src/components/StatePanel.tsx:461` for a page that reads a different route.
  *
  *  `partial`'s fixed body is what renders, not R10.22's composed one: `copyFor`
  *  composes only when a `BannerSource` is passed, and the page passes none —

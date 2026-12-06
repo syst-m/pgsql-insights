@@ -11,8 +11,8 @@
 // sentence, mark it the standing ask on A2, and move it to `web/src/api/types.ts`
 // when the Go DTO does" (requirements.md:207). Two components are holding interim
 // copies on the strength of that sentence — `SystemGroupView` at
-// web/src/components/StatePanel.tsx:271 and the `MetricFamilyKey` union at
-// web/src/pages/SystemInsights.tsx:133 — and both are marked as A2's to replace.
+// 1e24eb1:web/src/components/StatePanel.tsx:271 and the `MetricFamilyKey` union at
+// web/src/pages/SystemInsights.tsx:132 — and both are marked as A2's to replace.
 // This is the replacement; the TS side moves in the commit that follows.
 //
 // The route itself is still `x-planned-paths`-only (api/x-planned-paths.yaml:147,
@@ -25,7 +25,7 @@
 //
 // # Why `group` is a `string` and not a named type
 //
-// The TS side gets a union (`MetricFamilyKey`, web/src/pages/SystemInsights.tsx:133),
+// The TS side gets a union (`MetricFamilyKey`, web/src/pages/SystemInsights.tsx:132),
 // which is the strongest form available there: tsc rejects a string outside the
 // union. Go has no union, and the obvious translation — `type MetricFamilyKey
 // string` — is not available in this package for a reason specific to the
@@ -89,7 +89,7 @@ const (
 
 // MetricFamilies maps every family name to the requirement that names it, which
 // is the Go mirror of the TS `METRIC_FAMILIES: Record<MetricFamilyKey, "R5.3" |
-// "R5.2">` (web/src/pages/SystemInsights.tsx:149).
+// "R5.2">` (web/src/pages/SystemInsights.tsx:148).
 //
 // The TS Record is a compile-time check — tsc fails if a family is missing from
 // the table or extra to the union. Go has no equivalent, so the table here is
@@ -140,12 +140,12 @@ func IsMetricFamily(name string) bool {
 // GET /api/v1/insights/system, and one tab's headline number on R10.10's page.
 //
 // The three fields are the three the requirements name, and they are the same
-// three the interim at web/src/components/StatePanel.tsx:271 declares, so the
+// three the interim at 1e24eb1:web/src/components/StatePanel.tsx:271 declares, so the
 // TS move is a re-export rather than a rewrite:
 //
 //   - `group` is which family the row answers. R10.10's metric-group tabs are
 //     rendered from this value, and it is the join key for R5.1's five summary
-//     cards — `summaryCardValue` (web/src/pages/SystemInsights.tsx:283) resolves
+//     cards — `summaryCardValue` (web/src/pages/SystemInsights.tsx:282) resolves
 //     each card with `system.data.find((v) => v.group === card.group)`, which is
 //     why the field carries the family name and never the section name
 //     (R5.3's clause (3)).

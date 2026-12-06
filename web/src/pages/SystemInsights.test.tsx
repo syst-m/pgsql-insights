@@ -37,8 +37,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { ClientConfig } from "../api/client";
 import { FIXTURE_CLUSTERS, FIXTURE_GENERATED_AT } from "../api/fixtures";
-import type { Envelope, FleetRow, InstanceView } from "../api/types";
-import type { SystemGroupView } from "../components/StatePanel";
+import type { Envelope, FleetRow, InstanceView, SystemGroupView } from "../api/types";
 import { formatNumber, formatTimestamp, NULL_VALUE } from "../lib/format";
 import { DEFAULT_STATE, type UrlState } from "../state/urlState";
 import {
