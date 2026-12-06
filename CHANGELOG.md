@@ -177,9 +177,9 @@ question Q6)" to "Image registry (Q6)" with the two references that name the hea
 (`CONTRIBUTING.md`'s Releasing bullet and `chart/values.yaml:29`'s comment) moved with it;
 §4-D10 and §5-D1's rows in `IMPLEMENTATION.md` and their decomposed mirrors in
 `docs/implementation/`; and `docs/implementation/phases/phase-9.md`'s R11.9 row. The three
-hand-written sites that still carry the pre-answer value are named, not edited — `Makefile:21`
-and `ci.yml:27` are A2's, `release.yml:36` moves with the R15.2 release half — because §5.1
-lets this slot commit its own paths and not A2's.
+hand-written sites now carry their settled values — `Makefile:21` and `ci.yml:27` (A2's paths) and
+`release.yml:36` (this slot's R15.2 artifact) all moved in `2fbe806`, the ghcr namespace settled on
+`syst-m` for the CI-published secondary (D24) beside the local primary (§4-D10).
 
 **Two misattributed requirement cites in `web/src/styles/base.css`.** A6's R10.19 sweep
 named the file's four R10.19 mentions and ruled two wrong: `:686`'s "the row's only link"

@@ -121,15 +121,15 @@ SPA's gzipped JS (90.8 kB) is a separate CI number.
 
 Q6 is answered: the registry is `10.10.111.134:5000/frankellis/pgsql-insights`, the local
 registry `scripts/push-oci.py` had been publishing to all along. R15.2's tag scheme names
-`ghcr.io/<org>/pgsql-insights:vX.Y.Z` and §4-D10's value was `ghcr.io/frankellis`;
-`docker push` has no ghcr.io credentials on this machine, and `e13d120` (2026-11-30) made
-the local one the shipped value in `chart/values.yaml:30` and `Chart.yaml`'s `appVersion`.
-[IMPLEMENTATION.md §5-D10](IMPLEMENTATION.md) lists four hand-written sites and two still
-carry the pre-answer value — `Makefile:21` `IMAGE` and `.github/workflows/ci.yml:27`, both
-A2's; `.github/workflows/release.yml:36`, this slot's own R15.2 artifact, moves with the
-release-automation half gated on A3's SBOM ruling. The `deploy/plain-yaml/*.yaml` copies
-come from `make render` and `chart/values-default.yaml` is a symlink, so neither is a
-hand-edit site; `helm package chart` yields `pgsi-0.1.0.tgz`, 36262 B, `helm lint` rc 0.
+`ghcr.io/<org>/pgsql-insights:vX.Y.Z`, and the two registries have different namespaces —
+`frankellis` is the LAN registry's, and the ghcr org is `syst-m`, the account behind
+`git remote -v`. `ghcr.io/frankellis` never existed, which is why CI run `46830291456` on
+`main` failed `multi-arch image (R11.2, R11.4)` with `permission_denied: The requested
+installation does not exist` while every other job passed. `2fbe806` (2026-12-05) set
+`Makefile:21` to the local value and both workflow `IMAGE_REPO` lines to ghcr, so all four
+hand-written sites §4-D10 names are settled and [IMPLEMENTATION.md §5-D1](IMPLEMENTATION.md)
+closed with them. The `deploy/plain-yaml/*.yaml` copies come from `make render`;
+`chart/values-default.yaml` is a symlink, so neither is a hand-edit site; `helm package chart` yields `pgsi-0.1.0.tgz`, 36262 B, `helm lint` rc 0.
 
 ---
 
