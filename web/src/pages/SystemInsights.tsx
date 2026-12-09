@@ -124,7 +124,7 @@ export type MetricGroupKey =
  *  fourteen names the DTO's union will carry — R5.3's four plus R5.2's ten —
  *  and the requirement each one comes from. `SummaryCard.group` is typed with
  *  this, so the CPU card can join `cpu` without the tab strip gaining a cpu tab
- *  (A3's S151, `docs/reviews/finding-index.md:185`). The `Record` is the
+ *  (A3's S151, `docs/reviews/finding-index.md:221`). The `Record` is the
  *  checker: tsc fails if a family is missing from the table or extra to the
  *  union, which is exactly the class of bug S151 filed — a card naming a group
  *  that resolves to the wrong number. Interim until R16.8's mirror in
@@ -267,7 +267,7 @@ export const SUMMARY_CARDS: readonly SummaryCard[] = [
  *  marker is half the rule, so the tile renders it through `LoadSourcePending`
  *  (`web/src/components/LoadBars.tsx:134`) — the app's one marker, whose own
  *  docblock at `web/src/components/LoadBars.tsx:127` says it is "the same
- *  marker, not a second one"; A3's S150 (`docs/reviews/finding-index.md:184`,
+ *  marker, not a second one"; A3's S150 (`docs/reviews/finding-index.md:220`,
  *  filed in `06320f8`) is the finding that this file printed the glyph without
  *  it. R10.13 (`requirements.md:426`) is the chart rule — "no chart renders as
  *  a blank box without a one-line explanation" — and it is cited at the chart

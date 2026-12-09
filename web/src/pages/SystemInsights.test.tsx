@@ -166,7 +166,7 @@ describe("R5.1's summary cards", () => {
     // `--log-source=off`, and R5.10's flag defaults to off. The other four have
     // no answer yet, so they take R10.4's glyph (`19eb117:requirements.md:417`) — `—`
     // *with* its source-pending marker, never `0` and never the bare dash
-    // A3's S150 (`docs/reviews/finding-index.md:184`) filed here.
+    // A3's S150 (`docs/reviews/finding-index.md:220`) filed here.
     const { container } = renderPage();
     expect(container.querySelector(".stat-row")).not.toBeNull();
     for (const card of SUMMARY_CARDS) {
@@ -198,7 +198,7 @@ describe("R5.1's summary cards", () => {
   });
 
   it("gives the CPU and Disk cards different numbers (A3's S151)", () => {
-    // S151 (`docs/reviews/finding-index.md:185`): both cards said `group: "os"`,
+    // S151 (`docs/reviews/finding-index.md:221`): both cards said `group: "os"`,
     // so one `os` row answered R5.1's two OS cards with one string, and the
     // fixture builder's single `(group, index) => i * 100` meant no assertion
     // paired a card with a *distinct* OS value. They now join `cpu` and `disk`,
