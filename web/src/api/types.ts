@@ -955,6 +955,40 @@ export interface ClientAddressView extends LoadColumns {
   lockWaitMs: number;
 }
 
+/* ── wire: internal/api/dto/system.go ───────────────────────────────────── */
+
+/** One row of `GET /api/v1/insights/system` — R8.2's per-metric-family
+ *  aggregate, and one tab's headline number on R10.10's page. Mirrors
+ *  `dto.SystemGroupView` (`internal/api/dto/system.go:170`).
+ *
+ *  This is the destination the two interim copies were told to move to. R5.3's
+ *  ruling (`requirements.md:127`) names `web/src/api/types.ts` as the mirror
+ *  `internal/api/dto/system.go` lands into, and R10.10's ruling
+ *  (`requirements.md:207`) says the component copy is "moved to
+ *  `web/src/api/types.ts` when the Go DTO does" — `b88034c` is that landing, and
+ *  `1e24eb1:web/src/components/StatePanel.tsx:271` is the declaration this
+ *  replaces. The Go struct's three fields are the three the requirements name,
+ *  so the move is a re-export rather than a rewrite.
+ *
+ *  `value` is `number | null`, not `number`: the Go field is `*float64`
+ *  (`internal/api/dto/system.go:157` — a family with no value is `null` on the
+ *  wire, not a sentinel number, because R5.3's degraded-with-a-note state has to
+ *  be representable). It is not optional, because the Go field carries no
+ *  `omitempty`: omitting the key and sending `null` are different statements, and
+ *  the nullable one is the one the requirement asks for. */
+export interface SystemGroupView {
+  /** Which metric family the row answers, one of the fourteen in
+   *  `dto.MetricFamilies` (`internal/api/dto/system.go:100`). R10.10's tabs are
+   *  the groups and R5.1's summary cards join on this value — never the section
+   *  name `os` (R5.3's clause (3)). */
+  group: string;
+  /** The query the number came from. R5.6's chart toolbar builds its external
+   *  link from this string, so the panel needs the query and not only the value. */
+  promql: string;
+  /** The aggregate. `null` means the family has no value. */
+  value: number | null;
+}
+
 /* ── presentation ────────────────────────────────────────────────────────── */
 
 /** pgsi's own health rollup — the 4-level judgement the Fleet page colours.

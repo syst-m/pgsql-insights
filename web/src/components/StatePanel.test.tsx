@@ -44,7 +44,6 @@ import {
   deriveSystemPanelState,
   hasLiveMetrics,
   type PanelState,
-  type SystemGroupView,
 } from "./StatePanel";
 import { emptyEnvelope, partialBanner, toQueriesResponse } from "../api/envelope";
 import {
@@ -59,6 +58,7 @@ import type {
   FleetRow,
   QueryResponse,
   QueryView,
+  SystemGroupView,
 } from "../api/types";
 
 /** Every state the copy tables name — derived from the table so a state added
