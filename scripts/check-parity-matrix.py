@@ -1614,10 +1614,13 @@ dump(labels_bad, lambda f, n, text, path: f"  {f}:{n} label {text!r} names {path
 # ledger is now the definition and this is the gate. One direction fails the build: a cite
 # naming an id with no row is a typo or a renumbering, which is what the R-id check above
 # exists to catch, and the S-series has the same failure surface with none of the coverage.
-# The other direction -- a row nothing cites -- is printed, not failed: S33 and S36 are
-# findings that exist without being cited yet, and a hard rule there would force the table to
-# invent citations to satisfy its own tool. The printed count is what stops rows quietly
-# accruing that nobody asks about.
+# The other direction -- a row nothing cites -- was printed and never failed, on the grounds
+# written here: S33 and S36 are findings that exist without being cited yet, and a hard rule
+# there would force the table to invent citations to satisfy its own tool. That objection is
+# now scoped instead of general (S229): it holds for `open` and `unresolvable` rows, where
+# there is genuinely nothing to cite, and not for a `fixed` row whose fix names nothing. The
+# grammar is UNCITED_EXEMPT_RE below the print, docs/reviews/finding-index.md's preamble states
+# the same rule in prose, and S40's `fixed -- <reason>` row is the precedent being generalised.
 # FINDING_DOC and FINDING_ROW_RE are defined above path_citations, which needs them (S121).
 FINDING_CITE_RE = re.compile(r"\bA3's\s+(S\d{1,3})\b")
 # Wider than CITE_EXTS on purpose. The R-id check scans .md/.yml/.go because an R-id in a
@@ -1629,18 +1632,32 @@ FINDING_CITE_RE = re.compile(r"\bA3's\s+(S\d{1,3})\b")
 # 10 of the 74 rows the gate called "never cited" are cited here.
 FINDING_EXTS = CITE_EXTS | {".tsx", ".ts", ".py"}
 
-def finding_ledger():
+def finding_rows(root):
+    """{id: (line, status cell)} for every ledger row, first row per id wins (A3's S229).
+
+    finding_ledger() below returns the id set every other tier grades against; this is the same
+    parse plus the two cells the exemption check needs. An id alone cannot answer the question
+    the print next to it asks -- "its status column says whether that is expected" names a
+    column no code used to read, which is the S80 class (a sentence describing a check).
+    """
     p = root / FINDING_DOC
     if not p.is_file():
         print(f"GUARD: {FINDING_DOC} missing -- it is the definition of every \"A3's S<NN>\" "
               f"cite in the tree; deleting it is not a pass")
         sys.exit(2)
-    rows = {m.group(1) for line in p.read_text(errors="replace").splitlines()
-            for m in [FINDING_ROW_RE.match(line)] if m}
-    if not rows:
+    out = {}
+    for line in p.read_text(errors="replace").splitlines():
+        m = FINDING_ROW_RE.match(line)
+        if not m or m.group(1) in out: continue
+        cells = split_row_esc(line)
+        out[m.group(1)] = (line, cells[5] if len(cells) > 5 else "")
+    if not out:
         print(f"GUARD: {FINDING_DOC} parsed 0 finding ids -- the table shape changed, not a pass")
         sys.exit(2)
-    return rows
+    return out
+
+def finding_ledger():
+    return set(finding_rows(root))
 
 def finding_cites():
     out = []
@@ -1656,6 +1673,7 @@ def finding_cites():
             out.append((rel, text.count("\n", 0, m.start()) + 1, m.group(1)))
     return out
 
+frows = finding_rows(root)
 ledger_ids = finding_ledger()
 fcites = finding_cites()
 cited_f = {t for _, _, t in fcites}
@@ -1666,6 +1684,35 @@ print(f"finding ids: {len(ledger_ids)} in {FINDING_DOC} \u00b7 {len(cited_f)} ci
       f"{len(uncited_f)} rows never cited")
 dump(finding_bad, lambda f, n, t: f"  {f}:{n}: {t} is cited but has no row in {FINDING_DOC}")
 dump(uncited_f, lambda t: f"  {t} has a row and no cite -- its status column says whether that is expected")
+
+# The status column that sentence points at now has a documented vocabulary and a parser
+# (A3's S229). An uncited row is legal only if its status grants the exemption: `open` and
+# `unresolvable` are exempt by status -- an open row has nothing done in its name to carry a
+# cite, and S33's unresolvable row exists to receive one -- while a `fixed`/`ruled` row has to
+# write the reason in the two-form grammar below, generalised from S40's `fixed -- <reason>`.
+# The artifact half of `cite owed in` must be a token the row itself names, so the reason
+# cannot be invented; `msg-only` names the commit whose message carries the cite that the file
+# scan does not count. A row WITH a cite needs neither form, which is why S40's row keeps its
+# prose reason: this grades uncited rows only.
+UNCITED_EXEMPT_RE = re.compile(
+    r"^(fixed|ruled) -- (?:cite owed in `(?P<art>[^`]+)`|msg-only: `(?P<sha>[0-9a-f]{7,40})`)$")
+
+def uncited_without_exemption(rows, cited):
+    """Uncited rows whose status cell grants no exemption (A3's S229)."""
+    bad = []
+    for t in sorted(set(rows) - cited, key=lambda s: int(s[1:])):
+        line, st = rows[t]
+        if st in ("open", "unresolvable"): continue
+        m = UNCITED_EXEMPT_RE.match(st)
+        if m and (m.group("art") is None or m.group("art") in line): continue
+        bad.append(t)
+    return bad
+
+uncited_bad = uncited_without_exemption(frows, cited_f)
+print(f"uncited exemptions (S229): {len(uncited_f)} uncited rows \u00b7 "
+      f"{len(uncited_bad)} with no exemption (failed)")
+dump(uncited_bad, lambda t: f"  {t} status {frows[t][1]!r} is neither an exempt status nor "
+                            f"the annotated form")
 
 # The header's declared counts are now checked against the parsed table instead of asserted
 # in prose. The doc used to claim the number was "the same number
@@ -1901,7 +1948,7 @@ dump(blast_bad, lambda s, why: f"  {s[:7]}: {why}", cap=5)
 # `internal/collector/collector.go:150` is `SourceK8sEvents SourceID = "S11"`, R5.9's ruling
 # (`requirements.md:133`, which also moves this doc's own collision bound from "source ids stop at
 # S10, so S1-S10 are ambiguous" to S11) -- so a bare S11 names a source *and*
-# `docs/reviews/finding-index.md:49`'s sql.go row, and the safe bare floor is one above the
+# `docs/reviews/finding-index.md:85`'s sql.go row, and the safe bare floor is one above the
 # namespace. Measured over all 745 reachable messages with this pattern: 178 distinct ids >= 12,
 # every one of them a finding id, 5 without rows (S15, S19, S20, S24, S173) -- no false positives.
 # The qualified arm costs nothing at the boundary: no message in the history writes `A3's S11`.
@@ -1960,5 +2007,5 @@ sys.exit(1 if (bad or missing or cite_bad or path_bad or ambiguous or links_bad 
               or width_bad or idc_bad or ve_dangling or ve_orphans or ve_misaddressed
               or h2_gaps or self_bad or msg_bad or msg_amb or msg_orphans
               or d_ns_bad or d_bad or d_orphans
-              or blast_bad or msg_fid_bad) else 0)
+              or blast_bad or msg_fid_bad or uncited_bad) else 0)
 
