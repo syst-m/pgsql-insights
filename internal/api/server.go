@@ -160,7 +160,7 @@ type Config struct {
 	// producers: R3.2's rows come from the Phase 3 query store, R3.1's rows from
 	// the collector's per-database `pg_extension` probe (A1's `6e88618` fan-out,
 	// which is what finally fills the `database` half that
-	// openapi_annotations.go:3887's `required: [namespace, cluster, database]`
+	// openapi_annotations.go:4021's `required: [namespace, cluster, database]`
 	// asked for). A process can run one producer and not the other, and one field
 	// per interface is what lets it — the reason QueryDetail and QueryPlans are
 	// separate fields too.
@@ -282,6 +282,14 @@ type Config struct {
 	Databases       DatabasesSource
 	Users           UsersSource
 	ClientAddresses ClientAddressesSource
+
+	// System is R5.3's family aggregate (system.go), and it is not part of the trio
+	// above: their comment counts three because those three are R3.7's remaining
+	// rollups, and this route's requirements are R5's. It follows the same list-route
+	// rule — 200 with an empty list when nil, applied in systemSource() rather than in
+	// New — and R5.3's S7 / metrics.k8s.io / degraded-with-a-note tiering is the
+	// implementation's side of the interface, not a second knob on this struct.
+	System SystemSource
 
 	// Metrics is the collector self-observability state whose two R2.2 families
 	// (pgsi_collector_duration_seconds, pgsi_collector_errors_total) /metrics
@@ -551,6 +559,13 @@ func (s *Server) Handler() http.Handler {
 	// one api/x-planned-paths.yaml carried until this commit moved it up to `paths`
 	// (R14.7 — and the two lists being disjoint is what makes that checkable).
 	mux.HandleFunc("GET "+QueryPlansPath, s.handleQueryPlans)
+	// R5.3's family aggregate (system.go), registered in path order between the
+	// /insights/queries patterns and /insights/tags — the one route in this block that
+	// needs no order exception, because R8.2's catalogue order and the mux's pattern
+	// order agree on it. The path comes from SystemPath so this line, the annotation
+	// entry and api/openapi.yaml cannot spell it three ways (R14.7), and the
+	// api/x-planned-paths.yaml line it occupied is deleted in this same commit.
+	mux.HandleFunc("GET "+SystemPath, s.handleSystem)
 	// R3.12's tag rollups (tags.go), last of the four /insights/* list routes: the
 	// path comes from TagsPath, which is the string api/openapi.yaml carries now and
 	// the one api/x-planned-paths.yaml carried under r8.2-catalogue until this commit

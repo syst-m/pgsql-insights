@@ -16,11 +16,14 @@ import (
 // silent divergence, and it is why the file exists as a separate artifact rather
 // than as a comment.
 //
-// There is no `testdata/api/system.json` fixture here yet. R16.8's rule is "a
-// checked-in JSON fixture per endpoint under `testdata/api/`, created by the
-// phase that first serves it" (quoted at dimensions_test.go:8-11), and
-// GET /api/v1/insights/system has no handler — the route is still
-// api/x-planned-paths.yaml:147 — so the fixture lands with the handler, not here.
+// The `testdata/api/system.json` fixture is checked by TestSystemFixtureIsCanonical
+// below. R16.8's rule is "a checked-in JSON fixture per endpoint under
+// `testdata/api/`, created by the phase that first serves it" (quoted at
+// dimensions_test.go:8-11), and Phase 7 is the phase that first serves it: the fixture,
+// the handler, and the route's move out of `api/x-planned-paths.yaml` land in one commit.
+// That is the pairing the rule exists to keep — a fixture written before the route exists
+// documents a response nobody serves, and one written after ships without the byte check
+// that would have caught a tag change.
 func TestMetricFamilyVocabulary(t *testing.T) {
 	// The fourteen names, written out a third time on purpose: the test's job is
 	// to catch the two declarations in system.go agreeing with each other and
@@ -116,6 +119,53 @@ func TestIsMetricFamily(t *testing.T) {
 	for _, name := range []string{"os", "OS", "CPU", "locks", "pgbouncer", "", "queries"} {
 		if IsMetricFamily(name) {
 			t.Errorf("IsMetricFamily(%q) = true, want false", name)
+		}
+	}
+}
+
+// systemFixturePath is this endpoint's checked-in fixture, declared beside the tests
+// that read it the way clusters_test.go:30 declares goldenPath for clusters.json.
+const systemFixturePath = "../../../testdata/api/system.json"
+
+// TestSystemFixtureIsCanonical is the R16.8 byte check: the file must be exactly what
+// json.MarshalIndent produces from its parsed form, so a changed tag, a reordered
+// field, or a new omitempty fails here even when every test that reads the fixture
+// still passes. It reuses the package's shared assertCanonical (queries_test.go:49)
+// and the shared -update flag whose single-declaration rule that file documents.
+func TestSystemFixtureIsCanonical(t *testing.T) {
+	var env Envelope[SystemGroupView]
+	readFixture(t, systemFixturePath, &env)
+	assertCanonical(t, systemFixturePath, env)
+}
+
+// TestSystemFixtureRowsMatchVocabulary pins the fixture's rows against the family
+// vocabulary from both directions: every row's group must be a family the DTO declares,
+// and every family the DTO declares must have a row. The fixture is the payload the
+// route serves, so a fixture that ships nine rows while MetricFamilies has fourteen is
+// the same R16.8 divergence the rest of this file guards, seen from the other side.
+func TestSystemFixtureRowsMatchVocabulary(t *testing.T) {
+	var env Envelope[SystemGroupView]
+	readFixture(t, systemFixturePath, &env)
+
+	if len(env.Data) != 14 {
+		t.Errorf("fixture has %d rows, want 14 (R5.3's four + R5.2's ten)", len(env.Data))
+	}
+
+	seen := make(map[string]int, len(env.Data))
+	for _, row := range env.Data {
+		if !IsMetricFamily(row.Group) {
+			t.Errorf("fixture row group %q is not a family MetricFamilies declares", row.Group)
+		}
+		seen[row.Group]++
+	}
+	for group, n := range seen {
+		if n > 1 {
+			t.Errorf("fixture has %d rows for group %q, want 1", n, group)
+		}
+	}
+	for _, name := range MetricFamilyNames() {
+		if seen[name] == 0 {
+			t.Errorf("family %q has no row in the fixture", name)
 		}
 	}
 }

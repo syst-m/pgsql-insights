@@ -1,0 +1,79 @@
+{
+  "data": [
+    {
+      "group": "age",
+      "promql": "max(pgsi_txid_current_xid)",
+      "value": 1240000
+    },
+    {
+      "group": "backends",
+      "promql": "sum by (state) (pgsi_backends)",
+      "value": 42
+    },
+    {
+      "group": "blocks",
+      "promql": "100 * sum(pgsi_blks_hit) / (sum(pgsi_blks_hit) + sum(pgsi_blks_read))",
+      "value": 99.4
+    },
+    {
+      "group": "checkpoints",
+      "promql": "sum(rate(pgsi_checkpoints_timed[5m])) * 60",
+      "value": 3.2
+    },
+    {
+      "group": "cpu",
+      "promql": "sum(rate(node_cpu_seconds_total{mode!=\"idle\"}[5m])) * 100",
+      "value": 41.3
+    },
+    {
+      "group": "deadlocks",
+      "promql": "sum(rate(pgsi_deadlocks[5m])) * 60",
+      "value": 0.2
+    },
+    {
+      "group": "disk",
+      "promql": "100 * sum(node_filesystem_size_bytes{mountpoint=\"/data\"} - node_filesystem_avail_bytes{mountpoint=\"/data\"}) / sum(node_filesystem_size_bytes{mountpoint=\"/data\"})",
+      "value": 62.8
+    },
+    {
+      "group": "memory",
+      "promql": "sum(container_memory_working_set_bytes)",
+      "value": 1845.3
+    },
+    {
+      "group": "network",
+      "promql": "sum(rate(node_network_transmit_bytes_total[5m])) + sum(rate(node_network_receive_bytes_total[5m]))",
+      "value": null
+    },
+    {
+      "group": "sizes",
+      "promql": "sum(pgsi_pg_database_bytes)",
+      "value": 8412672
+    },
+    {
+      "group": "temp",
+      "promql": "sum(rate(pgsi_temp_bytes[5m]))",
+      "value": 12288.5
+    },
+    {
+      "group": "transactions",
+      "promql": "sum(rate(pgsi_xact_commit[5m])) + sum(rate(pgsi_xact_rollback[5m]))",
+      "value": 128.6
+    },
+    {
+      "group": "tuples",
+      "promql": "sum(rate(pgsi_tuples_fetched[5m])) + sum(rate(pgsi_tuples_returned[5m]))",
+      "value": 40210.5
+    },
+    {
+      "group": "wal",
+      "promql": "sum(rate(pgsi_wal_bytes[5m]))",
+      "value": 2048.9
+    }
+  ],
+  "meta": {
+    "total": 14,
+    "truncated": false,
+    "generatedAt": "2026-11-20T09:12:00Z"
+  }
+}

@@ -2377,6 +2377,134 @@ paths:
         '503':
           $ref: '#/components/responses/NotReady'
 
+  /api/v1/insights/system:
+    get:
+      tags: [insights]
+      operationId: listSystem
+      summary: R5.3's family aggregate over HTTP
+      description: |
+        R8.2's system route and R10.10's System Insights aggregate: one row
+        per metric family, paged. The path string is authored once as
+        `api.SystemPath` (internal/api/system.go:83), which is what server.go
+        registers and what this file's `r8.2-catalogue` listed until this commit
+        moved the entry up to `paths` (the delete-rather-than-mark rule every
+        earlier promotion states, and the disjointness R14.7 checks).
+
+        R10.10's ruling is what picks this route over R8.3's
+        `/api/v1/metrics/system` for the page: "the page renders from
+        `/api/v1/insights/system` for the group aggregate and
+        `/api/v1/insights/system/{metric}` for each tab's series — R8.2's two
+        routes — and not from R8.3's `/api/v1/metrics/system`". Only the
+        aggregate half is registerable today. The `{metric}` route answers "what
+        is this family's series" and needs a per-metric series DTO that does not
+        exist; R10.10's own ruling names inventing a shape there "the class of
+        bug R16.8 mints rows from", so it stays in the catalogue and this commit
+        registers one of R8.2's two routes rather than staging the pair apart —
+        the pooler note that "a list route and its detail route that share one
+        source cannot be staged apart" does not carry here, because these two
+        read two different sources (internal/api/system.go:31-45).
+
+        The row is `dto.SystemGroupView` (dto/system.go:170). Which families
+        have readings is R5.3's sourcing rule — S7 when Prometheus is
+        configured, `metrics.k8s.io` when only that exists,
+        degraded-with-a-note when neither does, "Never render a blank chart
+        without saying why" — and that is the source's contract, not this
+        handler's (internal/api/system.go:17-24 gives the division). Served by
+        an empty source until cmd/pgsi assigns `Config.System`, the interim
+        every earlier list entry documents (R14.7 forbids a documented route
+        that 404s).
+
+        Sort keys are all three of the DTO's json tags — `group`, `promql`,
+        `value` (dto/system.go:171-173) — and the default is `group` ASCENDING,
+        the first list route in this document that defaults ascending: the
+        rollup routes default descending because their rows are a ranking, and
+        this one's are a catalogue, so the order the page's tab strip reads is
+        the natural one (internal/api/system.go:99-106). `value` descending is
+        the ranking R5.1's summary cards draw from.
+      x-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/Namespace'
+        - $ref: '#/components/parameters/Cluster'
+        - $ref: '#/components/parameters/DB'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of metric-family rows, plus the envelope metadata.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemEnvelope'
+              example:
+                # All fourteen of testdata/api/system.json's rows, verbatim, with
+                # the fixture's own meta: fourteen rows and total 14, so the page is
+                # whole — truncated false and no nextCursor (dto.Meta's
+                # invariant). SystemEnvelope is the generated alias over
+                # dto.Envelope[dto.SystemGroupView], so this example and the schema it
+                # $refs cannot be two spellings of the row (R16.8).
+                data:
+                  - group: "age"
+                    promql: "max(pgsi_txid_current_xid)"
+                    value: 1240000
+                  - group: "backends"
+                    promql: "sum by (state) (pgsi_backends)"
+                    value: 42
+                  - group: "blocks"
+                    promql: "100 * sum(pgsi_blks_hit) / (sum(pgsi_blks_hit) + sum(pgsi_blks_read))"
+                    value: 99.4
+                  - group: "checkpoints"
+                    promql: "sum(rate(pgsi_checkpoints_timed[5m])) * 60"
+                    value: 3.2
+                  - group: "cpu"
+                    promql: "sum(rate(node_cpu_seconds_total{mode!=\"idle\"}[5m])) * 100"
+                    value: 41.3
+                  - group: "deadlocks"
+                    promql: "sum(rate(pgsi_deadlocks[5m])) * 60"
+                    value: 0.2
+                  - group: "disk"
+                    promql: "100 * sum(node_filesystem_size_bytes{mountpoint=\"/data\"} - node_filesystem_avail_bytes{mountpoint=\"/data\"}) / sum(node_filesystem_size_bytes{mountpoint=\"/data\"})"
+                    value: 62.8
+                  - group: "memory"
+                    promql: "sum(container_memory_working_set_bytes)"
+                    value: 1845.3
+                  - group: "network"
+                    promql: "sum(rate(node_network_transmit_bytes_total[5m])) + sum(rate(node_network_receive_bytes_total[5m]))"
+                    value: null
+                  - group: "sizes"
+                    promql: "sum(pgsi_pg_database_bytes)"
+                    value: 8412672
+                  - group: "temp"
+                    promql: "sum(rate(pgsi_temp_bytes[5m]))"
+                    value: 12288.5
+                  - group: "transactions"
+                    promql: "sum(rate(pgsi_xact_commit[5m])) + sum(rate(pgsi_xact_rollback[5m]))"
+                    value: 128.6
+                  - group: "tuples"
+                    promql: "sum(rate(pgsi_tuples_fetched[5m])) + sum(rate(pgsi_tuples_returned[5m]))"
+                    value: 40210.5
+                  - group: "wal"
+                    promql: "sum(rate(pgsi_wal_bytes[5m]))"
+                    value: 2048.9
+                meta:
+                  total: 14
+                  truncated: false
+                  generatedAt: "2026-11-20T09:12:00Z"
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        # Two 503 bodies in code, one response key in OpenAPI, the limitation
+        # every list entry above spells out: the readiness gate answers
+        # NotReady and a store read that errors answers Unavailable. NotReady
+        # is the one reachable today, because the empty source cannot error.
+        '503':
+          $ref: '#/components/responses/NotReady'
+
   /healthz:
     get:
       tags: [probes]
@@ -2667,7 +2795,7 @@ paths:
 # one that enumerates the route, with the other named in the entry's own comment.
 # Two keys exist today, `x-planned-paths:` at :56 and `r8.2-catalogue:` at :145 — one
 # container and one requirement — and the four requirement keys that used to be here
-# are retirement notes, not keys: r4.5-actions (:153), r8.3-promql-pair (:175), and
+# are retirement notes, not keys: r4.5-actions (:152), r8.3-promql-pair (:174), and
 # r8.11-batched-series and r8.7-debug at the foot of the file. That closes the
 # spelling: `planned_r8_2:`, `R8.2:` and a bare `catalogue:` are all unavailable,
 # because a key named for a page rather than a requirement is how one route ends up
@@ -2678,7 +2806,7 @@ paths:
 # `GET /api/v1/poolers` is a failure rather than a style choice (measured on a copy
 # of the generated document: adding that one line under r8.2-catalogue exits 1 with
 # `'GET /api/v1/poolers' is not a route path`). Set membership is the whole claim; a
-# status field is what rots, so the seven entries carry their requirement ids in
+# status field is what rots, so the six entries carry their requirement ids in
 # trailing comments and nothing that can disagree with the code.
 #
 # The assertion, and what enforces it. Per requirement key: that key's entries plus
@@ -2771,7 +2899,7 @@ x-planned-paths:
   # deletes the entry rather than marking it, same rule as the five above. The
   # handler is the last piece of the route set that already existed: dto.TagView and
   # dto.TagDigest (dto/queries.go), testdata/api/tags.json (which
-  # web/src/api/fixtures.ts:115 has imported as Envelope<TagView> since the fixture
+  # web/src/api/fixtures.ts:117 has imported as Envelope<TagView> since the fixture
   # landed), and internal/store/rollups.go's Tags — whose header predicted this
   # route's signature and whose `var _ api.TagsSource = (*Store)(nil)` assertion
   # lands in the same commit as the interface it names, for the reason that header
@@ -2792,7 +2920,6 @@ x-planned-paths:
   # that share one source cannot be staged apart.
   r8.2-catalogue:
     - /api/v1/insights/wait-events          # R4.3, R10.9 (was: R4, R10.7)
-    - /api/v1/insights/system               # R5, R10.10 (was: R5, R10.13)
     - /api/v1/insights/system/{metric}      # R8.2, R10.10 (was: R8.2, R10.13)
     - /api/v1/insights/recommendations      # R8.2
     - /api/v1/events                        # R8.2
@@ -5637,6 +5764,31 @@ components:
             R3.7 sources `Load by lock wait` at database/user level from
             `pg_locks` + `pg_stat_activity` and says so in the same sentence
             that withholds it per query.
+
+    SystemEnvelope:
+      type: object
+      description: |
+        `dto.Envelope[dto.SystemGroupView]` — the projection of the Go generic
+        `Envelope[T any]` for this route, named the way `FleetEnvelope` names
+        the clusters one, `TagsEnvelope` the tags one and
+        `ClientAddressesEnvelope` the client-addresses one. Declared in Go as a
+        type *alias* (`type SystemEnvelope = dto.Envelope[dto.SystemGroupView]`,
+        internal/api/system.go:88), not as a struct with the same fields: R8.4's
+        envelope has exactly one definition in this codebase and an alias creates
+        no second type for the two names to disagree about. The name exists so
+        this document has something to `$ref`.
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          description: |
+            The page of family rows. `[]`, never null, when there are
+            none — the house rule `FleetEnvelope.data` states for its own
+            array.
+          items:
+            $ref: '#/components/schemas/SystemGroupView'
+        meta:
+          $ref: '#/components/schemas/Meta'
 
     SystemGroupView:
       type: object

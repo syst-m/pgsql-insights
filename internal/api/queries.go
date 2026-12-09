@@ -286,7 +286,7 @@ func (s *Server) querySource() QueryListSource {
 // R3.1's rows come from the collector's `pg_extension` probe, which is a
 // metric-plane producer (internal/collector/settings.go's extensionSamples, whose
 // S119 fan-out is what finally supplies the `database` half that
-// openapi_annotations.go:3887's `required: [namespace, cluster, database]` asked
+// openapi_annotations.go:4021's `required: [namespace, cluster, database]` asked
 // for) with no store behind it. One field per interface is what lets a build serve
 // the rows without the presence report or the report without the rows — the way
 // QueryDetail and QueryPlans are split from Queries for the same reason, and for
