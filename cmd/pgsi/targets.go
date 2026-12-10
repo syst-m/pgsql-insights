@@ -93,11 +93,11 @@ import (
 // landed, and its target is the eventsURL below rather than S4's StatusURL,
 // which stays unbuilt because SourceInstanceStatus has no file either.
 //
-// S1, S7, S8, S9 and S10 produce no targets at all: S1 is the inventory this
-// function reads, S7 is optional per §3.2, S8 is implemented natively rather than
-// by shelling out (collector.go:93-95), S9 is off by default, and S10 is gated on
-// --log-source (R5.10).
-func collectTargets(inv discovery.Inventory, apiBase string) []collector.Target {
+// S1, S7, S8 and S9 produce no targets at all: S1 is the inventory this function
+// reads, S7 is optional per §3.2, S8 is implemented natively rather than by
+// shelling out (collector.go:93-95), and S9 is off by default. S10 is gated on
+// --log-source (R5.10): with pods-log it yields one target per instance pod.
+func collectTargets(inv discovery.Inventory, apiBase string, logSource collector.LogSource) []collector.Target {
 	var out []collector.Target
 
 	// add appends t if it is collectable. Validation lives here, on the completed
@@ -155,6 +155,30 @@ func collectTargets(inv discovery.Inventory, apiBase string) []collector.Target 
 				Source:    collector.SourceSQL,
 				PGMajor:   pgMajor(c.PGMajor),
 			})
+
+			// R5.10's S10 target, gated on the same value that gates the collector's
+			// registration in newRegistry. The gate is not decoration:
+			// scheduler.go:858 skips an entry whose Descriptor.Source differs from
+			// the target's, so an S10 collector with no S10 target never runs, and an
+			// S10 target with no registered collector is a target nothing is paired
+			// with. Both halves read the same collector.LogSource, which is why the
+			// flag is threaded into this signature instead of defaulted here.
+			//
+			// It inherits the Fenced gate above rather than re-testing it. A fenced
+			// pod is one CNPG is deliberately keeping out of the topology, and R5.10
+			// feeds the R5.1 card for the cluster — a log stream from an instance the
+			// Cluster says is not in play would count errors the topology excludes.
+			if logSource == collector.LogSourcePodsLog {
+				add(collector.Target{
+					Namespace: c.Namespace,
+					Cluster:   c.Name,
+					Pod:       inst.Name,
+					Role:      inst.Role,
+					Address:   podLogsURL(apiBase, c.Namespace, inst.Name),
+					Source:    collector.SourcePodLogs,
+					PGMajor:   pgMajor(c.PGMajor),
+				})
+			}
 		}
 
 		// S11: one target per cluster at the namespace's events URL. The address
@@ -283,4 +307,26 @@ func eventsURL(apiBase, namespace string) string {
 		return ""
 	}
 	return strings.TrimRight(apiBase, "/") + "/api/v1/namespaces/" + namespace + "/events"
+}
+
+// podLogsURL builds the S10 address for one pod: the API server's pod log
+// subresource, `<apiBase>/api/v1/namespaces/<ns>/pods/<pod>/log` (R5.10).
+//
+// Local for the same reason eventsURL is: kube's five URL builders all render a
+// host:port URL from the port table (transport.go:195-217), and a pod's logs are
+// a subresource path on the API server, not a port. The distinction matters
+// because the collector does not use this string to make its request —
+// kube.PodLogs (client.go:320) builds the request from the clientset's
+// namespace+pod arguments — so Address here is the target's identity, which is
+// what add() requires and what R9.1's per-target bookkeeping keys on, not the
+// URL the fetch reads.
+//
+// Empty apiBase or pod returns "" so add() rejects the target, and the TrimRight
+// handles the trailing-slash kubeconfig shape eventsURL documents.
+func podLogsURL(apiBase, namespace, pod string) string {
+	if apiBase == "" || namespace == "" || pod == "" {
+		return ""
+	}
+	return strings.TrimRight(apiBase, "/") + "/api/v1/namespaces/" + namespace +
+		"/pods/" + pod + "/log"
 }

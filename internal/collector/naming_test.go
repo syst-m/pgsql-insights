@@ -176,14 +176,14 @@ func TestExportedMetricNamesAreWellFormed(t *testing.T) {
 // docblock does not name, which is the shape of every past count bug here.
 func TestExportNameViewKeyCount(t *testing.T) {
 	const (
-		// The 16 dotted view keys, the 216 rows under them, and the 51 dotless
-		// cnpg/pgbouncer keys the R9.4 amendment let in. The bgwriter →
-		// checkpointer pair is two of the 16 keys for one source (R2.4's fourth
-		// enumerated case), which is why 16 keys is 15 sources; the pair's own
-		// section header carries that argument.
+		// The 16 dotted view keys, the 216 rows under them, and the 52 dotless
+		// keys: the 51 cnpg/pgbouncer ones the R9.4 amendment let in, plus
+		// R5.10's log_errors. The bgwriter → checkpointer pair is two of the 16
+		// keys for one source (R2.4's fourth enumerated case), which is why 16
+		// keys is 15 sources; the pair's own section header carries that argument.
 		wantViewKeys = 16
 		wantDotted   = 216
-		wantDotless  = 51
+		wantDotless  = 52
 	)
 	wantViews := []string{
 		"pg_database", "pg_file_settings", "pg_replication_slots",

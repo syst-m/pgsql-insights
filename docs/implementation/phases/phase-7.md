@@ -2,15 +2,15 @@
 
 ## Status
 
-🔄 In progress. Both of R8.2's system routes are registered and, as of this commit, both
-are served by a source that reads real metrics. `0cced62` landed the aggregate —
+🔄 In progress. Both of R8.2's system routes are registered. `0cced62` landed the aggregate —
 `internal/api/system.go`, `internal/api/dto/system.go`, `testdata/api/system.json` and that
-route's move into `api/openapi.yaml`'s `paths` — and `d72e464` the `{metric}` sibling. This
-commit lands task 6: `internal/api/system_source.go` and its test, R5.3's S7 →
-`metrics.k8s.io` → degraded-with-a-note sourcing, replacing the `emptySystemSource`.
+route's move into `api/openapi.yaml`'s `paths` — and `d72e464` the `{metric}` sibling. `50e25ac`
+landed task 6, `internal/api/system_source.go` and its test: R5.3's S7 → `metrics.k8s.io` →
+degraded-with-a-note source, written to replace the `emptySystemSource`; `f950e0c` mounted it, so
+`f950e0c:cmd/pgsi/main.go:616` now assigns both `System` and `SystemMetric` (A3's S236, fixed there by an A1 commit the row had assigned to A2; its two stale docblocks are A3's S245).
 
-Reviewed at `0cced62`. The entry below is R14.2's artifact and A3 wrote it against that
-commit; this one's own review is pending, and the page half is A4's and stays open. No
+Reviewed at `0cced62`, at `7c5000d` for task 8, at `50e25ac` + `b7397e4` for task 6, and at `f950e0c` for the mount. The
+entries below are R14.2's artifacts and A3 wrote all three; the page half is A4's and stays open. No
 deviation rows in [deviations.md](../deviations.md) carry phase `7`.
 
 ## Owners
@@ -29,7 +29,7 @@ vacated (roster §3); the page half stays A4's.
 | 5 | The `{metric}` sibling route — one family's series | R8.2, R5.7 | `internal/api/system_metric.go`, `internal/api/dto/system_series.go`, `internal/api/dto/system_series_test.go`, `testdata/api/system-metric.json` | done |
 | 6 | The metrics source: S7, then `metrics.k8s.io`, then degraded-with-a-note | R5.3 | `internal/api/system_source.go`, `internal/api/system_source_test.go` | done |
 | 7 | The page: metric-group tabs, summary cards, chart toolbar, compare-5, PNG/CSV | R5.1, R5.5, R5.6, R10.10 | `web/src/pages/SystemInsights.tsx` (A4's) | in progress |
-| 8 | Log-source ingestion behind `--log-source=off\|pods-log` | R5.10 | — | not started |
+| 8 | Log-source ingestion behind `--log-source=off\|pods-log` | R5.10 | `internal/collector/logs.go`, `internal/collector/logs_test.go`, `cmd/pgsi/main.go`, `cmd/pgsi/config.go`, `cmd/pgsi/targets.go`, `cmd/pgsi/main_test.go`, `cmd/pgsi/targets_test.go`, `cmd/pgsi/activity_source.go`, `cmd/pgsi/activity_source_test.go`, `cmd/pgsi/budget_test.go`, `internal/collector/naming.go`, `internal/collector/naming_test.go` | done |
 | 9 | 30-day retention and 1-minute refresh for the system series | R5.8 | store side | not started |
 
 ## Requirement → file → status (R14.8)
@@ -52,7 +52,7 @@ it cites publishes a different set of metric names than the fixture it cites bes
 | R5.6 | Chart toolbar parity: drag-to-zoom, Download PNG, Download CSV, and the Prometheus/Grafana deep link built from the panel's PromQL | page half | **not-started** |
 | R5.7 | Compare up to 5 instances on one chart, on the R9.3 label contract | `internal/api/dto/system_series.go:112` carries the base set on every series; the chart that consumes it is R10.10's page half | **in-progress** |
 | R5.8 | 30 days of system metrics retained and served, with a 1-minute auto-refresh | store side | **not-started** |
-| R5.10 | Log-source ingestion behind `--log-source=off\|pods-log` (default off), feeding R5.1's Log errors card | — | **not-started** |
+| R5.10 | Log-source ingestion behind `--log-source=off\|pods-log` (default off), feeding R5.1's Log errors card | `internal/collector/logs.go` (S10: `ParseLogSource`, the severity parser, `LogsCollector`), `internal/collector/logs_test.go`, and the flag/target wiring in `cmd/pgsi/main.go`, `cmd/pgsi/config.go`, `cmd/pgsi/targets.go` — the card's numeric value has no route yet (A2's half) and the R5.9 timeline half is gated on an `EventClass` ruling | **in-progress** |
 | R9.7 | Export the system family: the full R5.2 set plus parsed `cnpg_*` values re-exported under `pgsi_` | `internal/api/promql_catalogue.go:230` publishes the family under `pgsi_db_*` names (`pgsi_db_xact_commit_total` at `internal/api/promql_catalogue.go:231`); the fixture quotes `pgsi_xact_commit` at `testdata/api/system.json:60` — none of the thirteen `pgsi_*` names its `promql` column uses is in that table, A3's S230 | **implemented** |
 | R10.10 | The System Insights page: metric-group tabs with R5.6's toolbar per chart, rendering from R8.2's two routes and not from R8.3's | `web/src/pages/SystemInsights.tsx` (A4's), plus this commit's `web/src/api/fixtures.ts:183` | **in-progress** |
 
@@ -102,7 +102,7 @@ it cites publishes a different set of metric names than the fixture it cites bes
   (`docs/reviews/finding-index.md:21`'s prose row count, which the file itself declares and no
   tier checks). All three are the review slot's own artifacts, not A2's code; the phase's code
   produced no finding beyond S230.
-- **Open set.** R5.1's card set, R5.5–R5.8, R5.10's log source and R10.10's page half — every
+- **Open set.** R5.1's card set, R5.5–R5.8 and R10.10's page half — every
   one of them gated on A4's page or on the `{metric}` sibling route's series DTO (task 5). The
   R5.3 tier logic is open for a narrower reason: `internal/api/system.go:177` declares
   `SystemSource` with only `emptySystemSource`, so the S7 → `metrics.k8s.io` → degraded chain
@@ -133,3 +133,93 @@ it cites publishes a different set of metric names than the fixture it cites bes
 | `testdata/api/system.json` | this review | S230 | `0cced62` |
 | `web/e2e/fleet.spec.ts` | this review | — | `0cced62` |
 | `web/src/api/fixtures.ts` | this review | — | `0cced62` |
+
+### Validation entry (R14.2) — task 8, `7c5000d` (R5.10, the S10 pod-log collector)
+
+- **Scope, as a file list.** The commit under review is `7c5000d` — 24 files, 1583 insertions,
+  76 deletions. Twelve are code: `internal/collector/logs.go` (532 lines, new) and
+  `internal/collector/logs_test.go` (874, new) are the collector and its test;
+  `internal/collector/naming.go:721` adds the `log_errors` export row and
+  `internal/collector/naming_test.go:186` moves `wantDotless` 51→52 with it;
+  `cmd/pgsi/main.go:193` adds the field, `cmd/pgsi/main.go:469` the flag and
+  `cmd/pgsi/main.go:1312` the `newRegistry` parameter; `cmd/pgsi/config.go:221` rows the flag in
+  the settings table; `cmd/pgsi/targets.go:100` takes the value in `collectTargets` and
+  `cmd/pgsi/targets.go:326`'s `podLogsURL` builds the S10 address;
+  `cmd/pgsi/activity_source.go:157`'s `targetResolver` threads the same set. The remaining four
+  — `cmd/pgsi/main_test.go`, `cmd/pgsi/targets_test.go`, `cmd/pgsi/activity_source_test.go`,
+  `cmd/pgsi/budget_test.go` — are call-site updates. The other twelve files are .md:
+  `requirements.md`, `IMPLEMENTATION.md`, `docs/implementation/README.md`,
+  `docs/implementation/deviations.md`, `docs/reviews/finding-index.md` and six
+  `docs/implementation/phases/` pages, in scope because R14.7 pairs a route or source commit
+  with its documents and a stale doc is the defect that rule exists to catch.
+- **What was checked, and with which instrument.** The gate, in a detached worktree at the rev:
+  `bash scripts/check-parity-matrix.sh` → `rc=0`, `path citations: 2553 resolved · 0 wrong · 0
+  unresolvable (reported, not failed) · 0 ambiguous (failed) · 4 exempt` and `non-md path
+  citations (report-only): 967 checked · 0 wrong · 0 ambiguous · 72 unresolvable`. Against the
+  requirement at `requirements.md:134`: the flag's value set is `off|pods-log` with `off` the
+  default, which is what `cmd/pgsi/main.go:469` registers and `internal/collector/logs.go:113`'s
+  `ParseLogSource` accepts; the collector is registered only when the flag selects `pods-log`, so
+  the requirement's "renders `not configured` rather than `0`" half is satisfied by absence rather
+  than by a sentinel value; `internal/collector/logs.go:464`'s `Collect` emits one `Sample` and
+  `internal/collector/logs.go:530` sets `Events: nil`, which is the half that needed a ruling.
+  The severity boundary at `internal/collector/logs.go:215` was checked line by line against the
+  Postgres severity vocabulary, and the export name against `internal/collector/naming.go:721`.
+- **Findings.** Three, all in this slot's own artifacts rather than in A1's code: A3's S233 (the
+  commit's `Blast radius:` paragraph counts 12 files for a diff `git show --stat` reports as 24,
+  and the tier that enforces the paragraph grades its presence and not its number), A3's S234
+  (S231's fix at `docs/reviews/finding-index.md:344` cleared 82 cites and left 60 more in the
+  same four files, because it revved cites per-line instead of revving the files), and A3's S235
+  (`internal/collector/sink_test.go:419` cites `requirements.md:348` for the R5.9 ruling; that
+  line is now the §3.2 Retention row, and the ruling is at `requirements.md:133`). A1's code
+  produced no finding beyond those three.
+- **Rulings written into the spec by this review.** Two, both asked by the commit and both filed
+  as prose in the rows they govern rather than in a reply: the sixth `EventClass` in the R5.9 row
+  at `requirements.md:133` (ruled: the enum gains `EventLogError`, five → six in the commit that
+  adds it, which is the change `internal/collector/sink_test.go:418` says it is waiting for), and
+  the severity vocabulary in the R5.10 row at `requirements.md:134` (ruled: error, fatal and
+  panic count; warning, notice, info, log and debug do not). One question stays open and is
+  named in the R5.10 row itself: the window the card counts over, which is A1's to answer.
+- **Open set for task 8.** The card's numeric value has no route yet — that is A2's half of R5.1,
+  and the row at `requirements.md:133`'s timeline half is now unblocked by the `EventClass`
+  ruling but not yet built. The counting window is open as above.
+
+### Validation entry (R14.2) — task 6, `50e25ac` (+ `b7397e4`)
+
+- **Scope, as a file list.** The commit under review is `50e25ac` — 5 files, 1444 insertions,
+  10 deletions. Two are code: `internal/api/system_source.go` (656 lines, new) and
+  `internal/api/system_source_test.go` (778, new). The other three are the documents R14.7 pairs
+  with a source commit — `IMPLEMENTATION.md` (2 lines), `docs/implementation/README.md` (2) and
+  this page (16). `b7397e4` is reviewed alongside it: 1 file, 2 insertions, 2 deletions, a
+  `gofmt` reformat of `internal/api/system_metric.go`.
+- **What was checked, and with which instrument.** The gate, in a detached worktree at each rev.
+  At `50e25ac`: `bash scripts/check-parity-matrix.sh` → `rc=0`, with `citations: 208 distinct ids
+  across 306 files · 0 not defined by §4 · 0 orphan exemptions`, `path citations: 2537 resolved ·
+  0 wrong · 0 unresolvable (reported, not failed) · 0 ambiguous (failed) · 4 exempt · 0 orphan
+  exemptions`, `non-md path citations (report-only): 843 checked · 3 wrong · 0 ambiguous · 0
+  unresolvable`, and `finding ids: 227 in docs/reviews/finding-index.md · 131 cited across 62
+  files · 0 cites with no row · 96 rows never cited`. At `b7397e4`: `rc=0`, with `path citations:
+  2542 resolved · 0 wrong` and the same 843-checked/3-wrong non-md counts and the same 227-id
+  finding table as `8df1dea`. Against the requirement at `requirements.md:127`: the three tiers
+  are the three R5.3 names in the order it gives them — `internal/api/system_source.go:206`'s
+  `Tier` returns `TierPrometheus` when a Prometheus URL is configured, `systemFromMetricsAPI`
+  (`internal/api/system_source.go:594`) is the `metrics.k8s.io` tier, and `systemDegraded`
+  (`internal/api/system_source.go:250`) is the third, which is the half that answers R5.3's
+  "Never render a blank chart without saying why": every degraded row carries a `PromQL` and a
+  null `Value` rather than an empty `data` array.
+- **Findings.** Five. A3's S236 (blocking at that rev: the source is never mounted — `cb8ab05:cmd/pgsi/main.go:616`
+  sets neither `System` nor `SystemMetric`, so both routes still answer through
+  `emptySystemSource`/`emptySystemMetricSource`, while this page's status paragraph at that rev
+  read "as of this commit, both are served by a source that reads real metrics"), A3's S237 (ten
+  assertions in the 778-line test that cannot fail, two dead code items, one short-circuited
+  comparison, and eight unreached branches in the file under test), A3's S238 (two test names that
+  assert the opposite of their own bodies), A3's S239 (tier-2 rows publish the node-exporter PromQL
+  beside a metrics-server value, and R5.6's deep link is built from that field), and A3's S241
+  (`gofmt -s -l .` non-empty at both reviewed revs while the gate has no gofmt tier and printed
+  `rc=0`; fixed by `b7397e4`).
+- **Rulings written by this review.** None. R5.3's three tiers are named by the requirement and the
+  code follows them. The one question the code raises — what a tier-2 row's `promql` field should
+  hold when the value beside it did not come from that query — is filed as S239 rather than ruled,
+  because the requirement that has to change first is R5.6's deep-link clause, and that row is A2's.
+- **Open set for task 6.** Closed at `f950e0c`: the two `api.Config` assignments that mount the source
+  landed there (A1 authored the commit S236 had assigned to A2), and with them the reason `docs/implementation/phases/phase-7.md:30` reads `done` for a source no route
+  reaches. The two docblocks that half also left behind are rowed as A3's S245.

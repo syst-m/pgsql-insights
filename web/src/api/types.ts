@@ -61,7 +61,13 @@
  *                   `client-addresses.json`, imported by fixtures.ts; the three
  *                   routes are still `api/x-planned-paths.yaml:147-149`, so the
  *                   types land ahead of the handlers and `client.ts` gains no
- *                   fetcher until A2 serves them.
+ *                   fetcher until A2 serves them. The `events.go` block —
+ *                   `EventView` — mirrors `internal/api/dto/events.go` (R5.9's
+ *                   timeline row, served by `17abc98`); its pin is
+ *                   `testdata/api/events.json`, imported by fixtures.ts. The
+ *                   `system.go` block above it is the other block this header
+ *                   never numbered — `SystemGroupView` mirrored in `b88034c`,
+ *                   which is the commit R5.3's ruling named as the destination.
  *
  *   presentation  — `FleetRow`, what the Fleet table actually draws: a
  *                   ClusterView plus the fields the UI computes or owns and
@@ -987,6 +993,62 @@ export interface SystemGroupView {
   promql: string;
   /** The aggregate. `null` means the family has no value. */
   value: number | null;
+}
+
+/* ── wire: internal/api/dto/events.go ───────────────────────────────────── */
+
+/** One entry of R5.9's events timeline — the row type of `GET /api/v1/events`
+ *  (R8.2), mirroring `dto.EventView` (`internal/api/dto/events.go:60`).
+ *
+ *  Five fields, in the Go order, none of them optional. The Go struct carries no
+ *  `omitempty` anywhere and its own header gives the reason
+ *  (`internal/api/dto/events.go:44-51`): `subject: ""` means "the cluster
+ *  itself" and is a different answer from a missing key, so every field is
+ *  present on every row. `envelope.ts`'s `parseEventView` follows from that —
+ *  it requires all five and has no `requireIfPresent` to call.
+ *
+ *  `class` is `string`, not a union of the five values. `internal/api/dto/events.go:32-40`
+ *  declines to re-declare the collector's `EventClass` because a second named
+ *  enum over the same five is R16.8's second copy, and the TS mirror declines
+ *  for the same reason: a union here would be that copy in the other language,
+ *  and it would have to be widened the moment the enum gains a member while the
+ *  wire type does not. The five are named in the field's own comment below,
+ *  which is where the OpenAPI document's `enum:` is authored from.
+ *
+ *  `at` is `string`, the rendering every other time field in this file uses
+ *  (`Meta.generatedAt:133`, `ClusterView.createdAt:415`,
+ *  `PlanSampleView.capturedAt:604`): Go's `time.Time` marshals to RFC3339 and
+ *  the mirror keeps the wire spelling rather than inventing a `Date`. */
+export interface EventView {
+  /** Which of R5.9's five signal classes the entry is: `phase-transition` (from
+   *  S1), `k8s-event` (the S11 payload), `fencing` (a change to the
+   *  cnpg.io/fencedInstances annotation), `promotion` (from S4's
+   *  currentPrimaryTimestamp) or `backup` (a backup's outcome). The set is
+   *  closed and the collector validates it
+   *  (`internal/collector/sink.go:184`'s `ValidEventClass`), so a value outside
+   *  the five cannot reach a response; the string is spelled identically in Go,
+   *  on the wire and in the document's `enum:`. */
+  class: string;
+  /** When the thing happened, not when it was observed. A zero `at` sorts to the
+   *  Unix epoch rather than to "now", so a collector that cannot read a real
+   *  time omits the event instead of stamping it — a response never carries a
+   *  row whose timestamp is a guess. It is also the route's default sort
+   *  (`-at`, newest first). */
+  at: string;
+  /** The machine-readable name, stable enough to filter on: `StartReplica`,
+   *  `Unfence`, `BackupSucceeded`, a Kubernetes event's `.reason`. `detail` is
+   *  the human text; keeping the two apart is what makes one filterable and the
+   *  other readable. */
+  reason: string;
+  /** What the event is about — the pod a fencing change fenced, the new primary
+   *  on a promotion, the database a backup ran for. Empty means the cluster
+   *  itself, which is the right answer for a cluster-level phase transition and
+   *  the wrong one for a per-instance event. */
+  subject: string;
+  /** The human-readable text, rendered and never matched on: the event's
+   *  `.message`, a CR's `phaseReason`, a backup's error. The collector drops
+   *  contentless events, so a row with an empty detail does not exist. */
+  detail: string;
 }
 
 /* ── presentation ────────────────────────────────────────────────────────── */

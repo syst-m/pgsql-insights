@@ -30,6 +30,7 @@ import apiActiveQueriesJson from "../../../testdata/api/active-queries.json";
 import apiClientAddressesJson from "../../../testdata/api/client-addresses.json";
 import apiClustersJson from "../../../testdata/api/clusters.json";
 import apiDatabasesJson from "../../../testdata/api/databases.json";
+import apiEventsJson from "../../../testdata/api/events.json";
 import apiPoolersJson from "../../../testdata/api/poolers.json";
 import apiQueryDetailJson from "../../../testdata/api/query-detail.json";
 import apiQueryPlansJson from "../../../testdata/api/query-plans.json";
@@ -48,6 +49,7 @@ import type {
   ClusterView,
   DatabaseView,
   Envelope,
+  EventView,
   Finding,
   FleetResponse,
   FleetRow,
@@ -181,6 +183,26 @@ export const FIXTURE_POOLERS: Envelope<PoolerView> = apiPoolersJson;
  *  the same reason); the Go side byte-compares the same file in
  *  `TestSystemFixtureIsCanonical` (dto/system_test.go:135). */
 export const FIXTURE_SYSTEM: Envelope<SystemGroupView> = apiSystemJson;
+
+/** GET /api/v1/events — R5.9's timeline, R8.2's last catalogue row, served by
+ *  `17abc98` (`api/openapi.yaml:2666`, whose response `$ref`s the
+ *  `EventsEnvelope` at `api/openapi.yaml:6249`). Five rows, one per
+ *  `EventClass`, newest first, and `meta.total: 5` equal to `data.length` — the
+ *  pairing every envelope fixture is asserted on rather than trusted. Assigned,
+ *  not cast: the same one-line drift check `FIXTURE_ENVELOPE` is, so a json tag
+ *  renamed on `dto.EventView` (internal/api/dto/events.go:60) fails the typecheck here. The Go
+ *  side byte-compares the same file in `TestEventsRowJSONMatchesFixture`
+ *  (`internal/api/events_test.go:236`), which is the TS-side and Go-side pair
+ *  R16.8 asks for: the fixture cannot be shaped differently from the API on
+ *  either side.
+ *
+ *  The `phase-transition` row carries `"subject": ""`, and that empty string is
+ *  the reason this fixture has five keys on every row where the other envelopes
+ *  have optional ones: `internal/api/dto/events.go:44-51` says an omitted `subject` and an
+ *  empty one are different answers, and importing the file rather than typing a
+ *  literal is what keeps the TS copy from dropping the one that looks
+ *  redundant. */
+export const FIXTURE_EVENTS: Envelope<EventView> = apiEventsJson;
 
 
 /** Now read from the contract instead of being a second copy of it. The old

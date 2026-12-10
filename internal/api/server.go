@@ -302,6 +302,16 @@ type Config struct {
 	// without forcing an implementation of either.
 	SystemMetric SystemMetricSource
 
+	// Events is R8.2's `/events` route (events.go) — R5.9's timeline, and the last
+	// route in the twenty-route catalogue this package had left to wire. It is nil
+	// in the binary today because internal/store has no Events method yet, which is
+	// the state every other store-backed field on this struct was in before its
+	// store landed; eventsSource() answers with an empty page until one is assigned
+	// here. The field exists now so that landing is one line in cmd/pgsi and not a
+	// handler change — the reason the source fields are interfaces (events.go's
+	// header gives it, and tags.go:31-46 gives it again for the same reason).
+	Events EventsSource
+
 	// Metrics is the collector self-observability state whose two R2.2 families
 	// (pgsi_collector_duration_seconds, pgsi_collector_errors_total) /metrics
 	// renders alongside pgsi_build_info — R9.8's composition, and the call
@@ -545,6 +555,12 @@ func (s *Server) Handler() http.Handler {
 	// comes from ClusterDetailPath so the registration and api/openapi.yaml
 	// cannot spell it two ways (R14.7).
 	mux.HandleFunc("GET "+ClusterDetailPath, s.handleClusterDetail)
+	// R8.2's events route (events.go) — R5.9's timeline, and the last of the
+	// twenty-route catalogue still registered only in the document's
+	// x-planned-paths list. Listed inline for the same reason as the two routes
+	// around it, and the path comes from EventsPath so the registration and
+	// api/openapi.yaml cannot spell it two ways (R14.7).
+	mux.HandleFunc("GET "+EventsPath, s.handleEvents)
 	// R8.2's query list (queries.go). Listed inline for the same reason as the two
 	// routes above it — one pattern, one dependency — and listed *before* the
 	// series route so the two `/insights/queries` patterns read in path order.

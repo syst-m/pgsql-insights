@@ -3,7 +3,7 @@
  * R3.7 (`requirements.md` §3, "the by-database / by-user / by-client-address
  * rollups") produces three payloads that differ in exactly one field and are
  * otherwise the same type: `DatabaseView`, `UserView` and `ClientAddressView`
- * (`api/types.ts:924`, `:935`, `:948`) each `extends LoadColumns` and add one
+ * (`api/types.ts:930`, `:941`, `:954`) each `extends LoadColumns` and add one
  * string — `database`, `userName`, `clientAddress` — plus `lockWaitMs`. Three
  * pages that render one column set and nine formatted numbers, so the column
  * set, the formatting rules and the windowed table go here and the three pages

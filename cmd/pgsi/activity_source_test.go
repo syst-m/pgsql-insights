@@ -205,7 +205,7 @@ func TestActivitySourceActiveQueriesReturnsTheCollectorsRows(t *testing.T) {
 	// The wired server: what `cmd/pgsi/main.go` now builds.
 	after := newTestServer(t, api.Config{ActiveQueries: src})
 	// The unwired server: api.Config{} with neither field assigned — the exact
-	// state `cmd/pgsi/main.go:603`'s six-field literal left behind, and the reason
+	// state `cmd/pgsi/main.go:616`'s six-field literal left behind, and the reason
 	// both routes fell back to their empty defaults.
 	before := newTestServer(t, api.Config{})
 
@@ -664,7 +664,7 @@ func TestActivitySourceTerminateStatementAndTransaction(t *testing.T) {
 // field left unassigned is nil in a way a field assigned `(*T)(nil)` is not.
 func TestRegistryYieldsTheActivitySource(t *testing.T) {
 	t.Run("with opener", func(t *testing.T) {
-		reg, err := newRegistry((*kube.Client)(nil), fakeSQLOpener{}, collector.Overrides{}, collector.SQLConfig{})
+		reg, err := newRegistry((*kube.Client)(nil), fakeSQLOpener{}, collector.Overrides{}, collector.SQLConfig{}, collector.LogSourceOff)
 		if err != nil {
 			t.Fatalf("newRegistry = %v", err)
 		}
@@ -688,7 +688,7 @@ func TestRegistryYieldsTheActivitySource(t *testing.T) {
 	})
 
 	t.Run("nil opener", func(t *testing.T) {
-		reg, err := newRegistry((*kube.Client)(nil), nil, collector.Overrides{}, collector.SQLConfig{})
+		reg, err := newRegistry((*kube.Client)(nil), nil, collector.Overrides{}, collector.SQLConfig{}, collector.LogSourceOff)
 		if err != nil {
 			t.Fatalf("newRegistry = %v", err)
 		}

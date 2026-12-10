@@ -29,7 +29,7 @@ func TestCollectTargetsSQLFromInstanceList(t *testing.T) {
 		},
 	}}
 
-	got := collectTargets(inv, "")
+	got := collectTargets(inv, "", collector.LogSourceOff)
 	want := []collector.Target{
 		{
 			Namespace: "db", Cluster: "pg", Pod: "pg-1", Role: "primary",
@@ -62,7 +62,7 @@ func TestCollectTargetsPGMajorUnknown(t *testing.T) {
 		},
 	}}
 
-	got := collectTargets(inv, "")
+	got := collectTargets(inv, "", collector.LogSourceOff)
 	if len(got) != 1 {
 		t.Fatalf("len(got) = %d, want 1: %+v", len(got), got)
 	}
@@ -100,7 +100,7 @@ func TestCollectTargetsSkipsFencedAndAddressless(t *testing.T) {
 		},
 	}}
 
-	got := collectTargets(inv, "")
+	got := collectTargets(inv, "", collector.LogSourceOff)
 	var pods []string
 	for _, tg := range got {
 		pods = append(pods, tg.Pod)
@@ -135,7 +135,7 @@ func TestCollectTargetsPoolerPerPod(t *testing.T) {
 		},
 	}}
 
-	got := collectTargets(inv, "")
+	got := collectTargets(inv, "", collector.LogSourceOff)
 	want := []collector.Target{
 		{
 			Namespace: "db", Cluster: "pg", Pod: "pg-pooler-7d9-aaa",
@@ -194,7 +194,7 @@ func TestCollectTargetsPoolerEndpointWithoutPods(t *testing.T) {
 		},
 	}}
 
-	got := collectTargets(inv, "")
+	got := collectTargets(inv, "", collector.LogSourceOff)
 	want := []collector.Target{{
 		Namespace: "db", Cluster: "pg",
 		Address: "http://pg-pooler.db.svc:9127/metrics",
@@ -224,7 +224,7 @@ func TestCollectTargetsPoolerIdentityFallback(t *testing.T) {
 		},
 	}}
 
-	got := collectTargets(inv, "")
+	got := collectTargets(inv, "", collector.LogSourceOff)
 	want := []collector.Target{
 		{Namespace: "apps", Cluster: "gateway", Pod: "gw-pooler-x1",
 			Address: kube.PoolerMetricsURL("10.42.2.31"), Source: collector.SourcePoolerMetrics},
@@ -270,7 +270,7 @@ func TestCollectTargetsInvalidCluster(t *testing.T) {
 		},
 	}}
 
-	if got := collectTargets(inv, ""); len(got) != 0 {
+	if got := collectTargets(inv, "", collector.LogSourceOff); len(got) != 0 {
 		t.Errorf("collectTargets() = %+v, want no targets for clusters with an empty name or namespace", got)
 	}
 }
@@ -279,7 +279,7 @@ func TestCollectTargetsInvalidCluster(t *testing.T) {
 // the answer discovery gives before its first sync, and the scheduler calls the
 // targets func every round — including the rounds before that sync.
 func TestCollectTargetsEmptyInventory(t *testing.T) {
-	if got := collectTargets(discovery.Inventory{}, ""); got != nil {
+	if got := collectTargets(discovery.Inventory{}, "", collector.LogSourceOff); got != nil {
 		t.Errorf("collectTargets(empty) = %+v, want nil", got)
 	}
 }
@@ -314,7 +314,7 @@ func TestCollectTargetsEveryTargetIsValidAndAddressed(t *testing.T) {
 		},
 	}}
 
-	got := collectTargets(inv, "")
+	got := collectTargets(inv, "", collector.LogSourceOff)
 	// 2 clusters: pg has 2 S2 (pg-3 fenced) + 1 S5 and 1 S6 (the one pooler pod,
 	// two ports) + 1 S5 (the ro endpoint, which has no pods and so no S6 half);
 	// pg2 has 1 S2. Total 6.
@@ -368,8 +368,8 @@ func TestCollectTargetsIsDeterministic(t *testing.T) {
 		},
 	}}
 
-	first := collectTargets(inv, "")
-	second := collectTargets(inv, "")
+	first := collectTargets(inv, "", collector.LogSourceOff)
+	second := collectTargets(inv, "", collector.LogSourceOff)
 	if !reflect.DeepEqual(first, second) {
 		t.Errorf("collectTargets() differs between calls:\n first  = %+v\n second = %+v", first, second)
 	}
@@ -426,7 +426,7 @@ func TestCollectTargetsEmitsS11PerCluster(t *testing.T) {
 	}}
 
 	var s11 []collector.Target
-	for _, tg := range collectTargets(inv, "https://10.0.0.1:6443") {
+	for _, tg := range collectTargets(inv, "https://10.0.0.1:6443", collector.LogSourceOff) {
 		if tg.Source == collector.SourceK8sEvents {
 			s11 = append(s11, tg)
 		}

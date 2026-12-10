@@ -21,7 +21,7 @@ import { expect, test } from "@playwright/test";
 import type { FixtureName } from "../src/api/client";
 // The R16.8 contract file, imported rather than retyped — see the query-detail
 // entry below. The attribute is what makes the same import work in Node and in
-// Vite; `fixtures.ts:88` (`FIXTURE_QUERY_DETAIL`) is the app-side alias for it.
+// Vite; `fixtures.ts:92` (`FIXTURE_QUERY_DETAIL`) is the app-side alias for it.
 import apiQueryDetailJson from "../../testdata/api/query-detail.json" with { type: "json" };
 
 /** One screenshot target: the name the baseline png is keyed on, and the URL
@@ -82,7 +82,7 @@ const SCREENS: readonly Screen[] = [
   ),
   // R10.8's active-queries page (Phase 6a) and R10.9's tag browser (Phase 5).
   // Both have components now, and both ignore their params on the fixture arm
-  // (`web/src/api/client.ts:559` (`fetchActiveQueries`),
+  // (`web/src/api/client.ts:635` (`fetchActiveQueries`),
   // `web/src/api/client.ts:522` (`fetchTags`)), so the cluster here is the one
   // the rest of the suite uses rather than one the fixtures name.
   screen("active", "/c/freeidp/freeidp-pg/active", "fleet"),

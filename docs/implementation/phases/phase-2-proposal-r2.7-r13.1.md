@@ -30,7 +30,7 @@ self-check reports `122/122` rows agreeing with the checker.
 
 Two Phase 2 rows that are one piece of work: R2.7's transaction rule is what makes R13.1's
 query budget arithmetically satisfiable, and §4-D20 says so explicitly. Spec text, verbatim from
-the shell's §4 (`requirements.md:84` and `requirements.md:266` — the shell is the right cite
+the shell's §4 (`requirements.md:84` and `194aaa9:requirements.md:266` — the shell is the right cite
 for §4 rows; `docs/requirements/**` holds the topic prose, not the id table; D-ids are spelled
 with their section here, as the parity gate requires of any file outside the two D tables):
 
@@ -43,7 +43,7 @@ with their section here, as the parity gate requires of any file outside the two
 | Q | Answer | Confidence (A1's own) | Why this is not a question |
 |---|---|---|---|
 | What is actually left for R2.7 | only the `statement_timeout`-from-config half | 0.82 | The row lists three open halves and two of them have since landed: read-only-ness is `internal/collector/pgxopener/pgxopener.go:440` (`sql.TxOptions{ReadOnly: true}`) and the §5-D20 `has_database_privilege(oid, 'CONNECT')` guard is `internal/collector/database.go:88`, tested at `internal/collector/database_test.go:237`. The row's own text names the third half as deferred to "step 5's R11.8 precedence chain", and R11.8 is implemented (`cmd/pgsi/config.go`, `bf55762`) — so it is unblocked, not pending. |
-| Where the value comes from | `*sf.statementTimeout`, read after `applyFlags` | 0.80 | `cmd/pgsi/main.go:557` runs R11.8's chain and `applyFlags` writes the resolved value into the FlagSet itself, so the flag pointer *is* the chain's answer for flag/env/ConfigMap alike; reading the discarded `[]resolved` rows directly would be a second read of the same value. |
+| Where the value comes from | `*sf.statementTimeout`, read after `applyFlags` | 0.80 | `cmd/pgsi/main.go:570` runs R11.8's chain and `applyFlags` writes the resolved value into the FlagSet itself, so the flag pointer *is* the chain's answer for flag/env/ConfigMap alike; reading the discarded `[]resolved` rows directly would be a second read of the same value. |
 | Does `SET LOCAL statement_timeout` count as a round-trip | no | 0.78 | §4-D20's exclusion is "transaction control statements", and `SET LOCAL` is transaction-scoped configuration issued by the opener alongside `BEGIN`, not a query against a view. The opener issues it inside every transaction (`pgxopener.go:450`), so the counting rule has to be stated; it is in §3 rather than §4 because it clears the bar. |
 | Where the R13.1 test lives | `cmd/pgsi/budget_test.go` | 0.76 | The number is a property of the registry `newRegistry` builds, and `newRegistry` is in `cmd/pgsi`. The row names `internal/collector/scheduler.go` and `collector.go` (`Result.RoundTrips`) as the *field's* home, which already exists; the reference-registry measurement has to be where the reference registry is. |
 | Which collectors are in scope for the count | the ten SQL ones; `pooler` contributes 0 | 0.84 | R13.1 counts SQL round-trips and `pooler` is an HTTP source (`Desc.Source == SourcePoolerMetrics`), so it issues none by construction. The three §3.3 collectors still unshipped (progress/S1, instance-metrics/S3, k8s-events/S4) are likewise non-SQL and add 0 when they land. |
@@ -75,7 +75,7 @@ about, and the duration half stays with A2's `pgsi_collector_duration_seconds` e
 
 ## 6. Plan
 
-- **Owner:** `A1` (`docs/agents.md:57`)
+- **Owner:** `A1` (`194aaa9:docs/agents.md:57`)
 - **Files:** `cmd/pgsi/main.go`, `cmd/pgsi/config.go`, `cmd/pgsi/main_test.go`,
   `cmd/pgsi/budget_test.go` (new; replaces the uncommitted `cmd/pgsi/zz_scratch_test.go`),
   `docs/implementation/phases/phase-2.md`
