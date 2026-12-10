@@ -152,6 +152,8 @@ var settings = []setting{
 
 	// R8.3 — the PromQL pair's upstream.
 	{Flag: "prometheus-url", Req: "R8.3"},
+	// R5.3's tier 2 — the metrics.k8s.io endpoint the system pair falls back to.
+	{Flag: "metrics-api-url", Req: "R5.3"},
 
 	// R13.7 — logging. log-field is the one NoEnv row (see the field's doc).
 	{Flag: "log-level", Req: "R13.7"},
