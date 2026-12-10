@@ -541,7 +541,7 @@ export interface QueryView extends LoadColumns {
  *  Reachable from a fetcher as of this commit: `QueryResponse` at `:1002` carries
  *  it as `pgStatStatements` — the ruling being to extend the presentation type and
  *  keep the name, the `FleetResponse` precedent at `:977-980` and the published
- *  `api/openapi.yaml:3596` both saying so. That adoption is what the Go struct's
+ *  `api/openapi.yaml:4502` both saying so. That adoption is what the Go struct's
  *  docblock dated, and the reason this type came one step ahead of it. */
 export interface ExtensionPresenceView {
   namespace: string;
@@ -1064,8 +1064,8 @@ export interface FleetResponse {
  *  shared by every list endpoint, R8.2) with `QueryView` rows, plus R3.1's
  *  presence report. Named to match `FleetResponse` so `client.ts` has one naming
  *  pattern per endpoint — `<Noun>Response` for the presentation payload, and for
- *  this route the wire body is `dto.QueriesResponse` (`api/openapi.yaml:3596`,
- *  `required: [data, meta, pgStatStatements]` at `:3618`), not `Envelope<QueryView>`: the
+ *  this route the wire body is `dto.QueriesResponse` (`api/openapi.yaml:4502`,
+ *  `required: [data, meta, pgStatStatements]` at `:4524`), not `Envelope<QueryView>`: the
  *  document retired that alias because "a route with a named struct has a name
  *  already, so keeping both would be two names for one body".
  *
