@@ -274,7 +274,7 @@ func poolerSamples(scrape *cnpgmetrics.Scrape, tgt Target, cfg PoolerConfig, now
 				// handling from R3.3", but no cnpg_pgbouncer_*reset* family
 				// exists in the registry (grep over registry.go's 51
 				// pgbouncer entries returns none), so S5 has no epoch to
-				// report. R3.3's own text (requirements.md:308) scopes the
+				// report. R3.3's own text (requirements.md:94) scopes the
 				// reset to pg_stat_statements_info.stats_reset on PG14+ — a
 				// PostgreSQL view, not a pgbouncer metric — so the
 				// cross-reference names a mechanism whose source is the
