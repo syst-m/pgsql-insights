@@ -21,13 +21,13 @@ package store
 //
 //	query            R3.4:308  the fingerprint as the canonical key
 //	query_source     R3.3:307  the per-instance cumulative counters R3.3 deltas
-//	query_rollup     R3.2:306  the load columns; R8.11:386's per-minute series;
-//	                           R3.14:318's week-over-week window
+//	query_rollup     R3.2:306  the load columns; R8.11:386's per-minute series; R3.14:318's week-over-week window
 //	latency_sample   R3.9:313  the sampled durations behind R9.13:405's histogram
 //	plan_sample      R3.10:314 plan samples (retention.plans)
 //	plan_change      R3.11:315 plan-change events
 //	dimension_rollup R3.7:311  the per-dimension rollups (+ R3.12:316's tags)
 //	sink_current     sink.go   the SQLite half of collector.Sink
+//	event_current    events.go R5.9's timeline (collector.EventPublisher)
 //
 // One table §3.4:220 names is deliberately absent — a table with no writer is a
 // schema that lies about what the product stores:
@@ -55,7 +55,7 @@ package store
 //	query_source.usename, in the PK too  dto.QuerySeries.Usename, R9.4's "(cluster, db, user)"
 //	plan_sample.sql                      dto.PlanSampleView.SQL
 const schema = queryTable + querySourceTable + rollupTable + latencySampleTable +
-	planSampleTable + planChangeTable + dimensionTable + sinkTable
+	planSampleTable + planChangeTable + dimensionTable + sinkTable + eventTable
 
 // queryTable is R3.4:308 — one row per fingerprint, the store's canonical key.
 //
@@ -490,6 +490,28 @@ CREATE TABLE IF NOT EXISTS dimension_rollup (
 // stored set per key and nothing older.
 const sinkTable = `
 CREATE TABLE IF NOT EXISTS sink_current (
+	namespace   TEXT NOT NULL,
+	cluster     TEXT NOT NULL,
+	pod         TEXT NOT NULL,
+	collector   TEXT NOT NULL,
+	payload     BLOB NOT NULL,
+	ingested_at INTEGER NOT NULL,
+	PRIMARY KEY (namespace, cluster, pod, collector)
+) WITHOUT ROWID;
+`
+
+// eventTable is R5.9's timeline as the store keeps it: one blob per
+// (namespace, cluster, pod, collector), replaced whole.
+//
+// events.go carries the shape argument (why a blob and not a normalised table, and
+// why the key is sink_current's key rather than one keyed on the event). The
+// schema-level note worth keeping here is the one every table in this file carries:
+// the columns are exactly what a read needs to scope on and nothing else. An
+// event_current with a namespace column and a dto.EventView with none is the one
+// place this pair can disagree about scope, and it is the price of the DTO not
+// having an id — events.go's scoping section gives the consequence.
+const eventTable = `
+CREATE TABLE IF NOT EXISTS event_current (
 	namespace   TEXT NOT NULL,
 	cluster     TEXT NOT NULL,
 	pod         TEXT NOT NULL,

@@ -118,6 +118,7 @@ func TestPurgeEmptyStore(t *testing.T) {
 		{"PlansDeleted", report.PlansDeleted},
 		{"ChangesDeleted", report.ChangesDeleted},
 		{"SinkDeleted", report.SinkDeleted},
+		{"EventsDeleted", report.EventsDeleted},
 		{"QueriesDeleted", report.QueriesDeleted},
 	} {
 		if f.got != 0 {

@@ -11,15 +11,14 @@
 //
 // # What expires, and the one table that never does
 //
-//	query_rollup        expires at RetentionWindow() — this is the history R3.14
-//	                  names, and it is the only table that is history in the
-//	                  week-over-week sense
+//	query_rollup        expires at RetentionWindow() — this is the history R3.14 names,
+//	                  and it is the only table that is history in the week-over-week sense
 //	plan_sample         expires at Config.PlanRetention (retention.plans, 7 d)
-//	plan_change         same, because a change older than its plan's retention
-//	                  describes a plan the store no longer has
+//	plan_change         same, because a change older than its plan's retention describes a plan it lacks
 //	sink_current        expires at RetentionWindow() — the collector.Sink rows
 //	                  age with the store's own window, the way MemSink's buckets
 //	                  age with its ring
+//	event_current       expires at RetentionWindow() — the collector.EventPublisher rows
 //	latency_sample      expires at RetentionWindow() — R3.9's sampled durations
 //	                  age with the statement window: §3.4 names two knobs
 //	                  (statementSnapshots, plans) and R3.9's histogram has no
@@ -99,6 +98,7 @@ type PurgeReport struct {
 	PlansDeleted   int
 	ChangesDeleted int
 	SinkDeleted    int
+	EventsDeleted  int
 
 	// LatencySamplesDeleted is R3.9's sampled durations past the window — the
 	// histogram's rows, not the histogram itself, which is derived at read time
@@ -193,7 +193,19 @@ func (s *Store) Purge(ctx context.Context) (PurgeReport, error) {
 	}
 	report.SinkDeleted = rowsAffected(n)
 
-	// 4. R3.9's sampled durations, at the statement window. The table has its own
+	// 4. R5.9's events, at the store's window. The same rule as the sink rows above and
+	//    for the same reason: the table holds one replaced blob per bucket, so a delete
+	//    here ages the last-good window rather than appending to it. events.go's header
+	//    gives why the table cannot be append-only yet (the id and the retention window
+	//    an append needs are collector/sink.go:245-252's Phase 8 decision).
+	n, err = s.db.ExecContext(ctx,
+		`DELETE FROM event_current WHERE ingested_at < ?`, cutoff)
+	if err != nil {
+		return report, fmt.Errorf("store: purge event rows: %w", err)
+	}
+	report.EventsDeleted = rowsAffected(n)
+
+	// 5. R3.9's sampled durations, at the statement window. The table has its own
 	//    DELETE (unlike query_source, whose rows leave only by cascade) because it
 	//    is a sample log: every round appends rows and nothing replaces them, so
 	//    without a delete here the histogram's window would be "everything ever
@@ -205,7 +217,7 @@ func (s *Store) Purge(ctx context.Context) (PurgeReport, error) {
 	}
 	report.LatencySamplesDeleted = rowsAffected(n)
 
-	// 5. Orphaned fingerprints. See the file doc for why this is the reverse of
+	// 6. Orphaned fingerprints. See the file doc for why this is the reverse of
 	//    what ON DELETE CASCADE does, and why query_source is not purged.
 	//
 	// The query_source reference is windowed (A3's S46). Unwindowed it was a
