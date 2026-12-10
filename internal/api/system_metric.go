@@ -244,8 +244,8 @@ func buildSystemMetricEnvelope(q SystemMetricQuery, series []SystemMetricSeries,
 	return SystemMetricEnvelope{
 		Data: data,
 		Meta: dto.Meta{
-			Total:     len(data),
-			Truncated: false,
+			Total:       len(data),
+			Truncated:   false,
 			GeneratedAt: now,
 			// NextCursor stays empty: this route has no next page (see the header's
 			// "Why the envelope is hand-built and not pageRows"), and Failed/Loading
