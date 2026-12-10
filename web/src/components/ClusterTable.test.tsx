@@ -197,7 +197,7 @@ describe("renderCell", () => {
   it("Cluster is the row's only link, and its href is the router's own path (R10.4)", () => {
     const { container } = render(renderCell(gateway, col("name"), onOpen));
     const link = within(container).getByRole("link");
-    // `web/src/routes.ts:484` is the builder the back button parses through;
+    // `web/src/routes.ts:486` is the builder the back button parses through;
     // a cell that hand-rolls a href the router cannot resolve is a link you can
     // click once and never come back to, so the cell's string is compared to
     // `buildPath`'s rather than to a literal.
@@ -297,7 +297,7 @@ describe("renderCell", () => {
     expect(td.textContent).toBe(formatTimestamp(gateway.observedAt, { withZone: false }));
     expect(td.getAttribute("title")).toBe(formatTimestamp(gateway.observedAt, { withZone: true }));
     // The value is the envelope's `meta.generatedAt` denormalised onto the row
-    // (`web/src/api/envelope.ts:1137`), not a per-cluster timestamp — the
+    // (`web/src/api/envelope.ts:1261`), not a per-cluster timestamp — the
     // cluster's own is `createdAt`.
     expect(gateway.observedAt).toBe(FIXTURE_GENERATED_AT);
   });

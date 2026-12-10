@@ -34,9 +34,9 @@
  *                   without its R16.8 `testdata/api/query-series.json`, and when
  *                   A2 add one the test should read the file instead of the
  *                   literal. The PromQL response types (`internal/api/promql.go`)
- *                   are the other package-`api` payloads with no TS side; they
- *                   are not added here because nothing in `web/` consumes the
- *                   PromQL routes yet, whereas the Detail chart does need this one.
+ *                   are the other package-`api` payloads, and they are here too
+ *                   now — the sixth wire block, at the end of this file — because
+ *                   R10.11's and R10.26's pages became their first `web/` consumer.
  *                   The fourth block — `SessionView`, `ScorecardView`,
  *                   `BlockingChainView`, `ActiveQueriesResponse`,
  *                   `TerminateResponse` — mirrors `internal/api/dto/sessions.go`
@@ -1094,3 +1094,96 @@ export interface QueryResponse {
 export function clusterId(c: ClusterView): string {
   return `${c.namespace}/${c.name}`;
 }
+
+/* ── wire: internal/api/promql.go (package api, not dto) ─────────────────── */
+
+/* R8.3's two PromQL routes (`api/openapi.yaml:1216` `/api/v1/metrics/query`,
+ * `api/openapi.yaml:1306` `/api/v1/metrics/system`) publish their payload as
+ * `components/schemas/PromQLQueryResponse` (`api/openapi.yaml:4045`), which is
+ * the second package-`api` type with no dto file — the first being the
+ * `Envelope<T>` shell above. This block is at the end of the file rather than
+ * inside the dto sequence because it is not a dto type; the section markers
+ * above are one per dto file, and there is no dto file to put these in.
+ *
+ * They are here now because R10.11's and R10.26's pages are the first `web/`
+ * consumers: `Poolers.tsx` needs the pgbouncer families the `/metrics/system`
+ * catalogue lists, and `Alerts.tsx` needs a `/metrics/query` answer to decide
+ * whether a rule is firing. The header above used to say these types were
+ * deliberately absent for lack of a consumer; that sentence is now false, and
+ * this is what replaced it. */
+
+/** R8.3's answer object, mirrored from `internal/api/promql.go:98`.
+ *
+ *  Both PromQL endpoints answer with this one type — the Go comment at
+ *  `internal/api/promql.go:94-97` gives the reason ("the MCP's two tools return
+ *  the same field, and a second type with the same fields would be a second
+ *  name for one shape"), and the schema publishes it once at
+ *  `api/openapi.yaml:4045` for both routes. */
+export interface PromQLQueryResponse {
+  /** Nullable on purpose, and the Go docblock at `internal/api/promql.go:99-102`
+   *  is unusually explicit about why: an error answer has no result at all (it
+   *  is an `ErrorBody` instead, parsed by `parseErrorBody`), and a *successful*
+   *  query that matched nothing answers with `resultType` plus an empty result
+   *  array — not with a null result. So `null` here means "not an answer", and
+   *  the empty case is `result: []`, which is R10.12's empty state for these
+   *  two routes. */
+  promqlResult: PromQLResult | null;
+}
+
+/** The Prometheus result envelope: a `resultType` plus the body that type
+ *  licenses (`internal/api/promql.go:108`, `api/openapi.yaml:4057`). */
+export interface PromQLResult {
+  /** `vector` or `matrix` for everything the catalogue generates. In proxy mode
+   *  it is whatever Prometheus reported, which can also be `scalar` or `string`;
+   *  the Go side keeps it a plain `string` rather than an enum-typed constant
+   *  set precisely so an upstream answer nobody anticipated still round-trips
+   *  (`internal/api/promql.go:109-113`). Mirrored as `string` for the same
+   *  reason — a TS union here would be narrower than the contract. */
+  resultType: string;
+  /** The body `resultType` licenses. Go holds it as `json.RawMessage` so a
+   *  proxied answer keeps the exact bytes Prometheus wrote
+   *  (`internal/api/promql.go:115-119`); there is no marshal step on this side
+   *  to undo that, so the TS side types the union the schema publishes —
+   *  `api/openapi.yaml:4081-4086` `oneOf: [array of PromQLSeries, number,
+   *  string]`, which exists because OpenAPI 3.0 cannot tie a property's type to
+   *  a sibling's value. */
+  result: PromQLSeries[] | number | string;
+}
+
+/** One series in a result: a label set plus its sample(s)
+ *  (`internal/api/promql.go:128`, `api/openapi.yaml:4088`).
+ *
+ *  Prometheus's vocabulary puts `value` on a vector and `values` on a matrix;
+ *  both are optional here so one type serves both result types, and
+ *  `TestPromQLSeriesMarshalsPerResultType` pins that a vector marshals without
+ *  `values` and a matrix without `value`. */
+export interface PromQLSeries {
+  /** The label set. `map[string]string` on the Go side, so `Record<string,
+   *  string>` here — the catalogue's own labels (`namespace`, `cluster`,
+   *  `datname`, `usename`, `pod`, `instanceRole`, and for the pgbouncer families
+   *  `pooler`, `database`, `user`) all arrive as strings. */
+  metric: Record<string, string>;
+  /** The single sample of a vector result. A pointer in Go so "no value" is
+   *  representable — a plain SamplePair would marshal a missing sample as
+   *  `[0,"0"]`, "a real reading (the epoch, worth zero) rather than the absence
+   *  of one" (`internal/api/promql.go:130-133`). Optional here for the same
+   *  reason, and because the field carries `omitempty`. */
+  value?: SamplePair;
+  /** The samples of a matrix result. */
+  values?: SamplePair[];
+}
+
+/** Prometheus's `[unix_seconds, "value"]` tuple (`internal/api/promql.go:146`,
+ *  `api/openapi.yaml:4120`).
+ *
+ *  The Go type is a struct whose `MarshalJSON` emits the two-element array
+ *  (`internal/api/promql.go:151-158`) because neither Prometheus's JSON nor
+ *  OpenAPI 3.0 has a tuple type; the TS side is the tuple itself, since the
+ *  array *is* the wire form and there is no marshal step here to undo the
+ *  struct. The value stays a `string`, not a `number`: Prometheus renders
+ *  sample values as strings and a float on the wire loses the distinction
+ *  between `"1.5"` and `"1.5000000000000002"` that the upstream text keeps
+ *  (`internal/api/promql.go:155-157`). Consumers format it — see
+ *  `parsePromQLQueryResponse` in envelope.ts, which is the R16.8 runtime half
+ *  of this pin the way `parseQuerySeries` is for `series.go`. */
+export type SamplePair = readonly [timestamp: number, value: string];

@@ -1912,3 +1912,108 @@ kbd {
   border: 1px solid var(--border);
   border-radius: 4px;
 }
+
+/* --- R10.11 pooler page: the per-pooler frame and its two columns ---------- */
+
+/* The per-pooler frame (`web/src/pages/Poolers.tsx:393`'s `<section>`). It draws
+   its own shell rather than carrying `card` as a second class because the
+   requirement's subject is one block *per pooler* and the block needs a name of
+   its own — `data-pooler` is what the test selects on, and a class is the only
+   way to style a keyed section without restyling every card in the app. The four
+   shell declarations are `card`'s (`:196`) repeated, which joins the fold list at
+   `:1503-1508` (`.kv-grid`, `.rl-scope`): three named shells in one file, and the
+   dedupe belongs to whoever owns this file, not to the next page that copies one. */
+.pooler-card {
+  padding: 16px;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+/* R10.11's "beside them" (`web/src/pages/Poolers.tsx:403`): the chart set left,
+   R6.5's configuration right, in one grid so the pairing is the layout and not a
+   caption. The chart column is `minmax(0, 1fr)` — a grid item's default
+   `min-width: auto` lets one wide sparkline svg push its column past the viewport
+   instead of shrinking, which is how a chart page grows a horizontal scrollbar. */
+.pooler-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 300px);
+  gap: 16px;
+  align-items: start;
+}
+
+/* Below the width where the pair squeezes the sparklines, the config panel goes
+   under the charts. That is the DOM's own order (`Poolers.tsx:403-404` lists
+   charts then config), so the reading order never disagrees with the source. */
+@media (max-width: 1100px) {
+  .pooler-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The chart column (`web/src/pages/Poolers.tsx:404`): one column, the rule
+   `.small-multiples` (`:1095`) gives for the same reason — metrics on three
+   different scales are the dual-axis case, and the fix is multiples that stack and
+   share the x-domain, not a grid whose columns imply a shared y. Nine families is
+   past the eight-hue ceiling too, and the skill's answer for the ninth series is
+   the same one: more multiples, never a generated hue. */
+.pooler-charts {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* The configuration panel (`web/src/pages/Poolers.tsx:470`). `rl-grid` (`:474`)
+   draws the label/value pairs inside it; this is the frame around them, `card`'s
+   shell again for the reason `.pooler-card` gives. The padding is 12px against the
+   card's 16px because the panel is a two-column grid whose rows are 4px apart —
+   the tighter inset keeps the label column from reading as a second border. */
+.pooler-config {
+  padding: 12px 16px;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+/* --- The header field: a label stacked over its control --------------------- */
+
+/* Four pages write this pair (`web/src/pages/Fleet.tsx:181`,
+   `web/src/pages/Databases.tsx:260`, `web/src/pages/ClientAddresses.tsx:254`,
+   `web/src/pages/Poolers.tsx:539`) and no rule defined it, so every header's
+   Range picker has been rendering as a bare UA `<select>` under loose text. One
+   rule here covers all four call sites — the fix the fold note at `:1503-1508`
+   points at, which is "one rule for N call sites", not "a fifth copy". */
+.field {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.field-label {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* The control. `font: inherit` is the part that matters: a `<select>`'s UA
+   default is a system face at 13.33px that ignores the token stack, so without it
+   the picker is the one piece of text on the page not drawn in `--font-*`
+   (`web/src/styles/tokens.css:94`). The focus ring is `--series-1`, the same token
+   `.btn:focus-visible` (`:314`) uses — a focus ring is not a status colour, and
+   R10.2's reservation says status tokens stay reserved for state. */
+.field select {
+  min-height: 26px;
+  padding: 2px 6px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-primary);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.field select:focus-visible {
+  outline: 2px solid var(--series-1);
+  outline-offset: 1px;
+}

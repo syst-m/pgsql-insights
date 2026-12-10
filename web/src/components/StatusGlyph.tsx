@@ -232,3 +232,78 @@ export function SessionStatusChip({ status, blocked = false, size = 10 }: Sessio
     </span>
   );
 }
+
+/* --------------------------------------------------------------------------
+ * R10.26\'s alert vocabulary — the third one in this file.
+ *
+ * `SESSION_GLYPHS:175` is the precedent for a page vocabulary that is not a
+ * health state: the session states live here, not in the page that draws them,
+ * so the shape set stays in one file and the property R10.23 tests — no two
+ * states sharing a glyph — is checkable across vocabularies at once rather than
+ * per page. The names are R10.26\'s own wording ("firing and pending alerts for
+ * a cluster", `requirements.md:223`) plus the two answers a rule can give that
+ * the requirement does not name: a rule whose `expr` matched nothing is
+ * `inactive`, and a rule with no answer at all (`promqlResult: null`,
+ * `web/src/api/types.ts:1123-1129`) is `unavailable`. Both are R10.12\'s states
+ * applied per row instead of per panel.
+ *
+ * The colours are Alertmanager\'s own three, drawn from the reserved status
+ * tokens: firing is `--status-critical`, pending `--status-warning`, and
+ * `inactive` is `--text-muted` for the reason `SESSION_GLYPHS.idle` gives two
+ * paragraphs above — not a status colour, because a rule that is not firing has
+ * no status to claim. `unavailable` reuses the panel vocabulary\'s
+ * `ring`/`--status-serious` pair, which is what `PANEL_GLYPHS.unavailable`
+ * (`web/src/components/StatePanel.tsx:936`) draws for the same claim. Reusing a shape across two
+ * vocabularies is allowed; `shape()`\'s set is shared, and the two uses can
+ * never render in the same cell.
+ * -------------------------------------------------------------------------- */
+
+/** The four answers an alert rule can give about itself. */
+export type AlertState = "firing" | "pending" | "inactive" | "unavailable";
+
+export const ALERT_GLYPHS: Record<AlertState, GlyphPresentation> = {
+  firing: { label: "Firing", token: "var(--status-critical)", glyph: "circle" },
+  pending: { label: "Pending", token: "var(--status-warning)", glyph: "hourglass" },
+  // Not a status colour: see the block comment. `dash` is the non-state glyph
+  // here for the same reason it is the default arm\'s — the spec draws nothing
+  // for a rule that is not firing, so the quietest mark in the set is the honest
+  // one. `--text-muted` is the token that pair already uses for "no state".
+  inactive: { label: "Inactive", token: "var(--text-muted)", glyph: "dash" },
+  unavailable: { label: "No answer", token: "var(--status-serious)", glyph: "ring" },
+};
+
+/** The bare glyph for an alert row. */
+export function AlertStateGlyph({
+  state,
+  size = 10,
+  className,
+  attrs,
+}: {
+  state: AlertState;
+  size?: number;
+  className?: string;
+  attrs?: Record<string, string>;
+}) {
+  return (
+    <Glyph
+      p={ALERT_GLYPHS[state]}
+      size={size}
+      className={className}
+      attrs={{ "data-alert-state": state, ...attrs }}
+    />
+  );
+}
+
+/** The paired form for a cell that shows the glyph beside the state word. The
+ *  text is the table\'s own label, not the API\'s string: R10.26\'s surface
+ *  lists rules by name, and the state is derived here (`Alerts.tsx`\'s
+ *  `deriveAlertState`) rather than sent, so there is no server string to echo —
+ *  unlike the session chip, where the API\'s `status` is the visible text. */
+export function AlertStateChip({ state, size = 10 }: { state: AlertState; size?: number }) {
+  return (
+    <span className="status-chip" data-alert-state={state}>
+      <Glyph p={ALERT_GLYPHS[state]} size={size} attrs={{ "data-alert-state": state }} />
+      <span>{ALERT_GLYPHS[state].label}</span>
+    </span>
+  );
+}

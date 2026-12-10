@@ -29,6 +29,8 @@ import {
   FIXTURE_DATABASES,
   FIXTURE_USERS,
   FIXTURE_CLIENT_ADDRESSES,
+  FIXTURE_METRICS_QUERY,
+  FIXTURE_METRICS_SYSTEM,
 } from "./fixtures";
 import {
   ApiError,
@@ -37,6 +39,8 @@ import {
   fetchClientAddresses,
   fetchDatabases,
   fetchFleet,
+  fetchMetricsQuery,
+  fetchMetricsSystem,
   fetchPoolers,
   fetchQueries,
   fetchQueryDetail,
@@ -286,7 +290,7 @@ describe("parseQuerySeries", () => {
    *  when the fixture landed the assertions below would not change, only where the
    *  object came from. They did not change, with one exception worth naming: two of
    *  them hardcoded the old fingerprint (see `PREFIX`). A1's `8b046ef` added the
-   *  JSON and the Go test that guards it, `fixtures.ts:117` is the TS half, and
+   *  JSON and the Go test that guards it, `web/src/api/fixtures.ts:117` is the TS half, and
    *  `18ae97d` made the openapi example that file's bytes — so the example, the
    *  fixture and this test are one object now, which is the whole point of R16.8.
    *
@@ -298,7 +302,7 @@ describe("parseQuerySeries", () => {
 
   /** The row-identifying prefix, derived rather than spelled out.
    *
-   *  `envelope.ts:451` builds it as `raw.fingerprint.slice(0, 12)`. Two of the
+   *  `web/src/api/envelope.ts:451` builds it as `raw.fingerprint.slice(0, 12)`. Two of the
    *  cases below hardcoded `9f86d081884c` — the openapi example's fingerprint —
    *  so the moment the object came from the fixture instead, those two went red
    *  while every other assertion in the block stayed green. Deriving it from
@@ -1618,7 +1622,7 @@ describe("parseDatabaseView", () => {
 
   it("parses every row the contract fixture ships, and returns them unchanged", () => {
     // All six. The three dimensions.go fixtures are the only place these rows
-    // exist on the TS side, and `types.ts:924`'s annotation on the fixture was,
+    // exist on the TS side, and `web/src/api/types.ts:924`'s annotation on the fixture was,
     // until this parser existed, the only check any of them got.
     expect(rows).toHaveLength(6);
     for (const r of rows) expect(parseDatabaseView(r)).toEqual(r);
@@ -1960,7 +1964,7 @@ describe("the fixture payload", () => {
  * `Envelope<Row>`). Neither half reaches the request line: `efdabb3` shipped
  * `terminateSession` building `/api/v1/sessions/48213?...` for a route the
  * contract publishes as `/api/v1/sessions/{pid}/terminate`, and the suite was
- * green because `client.test.ts:1410` asserted the same suffix-less string the
+ * green because `web/src/api/client.test.ts:1414` asserted the same suffix-less string the
  * fetcher built — a fixture pins the body, and the bug was in the URL. A6 found
  * it from the page three commits later; `9790fda` fixed it.
  *
@@ -2091,6 +2095,32 @@ describe("every fetcher path is a contract path", () => {
       name: "fetchClientAddresses",
       body: FIXTURE_CLIENT_ADDRESSES,
       call: () => fetchClientAddresses(http, { namespace: "open-webui", limit: 50 }),
+    },
+    // R8.3's PromQL pair. Both take the same params type (`MetricsQueryParams`,
+    // with `MetricsSystemParams` an alias of it) and both return
+    // `PromQLQueryResponse`, so the rows differ only in which published path they
+    // build and which fixture answers — which is exactly the pair of facts this
+    // table exists to check. The `parent` is the same cluster pair every envelope
+    // route takes, in the `namespaces/<ns>/clusters/<name>` form the contract
+    // spells; the `promqlQuery` is a catalogue name from the route's own
+    // `x-promql-catalogue`.
+    {
+      name: "fetchMetricsQuery",
+      body: FIXTURE_METRICS_QUERY,
+      call: () =>
+        fetchMetricsQuery(http, {
+          promqlQuery: "pgsi_up",
+          parent: "namespaces/ai-api-gateway/clusters/rev-proxy-pg",
+        }),
+    },
+    {
+      name: "fetchMetricsSystem",
+      body: FIXTURE_METRICS_SYSTEM,
+      call: () =>
+        fetchMetricsSystem(http, {
+          promqlQuery: "pgsi_pooler_max_client_connections",
+          parent: "namespaces/ai-api-gateway/clusters/rev-proxy-pg",
+        }),
     },
   ];
 
