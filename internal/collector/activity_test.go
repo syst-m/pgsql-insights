@@ -119,9 +119,9 @@ func TestActivityDescriptor(t *testing.T) {
 	if d.Source != SourceSQL {
 		t.Errorf("Source = %s, want %s (§3.3's S2)", d.Source, SourceSQL)
 	}
-	if d.Cost != CostCheap {
-		t.Errorf("Cost = %s, want %s (R4.2 calls the query cheap, which is what justifies the 15 s interval)",
-			d.Cost, CostCheap)
+	if d.Cost != CostExpensive {
+		t.Errorf("Cost = %s, want %s (A3's S249 ruling at requirements.md:78: the 15 s interval is what makes this class expensive; R4.2's \"the query is cheap\" prices one execution, not the class)",
+			d.Cost, CostExpensive)
 	}
 	if len(d.ViewGroups) != 1 || d.ViewGroups[0] != activityViewGroup {
 		t.Errorf("ViewGroups = %v, want [%s] (R2.7: one entry per view group, and this collector has one)",

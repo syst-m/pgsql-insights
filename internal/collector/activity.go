@@ -269,7 +269,7 @@ func NewActivityCollector(opener SQLOpener, cfg SQLConfig) *ActivityCollector {
 		Name:      CollectorActivity,
 		Interval:  ActivityInterval,
 		Source:    SourceSQL,
-		Cost:      CostCheap,
+		Cost:      CostExpensive,
 		AppliesTo: AppliesToViews(activityViews...),
 		// Timeout unset: R2.1's 10 s default. R4.2 calls the query cheap, and
 		// Descriptor's rule is that a collector whose SQL is known to be cheap does

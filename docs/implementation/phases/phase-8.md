@@ -142,8 +142,8 @@ mirrors the ruling exactly, and adding S10 to it would break the two places that
 adjacent defect is real and is in the other direction: `internal/collector/settings.go:162` and
 `internal/collector/activity.go:272` both declare `Cost: CostCheap` on `SourceSQL` collectors,
 against a class the spec defines as costing "no SQL round-trip at all" and against the const block
-that lists settings under `CostStandard` and activity under `CostExpensive`. Filed open — A1's
-pathspec, and it needs a ruling before it needs an edit.
+that lists settings under `CostStandard` and activity under `CostExpensive`. Ruled and fixed in the
+A3 commit after this section was written; the ruling is in `requirements.md:78` and the row is closed.
 
 **Downstream (A3's S250, open).** The class vocabulary has four other copies and none of them moved
 with the enum: `api/openapi.yaml:6301` and `internal/api/openapi_annotations.go:6590` both render
