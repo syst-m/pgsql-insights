@@ -63,6 +63,7 @@ import { AlertsPage } from "./pages/Alerts";
 import { ClientAddressesPage } from "./pages/ClientAddresses";
 import { ClusterDetailPage } from "./pages/ClusterDetail";
 import { DatabasesPage } from "./pages/Databases";
+import { EventsTimelinePage } from "./pages/EventsTimeline";
 import { UsersPage } from "./pages/Users";
 import { FleetPage } from "./pages/Fleet";
 import { QueryDetailPage } from "./pages/QueryDetail";
@@ -334,7 +335,7 @@ export const ROUTES: readonly Route[] = [
     requirement: "R5.9",
     endpoint: "GET /api/v1/events",
     phase: "8",
-    component: null,
+    component: EventsTimelinePage,
     scope: "cluster",
     path: "/c/:ns/:name/events",
     inNav: true,

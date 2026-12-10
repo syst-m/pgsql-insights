@@ -1056,9 +1056,9 @@ export function parseExtensionPresenceView(raw: unknown): ExtensionPresenceView 
 }
 
 /** Check the body of `GET /api/v1/insights/queries` — the third named, non-envelope
- *  body this file validates, after `web/src/api/envelope.ts:672` (`parseActiveQueriesResponse`) and
- *  `web/src/api/envelope.ts:719` (`parseTerminateResponse`). The route's body is `dto.QueriesResponse`
- *  (`api/openapi.yaml:4502`), which replaced the `QueriesEnvelope` alias over
+ *  body this file validates, after `web/src/api/envelope.ts:946` (`parseActiveQueriesResponse`) and
+ *  `web/src/api/envelope.ts:993` (`parseTerminateResponse`). The route's body is `dto.QueriesResponse`
+ *  (`api/openapi.yaml:4613`), which replaced the `QueriesEnvelope` alias over
  *  `dto.Envelope[dto.QueryView]` because "a route with a named struct has a name
  *  already, so keeping both would be two names for one body".
  *
@@ -1404,8 +1404,8 @@ function rowsServed<T>(source: BannerSource<T>): number {
  *  current: the list below is the half that grows as pages land, and `TAG_NOUN`
  *  is its fourth entry while the three `dimensions.go` nouns below it are its
  *  fifth, sixth and seventh, and `POOLER_NOUN` and `ALERT_NOUN` are its eighth
- *  and ninth — each added with the page that consumes it, which is what "grows
- *  as pages land" means in practice.
+ *  and ninth, and `EVENT_NOUN` its tenth — each added with the page that consumes
+ *  it, which is what "grows as pages land" means in practice.
  *
  *  `CLUSTER_NOUN` is the parameter's default so every pre-existing call site —
  *  `Fleet.tsx`, `StatePanel.test.tsx`, and the whole `partialBanner` suite in
@@ -1435,6 +1435,13 @@ export const CLIENT_ADDRESS_NOUN: BannerNoun = {
 // rows has to be the one the rows are.
 export const POOLER_NOUN: BannerNoun = { one: "pooler", many: "poolers" };
 export const ALERT_NOUN: BannerNoun = { one: "alert", many: "alerts" };
+
+// R5.9's noun, added with the page that consumes it (`pages/EventsTimeline.tsx`).
+// `c1acd9e` mirrored the payload — `client.ts:1001`'s `fetchEvents` — without
+// adding the noun its banner counts, so the page that consumes it had to either
+// import nothing or invent one locally; the docblock above is explicit that
+// adding it here, with the page, is the pattern.
+export const EVENT_NOUN: BannerNoun = { one: "event", many: "events" };
 
 /** R10.22's banner sentence, composed from the response rather than read from a
  *  `partial` key the API does not emit.

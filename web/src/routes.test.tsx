@@ -15,6 +15,7 @@ import {
   FIXTURE_ACTIVE_QUERIES,
   FIXTURE_CLIENT_ADDRESSES,
   FIXTURE_DATABASES,
+  FIXTURE_EVENTS,
   FIXTURE_FLEET,
   FIXTURE_POOLERS,
   FIXTURE_QUERY_DETAIL,
@@ -135,7 +136,7 @@ const IMPLEMENTED: ReadonlyArray<{ page: Page; location: string; fixture: unknow
     fixture: FIXTURE_ACTIVE_QUERIES,
     heading: "Wait Events",
   },
-  // R3.7's by-database rollup, mounted by the `web/src/routes.ts:260` `component:` flip
+  // R3.7's by-database rollup, mounted by the `web/src/routes.ts:261` `component:` flip
   // that followed `9b1c6fa` (A4's three `dimensions.go` fetchers). Its props are
   // `DatabasesPageProps` (`Databases.tsx:105`) --
   // `PageProps<Envelope<DatabaseView>>` plus an optional `extensionInstalled`,
@@ -176,7 +177,7 @@ const IMPLEMENTED: ReadonlyArray<{ page: Page; location: string; fixture: unknow
     fixture: FIXTURE_CLIENT_ADDRESSES,
     heading: "Client Addresses",
   },
-  // R10.10's system page, mounted by the `web/src/routes.ts:301` `component:` flip that
+  // R10.10's system page, mounted by the `web/src/routes.ts:305` `component:` flip that
   // followed `ca0915b`. Its props are `SystemInsightsPageProps`
   // (`SystemInsights.tsx:397`) -- `PageProps<Envelope<SystemGroupView>>` -- so
   // the payload is the page's own exported envelope rather than FIXTURE_FLEET;
@@ -187,7 +188,7 @@ const IMPLEMENTED: ReadonlyArray<{ page: Page; location: string; fixture: unknow
     fixture: FULL_SYSTEM_ENVELOPE,
     heading: "System Insights",
   },
-  // R10.11's pooler page, mounted by the `web/src/routes.ts:317` `component:` flip that
+  // R10.11's pooler page, mounted by the `web/src/routes.ts:316` `component:` flip that
   // shipped this page. `PoolersPageProps` (`Poolers.tsx:274`) is
   // `PageProps<Envelope<PoolerView>>` plus an optional `metricsOverride`
   // (`Poolers.tsx:285`) — the route's two legs (the pooler list and R8.3's
@@ -200,6 +201,19 @@ const IMPLEMENTED: ReadonlyArray<{ page: Page; location: string; fixture: unknow
     location: `/c/${CLUSTER}/poolers`,
     fixture: FIXTURE_POOLERS,
     heading: "Poolers",
+  },
+  // R5.9's events timeline, mounted by the `web/src/routes.ts:338` `component:`
+  // flip that shipped it. `EventsTimelinePageProps`
+  // (`EventsTimeline.tsx:275`) is `PageProps<Envelope<EventView>>` plus an
+  // optional `sourceConfigured` — the payload cannot say whether the events
+  // sources are configured, so R5.10's `not configured` needs a prop, exactly as
+  // `Databases.tsx:105`'s `extensionInstalled` does two entries above. The entry
+  // leaves it unset, which is *unknown* and renders the plain empty.
+  {
+    page: "events",
+    location: `/c/${CLUSTER}/events`,
+    fixture: FIXTURE_EVENTS,
+    heading: "Events Timeline",
   },
   // R10.26's alerts surface. Its payload is `AlertsResponse`
   // (`Alerts.tsx:294`), not an `Envelope` — `PromQLQueryResponse` has no `meta`

@@ -565,7 +565,7 @@ export async function fetchTags(
  *  envelope instantiation only where Go names one too — `QuerySeriesEnvelope`
  *  mirrors `internal/api/series.go:96`'s alias, and it is the one of the document's eight
  *  `*Envelope` schemas with a TS counterpart. `dto` has no `PoolerEnvelope`
- *  alias (`api/openapi.yaml:3748` says so in as many words: the schema exists
+ *  alias (`api/openapi.yaml:4143` says so in as many words: the schema exists
  *  because OpenAPI 3.0 cannot `$ref` a generic), so minting a `PoolersResponse`
  *  here would be the invention `TerminateResponse`'s header forbids — a name
  *  invented on this side for a body the contract never names — and

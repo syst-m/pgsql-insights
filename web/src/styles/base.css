@@ -2017,3 +2017,91 @@ kbd {
   outline: 2px solid var(--series-1);
   outline-offset: 1px;
 }
+
+/* --- The events timeline (R5.9): class swatch and event list --------------- */
+
+/* `web/src/pages/EventsTimeline.tsx`. The page draws no chart — the dataviz
+   `choosing-a-form` gate routes a set of *occurrences* to a list, and its answer
+   for the headline numbers is the `.stat-row` tiles at `:1039` — so the styles
+   this page needs are the swatch and the list rows, nothing plot-shaped. */
+
+/* The marker spec (`marks-and-anatomy`): >= 8px dot, filled with the series
+   colour, plus the 2px surface ring. The ring is a box-shadow rather than a
+   border because the same reference forbids drawing a stroke around a mark — a
+   border would sit inside the 8px and shrink the dot, while a shadow rings it at
+   the radius it already has. `--surface-1` is the surface it is cut out of
+   (`web/src/styles/tokens.css:23`), whose dark-mode value (`:160`) is what makes
+   the ring read as a gap there too. */
+.class-swatch {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  /* The colour itself comes from the inline `style` — a `var(--series-N)` the
+     page resolves from `EVENT_CLASSES`, because the class→slot pairing is data
+     (`web/src/pages/EventsTimeline.tsx:145`) and a rule here would be a second
+     copy of that table. */
+  box-shadow: 0 0 0 2px var(--surface-1);
+  vertical-align: middle;
+  margin-right: 5px;
+}
+
+/* The list. Its own bordered shell, using `.card`'s tokens (`:196`) instead of
+   composing `.card`, because `.card`'s 16px padding would inset the rows inside a
+   second frame; a list of rows wants the border to be the row group's own edge. */
+.event-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+}
+
+/* One event. A grid, not a table: the row is read, not sorted or resized, and a
+   `<table>` would oblige a header row for five columns whose names are already
+   in every cell (`marks-and-anatomy`: a label belongs beside its value). */
+.event-row {
+  display: grid;
+  grid-template-columns: 132px 168px 1fr 1fr 2fr;
+  gap: 12px;
+  align-items: baseline;
+  padding: 8px 12px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--border);
+}
+
+.event-row:last-child {
+  border-bottom: 0;
+}
+
+/* Every number on the page is tabular where it is in a column
+   (`marks-and-anatomy`: "Proportional figures for big numbers; tabular only in
+   columns"). A timestamp in a list is a column. */
+.event-time {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* The class label wears text ink with its swatch beside it — `marks-and-anatomy`'s
+   "Text never wears the data color", the rule that also keeps this out of
+   `StatusGlyph` (`web/src/components/StatusGlyph.tsx:41`). */
+.event-class {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.event-reason,
+.event-subject {
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.event-detail {
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
