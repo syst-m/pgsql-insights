@@ -214,6 +214,12 @@ var settings = []setting{
 	// that is where newServeFlags declares it.
 	{Flag: "disable-collector", Req: "R2.3"},
 
+	// R5.10 — the pod log source. requirements.md:134 spells the flag, its
+	// off|pods-log value set and its default, and it sits here because the table's
+	// order follows newServeFlags' declaration order and the flag is declared
+	// directly after R2.3's.
+	{Flag: "log-source", Req: "R5.10"},
+
 	// R11.6 — the store profile. requirements.md:219 is the only place the spec
 	// spells the flag (`--store=memory`), in §3.4's Alternative row whose
 	// rationale names the lab profile; chart/values.yaml:64 spells the same key's

@@ -29,7 +29,7 @@ vacated (roster §3); the page half stays A4's.
 | 5 | The `{metric}` sibling route — one family's series | R8.2, R5.7 | `internal/api/system_metric.go`, `internal/api/dto/system_series.go`, `internal/api/dto/system_series_test.go`, `testdata/api/system-metric.json` | done |
 | 6 | The metrics source: S7, then `metrics.k8s.io`, then degraded-with-a-note | R5.3 | `internal/api/system_source.go`, `internal/api/system_source_test.go` | done |
 | 7 | The page: metric-group tabs, summary cards, chart toolbar, compare-5, PNG/CSV | R5.1, R5.5, R5.6, R10.10 | `web/src/pages/SystemInsights.tsx` (A4's) | in progress |
-| 8 | Log-source ingestion behind `--log-source=off\|pods-log` | R5.10 | — | not started |
+| 8 | Log-source ingestion behind `--log-source=off\|pods-log` | R5.10 | `internal/collector/logs.go`, `internal/collector/logs_test.go`, `cmd/pgsi/main.go`, `cmd/pgsi/config.go`, `cmd/pgsi/targets.go`, `cmd/pgsi/main_test.go`, `cmd/pgsi/targets_test.go`, `cmd/pgsi/activity_source.go`, `cmd/pgsi/activity_source_test.go`, `cmd/pgsi/budget_test.go`, `internal/collector/naming.go`, `internal/collector/naming_test.go` | done |
 | 9 | 30-day retention and 1-minute refresh for the system series | R5.8 | store side | not started |
 
 ## Requirement → file → status (R14.8)
@@ -52,7 +52,7 @@ it cites publishes a different set of metric names than the fixture it cites bes
 | R5.6 | Chart toolbar parity: drag-to-zoom, Download PNG, Download CSV, and the Prometheus/Grafana deep link built from the panel's PromQL | page half | **not-started** |
 | R5.7 | Compare up to 5 instances on one chart, on the R9.3 label contract | `internal/api/dto/system_series.go:112` carries the base set on every series; the chart that consumes it is R10.10's page half | **in-progress** |
 | R5.8 | 30 days of system metrics retained and served, with a 1-minute auto-refresh | store side | **not-started** |
-| R5.10 | Log-source ingestion behind `--log-source=off\|pods-log` (default off), feeding R5.1's Log errors card | — | **not-started** |
+| R5.10 | Log-source ingestion behind `--log-source=off\|pods-log` (default off), feeding R5.1's Log errors card | `internal/collector/logs.go` (S10: `ParseLogSource`, the severity parser, `LogsCollector`), `internal/collector/logs_test.go`, and the flag/target wiring in `cmd/pgsi/main.go`, `cmd/pgsi/config.go`, `cmd/pgsi/targets.go` — the card's numeric value has no route yet (A2's half) and the R5.9 timeline half is gated on an `EventClass` ruling | **in-progress** |
 | R9.7 | Export the system family: the full R5.2 set plus parsed `cnpg_*` values re-exported under `pgsi_` | `internal/api/promql_catalogue.go:230` publishes the family under `pgsi_db_*` names (`pgsi_db_xact_commit_total` at `internal/api/promql_catalogue.go:231`); the fixture quotes `pgsi_xact_commit` at `testdata/api/system.json:60` — none of the thirteen `pgsi_*` names its `promql` column uses is in that table, A3's S230 | **implemented** |
 | R10.10 | The System Insights page: metric-group tabs with R5.6's toolbar per chart, rendering from R8.2's two routes and not from R8.3's | `web/src/pages/SystemInsights.tsx` (A4's), plus this commit's `web/src/api/fixtures.ts:183` | **in-progress** |
 
@@ -102,7 +102,7 @@ it cites publishes a different set of metric names than the fixture it cites bes
   (`docs/reviews/finding-index.md:21`'s prose row count, which the file itself declares and no
   tier checks). All three are the review slot's own artifacts, not A2's code; the phase's code
   produced no finding beyond S230.
-- **Open set.** R5.1's card set, R5.5–R5.8, R5.10's log source and R10.10's page half — every
+- **Open set.** R5.1's card set, R5.5–R5.8 and R10.10's page half — every
   one of them gated on A4's page or on the `{metric}` sibling route's series DTO (task 5). The
   R5.3 tier logic is open for a narrower reason: `internal/api/system.go:177` declares
   `SystemSource` with only `emptySystemSource`, so the S7 → `metrics.k8s.io` → degraded chain

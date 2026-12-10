@@ -22,7 +22,7 @@
 // for exactly this shape in the present tense — "the projection from a fleet
 // entry to a collector.Target lives in cmd/pgsi (targets.go's ...)" — and
 // `NewProbePresenceSource`'s second parameter is the same target-resolver func
-// this file's `targets` field is. `cmd/pgsi/main.go:879` builds that closure for
+// this file's `targets` field is. `cmd/pgsi/main.go:906` builds that closure for
 // the extension-presence route; `newActivitySource` below is given an equivalent
 // one for these two routes.
 //
@@ -100,7 +100,7 @@ type activitySource struct {
 	// constructor's first argument and the only field the list route reads.
 	activity *collector.ActivityCollector
 	// opener and sqlCfg are the terminate path's pair, taken from the same values
-	// `cmd/pgsi/main.go:691`'s `newSQLOpener` call and its `collector.SQLConfig`
+	// `cmd/pgsi/main.go:704`'s `newSQLOpener` call and its `collector.SQLConfig`
 	// literal already pass to every SQL collector, so the process has one answer
 	// to "who do we connect as and with what timeout" rather than one per route.
 	opener collector.SQLOpener
@@ -113,7 +113,7 @@ type activitySource struct {
 	// file's behaviour be tested without a cluster.
 	//
 	// It is called per request rather than snapshotted, which is the rule
-	// `cmd/pgsi/main.go:878` states for its own closure: "a cluster that appears
+	// `cmd/pgsi/main.go:905` states for its own closure: "a cluster that appears
 	// mid-round has to be resolvable by this route in the same round it becomes
 	// collectable".
 	targets func(namespace, cluster string) (collector.Target, bool)
@@ -129,7 +129,7 @@ type activitySource struct {
 // the activity collector (the nil-opener shape `newRegistry`'s gate produces)
 // leaves both fields unassigned and each api accessor hands back its documented
 // empty source — which is the correct answer for a pooler-only process and the
-// same shape the seven store-backed source assignments at `cmd/pgsi/main.go:847`
+// same shape the seven store-backed source assignments at `cmd/pgsi/main.go:874`
 // give for their own memory-profile nils.
 func newActivitySource(
 	activity *collector.ActivityCollector,
@@ -146,7 +146,7 @@ func newActivitySource(
 // It exists as a function rather than an inline literal at the call site because
 // there are now two of these closures in the package and they must not drift:
 // `cmd/pgsi/main.go`'s extension-presence source gets one built over the same
-// `collectTargets(disc.Inventory(), apiBase)` call (`cmd/pgsi/main.go:878`), and this one
+// `collectTargets(disc.Inventory(), apiBase, logSource)` call (`cmd/pgsi/main.go:905`), and this one
 // serves the two session routes. Two literals over the same expression is where
 // one gets updated and the other does not.
 //
@@ -154,9 +154,9 @@ func newActivitySource(
 // targets, and calls Inventory() per request rather than taking a snapshotted
 // []collector.Target — the rule the cited line states for its own closure: a
 // cluster that appears mid-round must be resolvable in the round it appears.
-func targetResolver(disc *discovery.Discoverer, apiBase string) func(namespace, cluster string) (collector.Target, bool) {
+func targetResolver(disc *discovery.Discoverer, apiBase string, logSource collector.LogSource) func(namespace, cluster string) (collector.Target, bool) {
 	return func(namespace, cluster string) (collector.Target, bool) {
-		for _, t := range collectTargets(disc.Inventory(), apiBase) {
+		for _, t := range collectTargets(disc.Inventory(), apiBase, logSource) {
 			if t.Namespace == namespace && t.Cluster == cluster {
 				return t, true
 			}

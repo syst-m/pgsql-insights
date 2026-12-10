@@ -718,6 +718,7 @@ var exportNames = map[string]exportEntry{
 	"cnpg_pgbouncer_stats_total_wait_time":          {name: "pgbouncer_stats_total_wait_time", typ: TypeGauge, src: "R6; R9.7 re-export of cnpg_pgbouncer_stats_total_wait_time"},
 	"cnpg_pgbouncer_stats_total_xact_count":         {name: "pgbouncer_stats_total_xact_count", typ: TypeGauge, src: "R6; R9.7 re-export of cnpg_pgbouncer_stats_total_xact_count"},
 	"cnpg_pgbouncer_stats_total_xact_time":          {name: "pgbouncer_stats_total_xact_time", typ: TypeGauge, src: "R6; R9.7 re-export of cnpg_pgbouncer_stats_total_xact_time"},
+	"log_errors":                                    {name: "log_errors", typ: TypeGauge, src: "R5.10 (provisional: R9.7's export set does not name it; minted because pooler.go:248-252 requires a registered name for any Sample)"},
 }
 
 // Canonical returns the spelling a (view, column) pair's metric family is named

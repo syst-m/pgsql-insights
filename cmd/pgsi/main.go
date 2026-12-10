@@ -190,6 +190,7 @@ type serveFlags struct {
 	qps                  *float64
 	burst                *int
 	reqTimeout           *time.Duration
+	logSource            *string
 
 	// R2.9 — the global scheduler budget. R2.1's per-cluster cap has no flag of
 	// its own (its default of 4 is a constant the scheduler applies), but R2.9's
@@ -455,6 +456,18 @@ func newServeFlags(pre prescan) *serveFlags {
 	sf.disableCollector = fs.String("disable-collector", "", "collectors to leave out of the registry (R2.3), comma-separated; empty enables every collector this process can build")
 	sf.intervals = pre.intervals
 
+	// --- R5.10 log source ----------------------------------------------------
+	//
+	// requirements.md:134 names the flag and its two values, and the default is
+	// the load-bearing half: with `off` the R5.1 card must stay unmeasured rather
+	// than report zero, which is the requirement's own closing sentence — "an
+	// unmeasured card and a zero card are different answers, and conflating them
+	// is how a product lies". The value set therefore lives in
+	// collector.ParseLogSource and is parsed there rather than restated here, the
+	// same reference-not-restate rule --application-tag-source follows two
+	// sections down.
+	sf.logSource = fs.String("log-source", "off", "pod log source (R5.10): off (default) or pods-log; off registers no log collector, so the R5.1 card stays unmeasured")
+
 	// --- R11.6 store profile ------------------------------------------------
 	// requirements.md spells the flag once — `--store=memory`, §3.4:219's
 	// Alternative row, whose rationale names the lab profile (R11.6) — and the
@@ -698,11 +711,25 @@ func runServe(args []string) int {
 		// collector.Overrides{}, which newRegistry's docblock documented as a gap
 		// left open on purpose pending R2.3's cmd/pgsi half — this is that half, so
 		// the two registry.go helpers that existed uncalled are now called.
+		// R5.10's value set is validated here rather than by the flag: fs.String
+		// accepts any string, and collector.ParseLogSource is the one place the
+		// off|pods-log vocabulary is written down (logs.go:113), so a typo fails at
+		// startup with the two legal values named instead of silently selecting
+		// neither. The result has two consumers, the registry below and the target
+		// producer in the scheduler goroutine further down, because R5.10 needs both
+		// halves at once: a registered collector with no target never runs
+		// (scheduler.go:858 pairs entries to targets on Descriptor.Source), and an
+		// S10 target with no registered collector is a target nothing is paired with.
+		logSource, err := collector.ParseLogSource(*sf.logSource)
+		if err != nil {
+			log.Error("log source", "error", err.Error())
+			return 2
+		}
 		sqlCfg := collector.SQLConfig{StatementTimeout: *sf.statementTimeout}
 		reg, err := newRegistry(kc, opener, collector.Overrides{
 			Intervals: pre.intervals,
 			Disabled:  collector.DisabledFromFlag(*sf.disableCollector),
-		}, sqlCfg)
+		}, sqlCfg, logSource)
 		if err != nil {
 			log.Error("collector registry", "error", err.Error())
 			return 2
@@ -712,7 +739,7 @@ func runServe(args []string) int {
 		//
 		// api.Config declares both fields (`internal/api/server.go:228`,
 		// `internal/api/server.go:244`) and A2 mounted both routes, but the
-		// construction at `cmd/pgsi/main.go:603` assigned six fields and neither of
+		// construction at `cmd/pgsi/main.go:616` assigned six fields and neither of
 		// those two, so each route fell back to its empty default and answered a
 		// valid-but-empty payload. The reason no test, probe or page noticed is the
 		// one the row gives: an empty 200 looks like a quiet cluster.
@@ -735,7 +762,7 @@ func runServe(args []string) int {
 		// action route disagreeing about which instance a pid lives on.
 		if e, ok := reg.Get(collector.CollectorActivity); ok {
 			if ac, ok := e.Col.(*collector.ActivityCollector); ok {
-				src := newActivitySource(ac, opener, sqlCfg, targetResolver(disc, kc.RestConfig().Host))
+				src := newActivitySource(ac, opener, sqlCfg, targetResolver(disc, kc.RestConfig().Host, logSource))
 				cfg.ActiveQueries = src
 				cfg.Terminate = src
 			}
@@ -876,7 +903,7 @@ func runServe(args []string) int {
 		if pr, ok := bundle.sink.(collector.ProbeReader); ok {
 			cfg.ExtensionPresence = api.NewProbePresenceSource(pr,
 				func(namespace, cluster string) (collector.Target, bool) {
-					for _, t := range collectTargets(disc.Inventory(), kc.RestConfig().Host) {
+					for _, t := range collectTargets(disc.Inventory(), kc.RestConfig().Host, logSource) {
 						if t.Namespace == namespace && t.Cluster == cluster {
 							return t, true
 						}
@@ -890,7 +917,7 @@ func runServe(args []string) int {
 		// exporting, and one that scaled in stops, with no resync plumbing in the
 		// scheduler beyond calling the func again.
 		go func() {
-			schedDone <- sched.Run(ctx, func() []collector.Target { return collectTargets(disc.Inventory(), kc.RestConfig().Host) })
+			schedDone <- sched.Run(ctx, func() []collector.Target { return collectTargets(disc.Inventory(), kc.RestConfig().Host, logSource) })
 		}()
 		// R3.14's retention loop, on the same ctx as the other two loops. This is
 		// Purge's first non-test caller: the function existed with 12 tests in
@@ -1275,7 +1302,14 @@ func openStoreFile(path string, cfg store.Config) (sinkBundle, error) {
 // exactly what R2.7's row filed as pending ("the value exists ... but nothing
 // reads a config yet"). R11.8's chain landed at bf55762, so runServe now passes
 // the resolved SQLConfig in and the literal is gone.
-func newRegistry(kc *kube.Client, opener collector.SQLOpener, ov collector.Overrides, sqlCfg collector.SQLConfig) (*collector.Registry, error) {
+//
+// The logSource argument is R5.10's, and it gates the S10 registration below
+// rather than configuring it. Under off the registry is the exact set this
+// function built before the flag existed — which is what TestNewRegistryShapes
+// pins — and that is the requirement's own requirement: "when off, the card
+// renders `not configured` rather than `0`" is a claim about a value no collector
+// produced, so a registered collector emitting 0 would fail it.
+func newRegistry(kc *kube.Client, opener collector.SQLOpener, ov collector.Overrides, sqlCfg collector.SQLConfig, logSource collector.LogSource) (*collector.Registry, error) {
 	pooler, err := collector.NewPoolerCollector(kc.GetDirect, collector.PoolerConfig{})
 	if err != nil {
 		return nil, err
@@ -1290,6 +1324,20 @@ func newRegistry(kc *kube.Client, opener collector.SQLOpener, ov collector.Overr
 		return nil, err
 	}
 	collectors := []collector.Collector{pooler, events}
+
+	// R5.10's S10 entry, and the only one behind a flag. kc.PodLogs is the method
+	// value logs.go:151's PodLogsFetch names as its production implementation,
+	// taken here the way kc.GetDirect is taken twice above; unlike GetDirect it has
+	// no known gap to work around, because PodLogs builds its own request through
+	// the clientset rather than sharing the transport GetDirect's missing bearer
+	// token lives on.
+	if logSource == collector.LogSourcePodsLog {
+		logs, err := collector.NewLogsCollector(kc.PodLogs, collector.LogsConfig{})
+		if err != nil {
+			return nil, err
+		}
+		collectors = append(collectors, logs)
+	}
 
 	// The nine §3.3 SQL collectors plus pooler-clients ride the opener — ten
 	// constructors in the append below — and the nil check is the reason the
