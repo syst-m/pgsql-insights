@@ -186,8 +186,8 @@ it cites publishes a different set of metric names than the fixture it cites bes
 ### Validation entry (R14.2) — task 6, `50e25ac` (+ `b7397e4`)
 
 - **Scope, as a file list.** The commit under review is `50e25ac` — 5 files, 1444 insertions,
-  10 deletions. Two are code: `internal/api/system_source.go` (656 lines, new) and
-  `internal/api/system_source_test.go` (778, new). The other three are the documents R14.7 pairs
+  10 deletions. Two are code: `internal/api/system_source.go` (656 lines at `50e25ac`, 662 at `5cd110e`) and
+  `internal/api/system_source_test.go` (778 at `50e25ac`, 1191 at `5cd110e`). The other three are the documents R14.7 pairs
   with a source commit — `IMPLEMENTATION.md` (2 lines), `docs/implementation/README.md` (2) and
   this page (16). `b7397e4` is reviewed alongside it: 1 file, 2 insertions, 2 deletions, a
   `gofmt` reformat of `internal/api/system_metric.go`.
