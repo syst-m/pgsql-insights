@@ -240,7 +240,7 @@ func TestBloatDeadRatioGuard(t *testing.T) {
 	if e.Alias != "dead_ratio" {
 		t.Fatalf("second pg_stat_user_tables Extra alias = %q, want dead_ratio", e.Alias)
 	}
-	if !strings.Contains(e.Expr, "pg_catalog.greatest(n_live_tup + n_dead_tup, 1)") {
+	if !strings.Contains(e.Expr, "greatest(n_live_tup + n_dead_tup, 1)") {
 		t.Errorf("dead_ratio expression %q has no greatest(..., 1) denominator guard", e.Expr)
 	}
 	if !strings.Contains(e.Expr, "n_dead_tup::float8") {

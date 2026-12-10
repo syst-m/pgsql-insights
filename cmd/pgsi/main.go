@@ -891,6 +891,10 @@ func runServe(args []string) int {
 		cfg.Databases = bundle.databases
 		cfg.Users = bundle.users
 		cfg.ClientAddresses = bundle.clientAddresses
+		// R5.9's timeline read: the field existed, internal/store/events.go:97 proves
+		// the store answers it, and nothing assigned it -- so /api/v1/events served its
+		// empty source on a store full of events.
+		cfg.Events = bundle.events
 		// R3.1's extension-presence route, and the one api.Config field not fed by
 		// sinkBundle: NewProbePresenceSource needs the fleet, which openSink has no
 		// handle on, so it is built here rather than added to the bundle. The sink is
@@ -1155,6 +1159,10 @@ type sinkBundle struct {
 	users           api.UsersSource
 	clientAddresses api.ClientAddressesSource
 
+	// R5.9's timeline read, the eighth read route api.Config names, declared as the
+	// api interface for the reason the seven above are.
+	events api.EventsSource
+
 	// store is the *store.Store behind the two sqlite profiles, nil for the memory
 	// profile because a collector.MemSink is not a store.Store. Every other field
 	// here is a narrower interface over the same object — collector.Sink,
@@ -1225,9 +1233,9 @@ func openSink(spec string, cfg store.Config) (sinkBundle, error) {
 	}
 }
 
-// openStoreFile fills all eleven fields from one *store.Store, which is the whole
+// openStoreFile fills all twelve fields from one *store.Store, which is the whole
 // point: the sink the scheduler writes to, the gauge /metrics reads, the two
-// catalogue families R9.5 and R9.6 render and the seven read routes the API serves
+// catalogue families R9.5 and R9.6 render and the eight read routes the API serves
 // are one handle, opened once, closed once. Splitting the write side from the read side — a store the
 // scheduler fills and a second store the routes read — is the shape the struct's
 // docblock refuses, and it is the shape the seven read fields had before this
@@ -1247,7 +1255,7 @@ func openStoreFile(path string, cfg store.Config) (sinkBundle, error) {
 	return sinkBundle{
 		sink: st, storeSize: st, perQuery: st, tagMetrics: st,
 		queries: st, series: st, detail: st, tags: st,
-		databases: st, users: st, clientAddresses: st,
+		databases: st, users: st, clientAddresses: st, events: st,
 		close: st.Close,
 	}, nil
 }

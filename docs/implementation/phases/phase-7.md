@@ -142,7 +142,7 @@ it cites publishes a different set of metric names than the fixture it cites bes
   `internal/collector/naming.go:721` adds the `log_errors` export row and
   `internal/collector/naming_test.go:186` moves `wantDotless` 51→52 with it;
   `cmd/pgsi/main.go:193` adds the field, `cmd/pgsi/main.go:469` the flag and
-  `cmd/pgsi/main.go:1312` the `newRegistry` parameter; `cmd/pgsi/config.go:221` rows the flag in
+  `cmd/pgsi/main.go:1320` the `newRegistry` parameter; `cmd/pgsi/config.go:221` rows the flag in
   the settings table; `cmd/pgsi/targets.go:100` takes the value in `collectTargets` and
   `cmd/pgsi/targets.go:326`'s `podLogsURL` builds the S10 address;
   `cmd/pgsi/activity_source.go:157`'s `targetResolver` threads the same set. The remaining four
@@ -160,9 +160,9 @@ it cites publishes a different set of metric names than the fixture it cites bes
   default, which is what `cmd/pgsi/main.go:469` registers and `internal/collector/logs.go:113`'s
   `ParseLogSource` accepts; the collector is registered only when the flag selects `pods-log`, so
   the requirement's "renders `not configured` rather than `0`" half is satisfied by absence rather
-  than by a sentinel value; `internal/collector/logs.go:464`'s `Collect` emits one `Sample` and
-  `internal/collector/logs.go:530` sets `Events: nil`, which is the half that needed a ruling.
-  The severity boundary at `internal/collector/logs.go:215` was checked line by line against the
+  than by a sentinel value; `internal/collector/logs.go:465`'s `Collect` emits one `Sample` and
+  `internal/collector/logs.go:531` sets `Events: nil`, which is the half that needed a ruling.
+  The severity boundary at `internal/collector/logs.go:216` was checked line by line against the
   Postgres severity vocabulary, and the export name against `internal/collector/naming.go:721`.
 - **Findings.** Three, all in this slot's own artifacts rather than in A1's code: A3's S233 (the
   commit's `Blast radius:` paragraph counts 12 files for a diff `git show --stat` reports as 24,

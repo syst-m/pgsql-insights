@@ -191,14 +191,14 @@ const bloatNeverAnalyzedSQL = "CASE WHEN last_analyze IS NULL AND last_autoanaly
 // database it has CONNECT on, so there is no template0-style privilege failure to
 // filter here; R2.5's schema prefix comes from pgversion.Schema, and ValidateProjection
 // checks the three expressions themselves (D20's S10) rather than trusting this
-// paragraph — every one of them is schema-qualified, including greatest, which the
-// unqualifiedCall check at sql.go:551 inspects exactly like the other two.
+// paragraph — every one of them is schema-qualified except greatest, which is SQL
+// grammar and not a callee, so sql.go:551's check exempts it.
 var bloatSpecs = map[pgversion.View]QuerySpec{
 	pgversion.ViewStatUserTables: {
 		Extras: []Extra{
 			// R7.2's two pairs.
 			{Expr: "pg_catalog.pg_total_relation_size(relid)", Alias: "total_bytes"},
-			{Expr: "n_dead_tup::float8 / pg_catalog.greatest(n_live_tup + n_dead_tup, 1)", Alias: "dead_ratio"},
+			{Expr: "n_dead_tup::float8 / greatest(n_live_tup + n_dead_tup, 1)", Alias: "dead_ratio"},
 			// R7.4's autovacuum insight, ruled into this file by `19eb117:requirements.md:369`.
 			{Expr: bloatNextAutovacuumSQL, Alias: "next_autovacuum"},
 			{Expr: bloatOverThresholdSQL, Alias: "over_autovacuum_threshold"},

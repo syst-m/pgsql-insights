@@ -434,23 +434,23 @@ func knownSchema(schema string) bool {
 //
 // Membership rule: a word is in the set when Postgres treats it as syntax with no
 // callable pg_catalog counterpart. That is the discriminator the finding names.
-// COALESCE and NULLIF are SQL-standard conditional expressions — there is no
-// pg_catalog.coalesce to qualify them with (bloat.go:120), so they are in. GREATEST
-// and LEAST are real pg_catalog functions — bloat.go:201's pg_catalog.greatest(...)
-// passes the check — so they are out, and a bare greatest(a, b) is still reported.
-// The same rule keeps substring, trim, overlay, position and extract out despite
-// being keywords: each has a pg_catalog implementation, which is exactly what makes
-// the bare form shadowable and therefore worth reporting.
-//
-// The set is Postgres's reserved words (both reserved columns of Appendix C) plus
-// coalesce and nullif. It is not a grammar and never needs to be: the scan consults
+// COALESCE, NULLIF, GREATEST and LEAST are SQL-standard expressions the grammar
+// handles inline rather than as a callee, so all four are in: there is no
+// pg_catalog.coalesce to qualify them with (bloat.go:120), and no
+// pg_catalog.greatest either. bloat.go:201 said otherwise — its
+// pg_catalog.greatest(...) passed this check and failed at runtime with SQLSTATE
+// 42883 undefined_function, while bare greatest(1, 2) answers 2. Substring, trim,
+// overlay, position and extract stay out: each has a pg_catalog implementation, so
+// the bare form is shadowable and worth reporting. The set itself is Postgres's
+// reserved words (both reserved columns of Appendix C) plus those four grammar
+// productions. It is not a grammar and never needs to be: the scan consults
 // it only for an identifier it has already found before a "(", so listing a word
 // that never appears in that position costs nothing, while listing a word that IS a
 // function costs a false negative. That asymmetry is why the list is grouped by
 // category here rather than pasted as one flat word list.
 //
-// It is a map where knownSchemas is a slice because it has 94 members instead of
-// two; the loop in knownSchema is fine for two and noise for 94.
+// It is a map where knownSchemas is a slice because it has 96 members instead of
+// two; the loop in knownSchema is fine for two and noise for 96.
 var sqlKeywords = map[string]struct{}{
 	// Postgres's reserved words (Appendix C, "reserved").
 	"all": {}, "analyse": {}, "analyze": {}, "and": {}, "any": {},
@@ -475,7 +475,7 @@ var sqlKeywords = map[string]struct{}{
 	"notnull": {}, "tablesample": {}, "verbose": {}, "over": {}, "partition": {},
 	"within": {}, "require": {},
 	// Non-reserved, cannot be a function or type name, and syntax not a callee.
-	"coalesce": {}, "nullif": {},
+	"coalesce": {}, "greatest": {}, "least": {}, "nullif": {},
 }
 
 // isSQLKeyword reports whether name is in sqlKeywords. The comparison folds case
