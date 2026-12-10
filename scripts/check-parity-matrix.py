@@ -757,6 +757,7 @@ MSG_CITE_EXEMPT = {
     ("10d0021d35e8aa8c01c2c31ae47f42add2fdd0df", "internal/api/spa_test.go"): "end past end of the file at that rev",
     ("16a2ee5f11098775b1b5022daf4a830ad4d818bb", "finding-index.md"): "start line blank at the commit that wrote it",
     ("27e1a45dc3e2edaedfbf03b87235869c9aa56d0d", "scripts/check-parity-matrix.py"): "start line blank at the commit that wrote it",
+    ("28faaf884786a655bab47f28217b66ad713b9487", "sink.go"): "under-specified path (S116's class)",
     ("3c077573479d6cb8824b17b65fc4e9b8f0cc6744", "cmd/pgsi/main.go"): "collapsed range (S133's class)",
     ("7dfd6e2bc5c578038dbb7043d61aabd6e6bccddf", "docs/reviews/finding-index.md"): "start line blank at the commit that wrote it",
     ("83d0c33b8c76a0a19ea8f65c681400a4601ccb01", "references/components.md"): "the dataviz bundle's own file, named in the message that added its PATH_EXEMPT twin; outside this repo, so it resolves to 0 by design",

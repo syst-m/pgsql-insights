@@ -2,8 +2,8 @@
 
 ## Status
 
-🔄 In progress (A4). No deviation rows in [deviations.md](../deviations.md) carry phase `9`. No
-validation entry exists yet — this is A4's own phase, and R14.2 makes the entry A3's artifact.
+🔄 In progress (A4). No deviation rows in [deviations.md](../deviations.md) carry phase `9`. The entry
+at the bottom of this file is R14.2's artifact, written by A3 and named by `IMPLEMENTATION.md:74`.
 
 ## Owners
 
@@ -58,3 +58,89 @@ since that row's own cell is the only record of it:
 | R14.8 | Requirement→file→status table | `docs/implementation/phases/phase-0.md:90`, `requirements.md:416`, `f184fb7:IMPLEMENTATION.md:74` | **implemented** — this table, covering the eleven ids the §7.2 row at `requirements.md:416` claims (R11.6, R11.9, R13.6, R14.3–R14.8, R15.2, R15.3). `f184fb7:IMPLEMENTATION.md:74` and this file's own WBS sentence both abridge that range to R14.3–R14.7, which is why R14.8's own row was missing here until now; a phase's table rowing its own R14.8 is the shape `docs/implementation/phases/phase-0.md:90` already uses. |
 | R15.2 | Distribution artifacts, the tag scheme, the chart-version-vs-appVersion policy, and a GitHub Release per tag with its SBOM | `.github/workflows/release.yml:1`, `CONTRIBUTING.md` § "Releasing" (:148) | **in-progress** — four of the five things the cell names are done and the GitHub Release is the fifth. The workflow exists (added 2026-11-26); the annotated `v0.1.0` tag exists (`e13d120`, which also flipped `43caed3:chart/Chart.yaml:13`'s `appVersion` off `0.1.0-dev` and set `chart/values.yaml:30`'s `image.repository` to the registry Q6 names, so the workflow's assert step no longer blocks on either); and the SBOM question this cell was gated on is ruled — §4-D23 at `docs/implementation/decisions.md:9` (2026-12-01) settles it as the committed `docs/licenses/*` audit rather than a syft-generated image SBOM, superseding the 2026-11-25 image-scoped ruling, so the provisional wording is retired. What remains is the Release object itself, and `IMPLEMENTATION.md:37` keeps the milestone cell not started until Phase 9 closes (A3's S215: the cell still described the tag and the `appVersion` flip as future work and the SBOM as unruled, both of which closed before this rev). |
 | R15.3 | The license audit committed as `docs/licenses/` and regenerated in CI | `docs/licenses/README.md:1`, `f184fb7:.github/workflows/ci.yml:123`, `scripts/gen-licenses.py:77-98` | **implemented** — closed at `a8da067`, extended by `9018c41`, `99bf269` and `8c07252` (the last overrides the audit's one `Unknown` row in the generator's `LICENSE_OVERRIDES` rather than in the CSV, because `--check` regenerates and compares). CI runs `make licenses-check` (`f184fb7:.github/workflows/ci.yml:123`), so a stale manifest fails the build rather than drifting. |
+
+## Validation entry (R14.2)
+
+**Author, and what that costs the entry.** A3 — the slot R14.2 assigns the entry to, which is the
+whole difference between this section and `docs/implementation/phases/phase-8.md:45`. That one is
+A1's self-assessment filed in the reviewer's slot and its own first paragraph says so; the entry
+here is the reviewer's, written after the review ran, in the commit that carries the review's
+findings. That ordering — review, then entry, then the commit carrying both — is the policy
+`docs/agents.md:125` records as this slot's own observed failure mode when it is inverted, and this
+phase is the first of A4's three where the entry and the review are not the same artifact.
+
+**Scope, as a file list rather than as "Phase 9 reviewed."** The docs artifacts the phase's own
+R14.8 table at `docs/implementation/phases/phase-9.md:46` names, plus the two cells that mirror it:
+`README.md`, `docs/README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `docs/licenses/`,
+`chart/values-lab.yaml`, `deploy/kind.yaml`, `.github/workflows/release.yml`, and
+`IMPLEMENTATION.md:74` / `docs/implementation/README.md:29`. Reviewed as spec-and-docs, not as
+frontend code: the `web/` artifacts in this phase's set are A4's and A6's, and what this slot
+reviewed in them is the R16.7 baseline set and the two `web/` copies of the EventClass vocabulary
+(A3's S250, below) — not the components.
+
+**Can the row read ✅ while R11.9, R13.6 and R15.2 are open.** No, and the phase's own table answers
+it rather than this prose: eleven ids rowed at `docs/implementation/phases/phase-9.md:46`, eight
+`implemented`, three `in-progress`. `implemented` is the highest word available to the phase and
+`validated` appears nowhere in it. The three open rows are open for three different reasons and only
+one of them is work this phase can finish:
+
+- **R11.9** — the two-command quickstart itself has been executed (the packaged-chart install at
+  `eeeaf17`'s `dist/pgsi-0.1.0.tgz`, rolled out and verified on the reference cluster), and what
+  keeps the row open is the `helm repo add` half of the sentence, which is R15.2's publishing path.
+  It closes when R15.2 does, not before.
+- **R13.6** — `docs/implementation/decisions.md:7` (D25) dropped the minikube half of the
+  requirement, so the substrate question is settled; what remains is validating the lab profile on
+  the k3s reference cluster. The kind half is measured (9.683 MB against the 100 MB ceiling) and the
+  k3s measurement is not on the table.
+- **R15.2** — four of the five things the cell names are done and the fifth is the GitHub Release
+  object. That gap has a cause, and it is now ruled on; see the next section.
+
+So the cell reads 🔄 and the phase stays open on one requirement (R15.2) with two dependents
+(R11.9's repo half, R13.6's k3s half), not on three independent ones.
+
+**The release-workflow trigger, ruled.** `requirements.md:298` carries the ruling in full; it is
+summarised here because it is the artifact this phase's R15.2 row was gated on. Both existing tags —
+`v0.1.0` and `v0.1.1` — point at commits whose messages end `[ci skip]`, and GitHub's skip directive
+suppresses every workflow for the pushed ref, tag-triggered ones included, so neither tag push
+started `.github/workflows/release.yml` and no GitHub Release object exists for either version. The
+workflow has run zero times since it was added. The fix is to add `workflow_dispatch` with a
+required `tag` input and have the derive step read the input on a dispatched run and
+`GITHUB_REF_NAME` on a tag push, with the checkout ref agreeing so the `chart/Chart.yaml` assert
+reads the tagged commit; the `^v[0-9]+\.[0-9]+\.[0-9]+$` assert stays the single shape gate for both
+paths. Cutting a fresh non-`[ci skip]` tag was rejected: it makes a commit-message convention a gate
+on the release, forces a no-op commit per release, and re-runs ci.yml's six jobs to obtain a green
+check the tag already has. The same file's `:49-56` premise — "A tag points at a commit that already
+went through ci.yml" — is falsified by both tags, and the reason it is falsified is the reason the
+alternative is wrong: `[ci skip]` on a release-prep commit also skips ci.yml's `helm` job, the one
+job that would catch a bad `chart/Chart.yaml` edit.
+
+**Findings.** Three, all filed in `docs/reviews/finding-index.md` and all fixed in this commit.
+
+- **A3's S251** — `28faaf8`'s message carries two ambiguous cites: sink.go:151 and
+  sink.go:160-176, both written without a directory prefix, and the repo has two `sink.go` files
+  (`internal/collector/sink.go`, `internal/store/sink.go`), so the message tier reported
+  `2 ambiguous (failed)` and the gate was red at `main` before this commit touched anything. The two
+  strings are written here unbackticked on purpose — backticked, a quoted cite-string becomes a
+  live cite, which is A3's S253 one file over. The message means the collector's; the fix is the
+  sanctioned one for a pushed message: `scripts/check-parity-matrix.py:760` now carries the
+  S116-class exemption, because amending is not available (a pushed commit amended locally breaks
+  the next push).
+- **A3's S252** — S250's row at `docs/reviews/finding-index.md:370` still read `fixed by` =
+  `` `open` `` / status `open` after both halves of its fix had landed: `fbbc62b` took the two
+  `internal/api` copies and `28faaf8` the two `web/` copies, and all six vocabulary copies now carry
+  `log-error`. A row whose `fixed by` cell holds the word `open` is a status value in a commit-slot,
+  which is the malformed-cell-pair class S52's row was corrected for.
+- **A3's S253** — the exemption string that fixes S251 is itself a cite source. The first draft
+  spelled the reason as "… bare sink.go:151 and sink.go:160-176", and the report-only
+  non-md path-citation tier scans `.py` files, so the new line added two *more* ambiguous `sink.go`
+  cites — the checker's own file reproducing the defect its entry describes, which is the S116 class
+  one tier over. The reason string is now the short precedent form and the detail lives in S251's row.
+
+**Gates.** `python3 scripts/check-parity-matrix.py requirements.md` at this commit: `rc=0`. The
+baseline at `28faaf8` was `rc=1` (S251's two ambiguous cites); the diff between the two runs is the
+exemption tier going `0 exempt → 2 exempt`, the commit-message tier going `2 ambiguous → 0`, the
+validation-entry tier going `19 ### N.N headings · 10 R14.2 entries → 20 · 11`, and the markdown-link
+tier going `165 → 166 checked · 0 broken`. No path citation moved: `2974 resolved · 0 wrong · 0
+unresolvable · 0 ambiguous` in both runs, which is the check that the four-line insertion into
+`IMPLEMENTATION.md` at :177 stranded nothing (the 57 cites below it are revved, so they resolve
+against their own trees, and the unrevved ones above :177 do not move).
