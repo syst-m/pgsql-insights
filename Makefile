@@ -42,7 +42,7 @@ TAG      ?= dev
 
 .PHONY: all build test cover vet lint lint-go openapi openapi-check tidy-check web test-web typecheck-web palette-check \
        helm-lint helm-package render render-check kustomize rules-check image image-size push-local licenses \
-       licenses-check licenses-selftest deploy verify clean help
+       licenses-check licenses-selftest deploy verify latency-check clean help
 
 all: build
 
@@ -377,3 +377,14 @@ clean:
 helm-package:
 	@mkdir -p dist
 	@helm package $(CHART_DIR) --destination dist
+
+## latency-check: R13.3's API half — p50/p95 per route against the 100/400 ms budget.
+# The Makefile half of R11.11's rule for the Phase 4 artifact: CI may not run a
+# command the Makefile lacks, so scripts/latency-check.py gets a target before
+# anything can cite it. It is deliberately not a `lint` dependency and not a
+# ci.yml step — the measurement needs a running server and no ci.yml job has a
+# cluster, which is the same standing `deploy` (:350) and `verify` (:356) have.
+# PGSI_SAMPLES overrides the 30-sample default; the script opens and tears down
+# its own port-forward, mirroring `verify` rather than duplicating its recipe.
+latency-check:
+	python3 scripts/latency-check.py --namespace $(NS) --samples $${PGSI_SAMPLES:-30}
