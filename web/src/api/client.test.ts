@@ -31,6 +31,7 @@ import {
   FIXTURE_CLIENT_ADDRESSES,
   FIXTURE_METRICS_QUERY,
   FIXTURE_METRICS_SYSTEM,
+  FIXTURE_EVENTS,
 } from "./fixtures";
 import {
   ApiError,
@@ -38,6 +39,7 @@ import {
   fetchActiveQueries,
   fetchClientAddresses,
   fetchDatabases,
+  fetchEvents,
   fetchFleet,
   fetchMetricsQuery,
   fetchMetricsSystem,
@@ -60,6 +62,7 @@ import {
   parseDatabaseView,
   parseEnvelope,
   parseErrorBody,
+  parseEventView,
   parseExtensionPresenceView,
   parsePoolerView,
   parseQueriesResponse,
@@ -1898,6 +1901,141 @@ describe("fetchClientAddresses", () => {
   });
 });
 
+describe("parseEventView", () => {
+  const rows = FIXTURE_EVENTS.data;
+  const row = rows[0]!;
+
+  it("parses each of the five fixture rows and returns it unchanged", () => {
+    // One row per EventClass — the five the collector's enum admits
+    // (internal/collector/sink.go:158-178) — newest first, and `meta.total: 5`
+    // equal to `data.length`, the pairing every envelope fixture is asserted on
+    // rather than trusted. The Go side byte-compares the same bytes in
+    // TestEventsRowJSONMatchesFixture (internal/api/events_test.go:236), so
+    // this is the TS-side half of the pair R16.8 asks for: the fixture cannot be
+    // shaped differently from the API on either side.
+    expect(rows).toHaveLength(5);
+    expect(FIXTURE_EVENTS.meta.total).toBe(rows.length);
+    for (const r of rows) expect(parseEventView(r)).toEqual(r);
+  });
+
+  it("accepts the phase-transition row's empty subject and rejects the same row with the key dropped", () => {
+    // The case `internal/api/dto/events.go:44-51` exists to keep, and the reason
+    // this parser has no `requireIfPresent` anywhere: `subject: ""` means "the
+    // cluster itself" and a missing `subject` means "no subject", so the empty
+    // string is a legal value and the absent key a contract break. Every other
+    // row here has a non-empty subject, so the empty one is the phase-transition
+    // row and it is the one this test names — the easy fixture (four rows with
+    // subjects) would pass a parser that omitted the field whenever it was empty.
+    const clusterLevel = rows.find((r) => r.class === "phase-transition")!;
+    expect(clusterLevel.subject).toBe("");
+    expect(parseEventView(clusterLevel)).toEqual(clusterLevel);
+    const { subject: _dropped, ...rest } = clusterLevel;
+    expect(() => parseEventView(rest)).toThrow(
+      /event phase-transition@2026-11-20T08:57:20Z: missing required field "subject"/,
+    );
+  });
+
+  it("names the row by class@at in a missing-field error", () => {
+    // EventView carries no id (`internal/api/dto/events.go:60`'s struct is five
+    // fields), so the pair that separates two rows of a page is the class and the
+    // instant — what `internal/api/events.go:152`'s `eventIdentity` concatenates,
+    // and the reason the error string is built from those two rather than from a
+    // namespace/cluster pair the row does not have.
+    const { detail: _dropped, ...rest } = row;
+    expect(() => parseEventView(rest)).toThrow(ContractError);
+    expect(() => parseEventView(rest)).toThrow(
+      /event backup@2026-11-20T09:11:42Z: missing required field "detail"/,
+    );
+  });
+
+  it("rejects each identity field typed as a number, which is not the contract's string", () => {
+    // The parser type-checks `at` and never parses it as a date. Every time field
+    // in envelope.ts is a string, and `internal/api/dto/events.go:73-81` gives the
+    // reason a malformed one is a contract break rather than a value to normalise:
+    // a collector that cannot read a real time omits the row instead of stamping a
+    // guess, so a row whose `at` is not a string did not come from the collector.
+    // `new Date(v)` here would have made `1731224520` a `NaN` and rendered an
+    // empty cell; the check makes it a ContractError.
+    //
+    // The message is `event row: field "at" is …`, not `event backup@…: field
+    // "at" is …`, and that is the parser's identity-pair-first shape rather than
+    // the pooler parser's ternary: a row whose `at` is a number has no
+    // class@at pair to be named by, so it is named by the noun. The same test on
+    // `class` covers the other half of the pair.
+    expect(() => parseEventView({ ...row, at: 1731224520 })).toThrow(
+      /event row: field "at" is number, expected string/,
+    );
+    expect(() => parseEventView({ ...row, class: 2 })).toThrow(
+      /event row: field "class" is number, expected string/,
+    );
+  });
+
+  it("rejects a row that is not an object", () => {
+    // The `isRecord` gate every parser in the file leads with, named here because
+    // this parser's message is its own sentence rather than the `event ${where}`
+    // prefix a row with fields can build.
+    expect(() => parseEventView(null)).toThrow(/event row is null, expected object/);
+  });
+});
+
+describe("fetchEvents", () => {
+  const empty = { data: [], meta: { total: 0, truncated: false, generatedAt: FIXTURE_GENERATED_AT } };
+
+  it("GETs the contract path with the params it was given", async () => {
+    stub(empty);
+    await fetchEvents(http, { namespace: "ai-api-gateway", limit: 50 });
+    expect(vi.mocked(globalThis.fetch).mock.calls[0]?.[0]).toBe(
+      "/api/v1/events?namespace=ai-api-gateway&limit=50",
+    );
+  });
+
+  it("sends no query string at all when every param is unset", async () => {
+    // All eight params are optional on this route — `internal/api/events.go:140`
+    // says so for the specific reason that a fleet-wide request merging every
+    // cluster's events is a real answer — so an unset one is absent from the URL
+    // rather than empty.
+    stub(empty);
+    await fetchEvents(http);
+    expect(vi.mocked(globalThis.fetch).mock.calls[0]?.[0]).toBe("/api/v1/events");
+  });
+
+  it("passes a limit above the maximum through instead of clamping it (R8.10)", async () => {
+    stub(empty);
+    await fetchEvents(http, { limit: 5000 });
+    expect(String(vi.mocked(globalThis.fetch).mock.calls[0]?.[0])).toContain("limit=5000");
+  });
+
+  it("returns the parsed envelope for a valid 200", async () => {
+    stub(FIXTURE_EVENTS);
+    // The fixture object itself, so the http arm and the fixture arm are shown to
+    // agree on the type by construction rather than by assertion.
+    await expect(fetchEvents(http)).resolves.toEqual(FIXTURE_EVENTS);
+  });
+
+  it("throws ContractError on a 200 whose body is not an envelope", async () => {
+    // `events` where the wire says `data`: the presentation-shape body a
+    // hand-written client would send, and the class `parseEnvelope` exists for.
+    stub({ generatedAt: FIXTURE_GENERATED_AT, events: [] });
+    await expect(fetchEvents(http)).rejects.toThrow(ContractError);
+  });
+
+  it("throws on a row the parser rejects", async () => {
+    stub({
+      data: [
+        { class: "k8s-event", at: "2026-11-20T09:04:11Z", reason: "StartReplica", subject: "pgs-db-2" },
+      ],
+      meta: { total: 1, truncated: false, generatedAt: FIXTURE_GENERATED_AT },
+    });
+    await expect(fetchEvents(http)).rejects.toThrow(
+      /event k8s-event@2026-11-20T09:04:11Z: missing required field "detail"/,
+    );
+  });
+
+  it("serves the events fixture on the fixture arm", async () => {
+    await expect(fetchEvents(fixture)).resolves.toEqual(FIXTURE_EVENTS);
+  });
+});
+
 describe("the fixture payload", () => {
   it("is served with the four clusters the contract promises", () => {
     expect(FIXTURE_FLEET.clusters).toHaveLength(FIXTURE_CLUSTERS.length);
@@ -2121,6 +2259,14 @@ describe("every fetcher path is a contract path", () => {
           promqlQuery: "pgsi_pooler_max_client_connections",
           parent: "namespaces/ai-api-gateway/clusters/rev-proxy-pg",
         }),
+    },
+    // R5.9's timeline, `17abc98`'s route — the last `x-status: implemented` path
+    // with no fetcher here. The body is the fixture so the row checks the URL and
+    // the parse in one call, the way the poolers and databases rows do.
+    {
+      name: "fetchEvents",
+      body: FIXTURE_EVENTS,
+      call: () => fetchEvents(http, { namespace: "ai-api-gateway", limit: 50 }),
     },
   ];
 

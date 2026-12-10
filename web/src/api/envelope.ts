@@ -28,6 +28,7 @@ import {
   type Envelope,
   type ErrorDetail,
   type ErrorCode,
+  type EventView,
   type ExtensionPresenceView,
   type FleetRow,
   type FleetResponse,
@@ -1237,6 +1238,83 @@ function parseSamplePair(raw: unknown, where: string): SamplePair {
     throw new ContractError(`PromQL ${where}[1] is ${typeName(value)}, expected string`);
   }
   return [timestamp, value];
+}
+
+/** Check one `/api/v1/events` row and name it in the error.
+ *
+ *  The row type of R5.9's timeline (`api/openapi.yaml:6272`'s `EventView`,
+ *  served by `17abc98`). All five of `dto.EventView`'s json tags are
+ *  non-`omitempty` — `internal/api/dto/events.go:44-51` says so in as many
+ *  words, and the reason is the `subject: ""` case: an omitted subject means
+ *  "no subject" and an empty one means "the cluster itself", so the empty string
+ *  has to be a check and not an omission. That makes this the shortest parser
+ *  shape in the file — two identity checks and three `require`s, with no
+ *  `requireIfPresent` anywhere — and the reason `parseDatabaseView:588`'s
+ *  structure copies over exactly while `parseTagView:500`'s cannot: tags' eight
+ *  dimension fields are omitempty because a statement with no `pgsi:` comment has
+ *  five of them absent, and an event row has no field that can be.
+ *
+ *  `where` is `class` plus `at` rather than one field. `dto.EventView` has no id
+ *  — `internal/api/dto/events.go:60`'s struct is five fields and its header's
+ *  paging section explains that the whole row is therefore the identity — so the
+ *  pair that separates two rows of a page is the class and the instant, which is
+ *  what `internal/api/events.go:152`'s `eventIdentity` concatenates.
+ *
+ *  That pair is *validated* before `require` runs, which is `parseDatabaseView:598-601`'s
+ *  shape and not `parsePoolerView:225`'s ternary, and the difference is the one
+ *  case the ternary cannot name. `parsePoolerView` builds its `where` behind
+ *  `typeof raw.name === "string"`, so a row whose identity field is the mistyped
+ *  one answers `pooler object: …` — the row loses its name exactly when the field
+ *  that names it is the one under suspicion. `EventView` has that collision twice
+ *  over, because `class` and `at` are both its identity and two of its five
+ *  payload fields: a guard-based `where` would degrade the message for a mistyped
+ *  `at` *and* for a mistyped `class` — two of the five fields, and the only two the
+ *  message is built from. Checking the pair first means every later message
+ *  carries the real pair, and the two
+ *  checks carry `parseDatabaseView:598-601`'s `database row: field "database" is …`
+ *  message shape for the same reason.
+ *
+ *  `at` is type-checked as a string and never parsed as a date. Every time field
+ *  in this module is a string (`parseClusterView:146`'s `createdAt`,
+ *  `parsePoolerView:218`'s `creationTime`), and `internal/api/dto/events.go:73-81`
+ *  states the rule that makes a malformed one a contract break rather than a
+ *  value to normalise: a collector that cannot read a real time omits the row
+ *  instead of stamping a guess, so a row whose `at` is not an RFC3339 string did
+ *  not come from the collector. `new Date(v).getTime()` here would turn that into
+ *  `NaN` and render an empty cell; the check makes it a `ContractError`. */
+export function parseEventView(raw: unknown): EventView {
+  if (!isRecord(raw)) {
+    throw new ContractError(`event row is ${typeName(raw)}, expected object`);
+  }
+  // The identity pair, validated before the require helper — the shape the
+  // docblock above gives the reason for. Both messages are the
+  // `parseDatabaseView:598-601` form (`<noun> row: field "x" is …`), because a row
+  // whose `class` or `at` is not a string has no pair to be named by yet.
+  if (typeof raw.class !== "string") {
+    throw new ContractError(`event row: field "class" is ${typeName(raw.class)}, expected string`);
+  }
+  if (typeof raw.at !== "string") {
+    throw new ContractError(`event row: field "at" is ${typeName(raw.at)}, expected string`);
+  }
+  const where = `${raw.class}@${raw.at}`;
+  const require = (field: string, type: "string" | "number") => {
+    const v = raw[field];
+    if (v === undefined) throw new ContractError(`event ${where}: missing required field "${field}"`);
+    if (typeof v !== type) {
+      throw new ContractError(`event ${where}: field "${field}" is ${typeName(v)}, expected ${type}`);
+    }
+  };
+
+  // The remaining three, in the Go struct's order
+  // (`internal/api/dto/events.go:83-106`). `class` and `at` are checked above as
+  // the identity pair, so all five of the non-`omitempty` tags are still checked —
+  // the case the docblock is about — and `subject` is in the list even when it is
+  // `""`, which is the whole point of that paragraph.
+  require("reason", "string");
+  require("subject", "string");
+  require("detail", "string");
+
+  return raw as unknown as EventView;
 }
 
 /** The presentation extras a row can carry that the wire does not send yet.

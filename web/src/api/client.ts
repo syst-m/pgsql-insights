@@ -1,15 +1,16 @@
 /* Where the pages get their data from.
  *
- * Thirteen routes, two sources, one interface (R1.5's contract):
+ * Fourteen routes, two sources, one interface (R1.5's contract):
  *
  *   http     — GET /api/v1/… on the same origin as the page, plus the one POST
  *              (R4.5's terminate, the only route in the contract that changes
  *              anything). Because the Go binary serves the SPA itself (R10.1),
  *              same-origin is the normal case and no CORS or base-URL config is
- *              needed. The thirteen routes here are thirteen of the twenty-eight
+ *              needed. The fourteen routes here are fourteen of the thirty-one
  *              the contract marks `x-status: implemented`
  *              (`grep -c 'x-status: implemented' api/openapi.yaml`: 22 at
- *              `62740ed`, 23 since `db265b6`, 28 at `ce5a166` — the twenty-third is
+ *              `62740ed`, 23 since `db265b6`, 28 at `ce5a166`, 31 since `17abc98`
+ *              — the twenty-third is
  *              `/sessions/{pid}/terminate`, whose entry landed the same day as
  *              this fetcher and is the reason the count moved): `/clusters`,
  *              `/insights/queries`, `/insights/queries/{fp}`,
@@ -17,8 +18,9 @@
  *              `/active-queries` (`e6a4921`), `/sessions/{pid}/terminate`,
  *              `/poolers` (`da2d4dc`), the three dimensions.go routes
  *              `/insights/databases`, `/insights/users`,
- *              `/insights/client-addresses`, and R8.3's PromQL pair
- *              `/metrics/query` and `/metrics/system` — one fetcher each, and
+ *              `/insights/client-addresses`, R8.3's PromQL pair
+ *              `/metrics/query` and `/metrics/system`, and R5.9's `/events`
+ *              (`17abc98`) — one fetcher each, and
  *              every one of
  *              rather than from a shape invented here. The earlier wording here
  *              ("the four routes are the four the contract marks implemented")
@@ -59,6 +61,7 @@ import {
   FIXTURE_CLIENT_ADDRESSES,
   FIXTURE_METRICS_QUERY,
   FIXTURE_METRICS_SYSTEM,
+  FIXTURE_EVENTS,
 } from "./fixtures";
 import {
   ContractError,
@@ -67,6 +70,7 @@ import {
   parseDatabaseView,
   parseEnvelope,
   parseErrorBody,
+  parseEventView,
   parsePoolerView,
   parsePromQLQueryResponse, parseQueryDetailView,
   parseQueriesResponse,
@@ -82,6 +86,7 @@ import type {
   DatabaseView,
   ErrorCode,
   Envelope,
+  EventView,
   FleetResponse,
   PoolerView,
   PromQLQueryResponse, QueryDetailView,
@@ -930,6 +935,80 @@ export async function fetchMetricsSystem(
   }
   const json = await getJSON(cfg, `/api/v1/metrics/system${search(params)}`, opts);
   return parsePromQLQueryResponse(json);
+}
+
+/* ── the events route ─────────────────────────────────────────────────────── */
+
+/** R8.4's eight, `$ref`'d from `components/parameters` at
+ *  `api/openapi.yaml:2712-2719`, every one of them `required: false`. That is
+ *  this route's decision and not a default inherited from the component:
+ *  `internal/api/events.go:140` says so in as many words — "the route takes all
+ *  eight shared parameters with none inlined as required" — because a
+ *  fleet-wide request that merges every cluster's events into one time-ordered
+ *  stream is a real answer here, and `EventView.subject` is what keeps a merged
+ *  row attributable (`internal/api/dto/events.go:92-98`).
+ *
+ *  The reason for a fifth per-route shape is the reason `PoolersParams:587`
+ *  gives for the second and `DatabasesParams:738` for the third: the routes'
+ *  `sort` vocabularies differ, so one shared type would be a stricter contract
+ *  than any of the published ones. This route's vocabulary is
+ *  `eventsListQuerySpec`'s `Sorts` list (`internal/api/events.go:128-132`) —
+ *  exactly the five `EventView` json tags, `class`, `at`, `reason`, `subject`,
+ *  `detail`, curated by being the field list — where poolers' spec lists seven
+ *  and databases' ten. `sort` stays a plain string for the reason
+ *  `QueryListParams:351` gives: the `Sort` component (`api/openapi.yaml:3319`)
+ *  is `type: string` with no `enum:`, so an enum here would be stricter than the
+ *  published contract, and the route's default (`-at`, newest first, from
+ *  `internal/api/events.go:130-131`) is the server's, not something this side
+ *  spells. `limit` passes through unclamped for R8.10's reason, stated there too. */
+export type EventsParams = {
+  namespace?: string;
+  cluster?: string;
+  db?: string;
+  from?: string;
+  to?: string;
+  limit?: number;
+  sort?: string;
+  cursor?: string;
+};
+
+/** `GET /api/v1/events` — R5.9's timeline, R8.2's last catalogue row, served by
+ *  `17abc98` (`api/openapi.yaml:2666`).
+ *
+ *  The body is the generic `Envelope<EventView>` and this signature says so
+ *  inline. Go does name an alias for it — `internal/api/events.go:99`'s
+ *  `EventsEnvelope = dto.Envelope[dto.EventView]`, whose own header says the
+ *  name exists only so the document has something to `$ref`
+ *  (`internal/api/events.go:95-98`) — and the TS side declines it anyway, the way
+ *  `fetchDatabases:749` declines the one `internal/api/databases.go:74` has: a
+ *  TS alias over `Envelope<T>` is a second hand-written copy of R8.4's envelope,
+ *  and `Envelope<EventView>` is the definition. `web/src/api/types.ts:788`'s
+ *  `QuerySeriesEnvelope` is the
+ *  one named instance in types.ts and its header gives that same reason for
+ *  being an alias rather than a restatement; the newer routes write the generic
+ *  inline, which is what this one follows.
+ *
+ *  The fixture arm ignores `params` like every other arm does — one fixture,
+ *  `testdata/api/events.json`, five rows, one per `EventClass` — and returns it
+ *  with no parsing, which is the arm's general property that `fetchQueries:362`
+ *  documents: the constant is the imported JSON, so the fixture arm cannot
+ *  disagree with the wire shape while the http arm can. The http arm runs
+ *  `parseEnvelope(json, parseEventView)` (`web/src/api/envelope.ts:1285`), which
+ *  is the shortest row parser in that file for the reason its own docblock gives:
+ *  `dto.EventView` has no `omitempty` anywhere, so there is no
+ *  `requireIfPresent` to call and an absent `subject` is a contract break rather
+ *  than an empty one. */
+export async function fetchEvents(
+  cfg: ClientConfig,
+  params: EventsParams = {},
+  opts: FetchOptions = {},
+): Promise<Envelope<EventView>> {
+  if (cfg.source === "fixture") {
+    await delay(cfg);
+    return FIXTURE_EVENTS;
+  }
+  const json = await getJSON(cfg, `/api/v1/events${search(params)}`, opts);
+  return parseEnvelope(json, parseEventView);
 }
 
 export class ApiError extends Error {
