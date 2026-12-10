@@ -508,7 +508,7 @@ func TestSourcedSystemPrometheusAnswersTableQueries(t *testing.T) {
 func TestSourcedSystemPrometheusSumsMultiSeriesVector(t *testing.T) {
 	// The OS table's four are all ungrouped, so this test exercises the summing rule
 	// through a configured table that is grouped — the shape the DB half's `backends`
-	// family uses (S240: that family is not in the OS table and never reaches
+	// family uses (A3's S240: that family is not in the OS table and never reaches
 	// instantValue, so the grouped path is covered here, on a table this test writes).
 	grouped := SystemSourceConfig{
 		Queries: []SystemOSQuery{{

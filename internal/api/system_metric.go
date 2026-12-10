@@ -231,8 +231,8 @@ func (s *Server) handleSystemMetric(w http.ResponseWriter, r *http.Request) {
 // dto.Meta states (`truncated` ⟺ `len(data) < total`) produce when there is no requested
 // count to be short of. The three rules it inherits from buildSeriesEnvelope are the ones
 // that generalise: data is never null, a nil `Points` inside an entry becomes `[]`, and
-// the slice is copied so a caller that keeps its own copy of the rows cannot have them
-// mutated through the response.
+// the slice is copied so a caller that keeps its own copy of the rows cannot be
+// mutated through the response; `internal/api/system_metric.go:247-248` is A3's S241.
 func buildSystemMetricEnvelope(q SystemMetricQuery, series []SystemMetricSeries, now time.Time) SystemMetricEnvelope {
 	data := make([]SystemMetricSeries, len(series))
 	copy(data, series)
