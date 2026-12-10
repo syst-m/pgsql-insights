@@ -11,8 +11,8 @@ holds literally — add your entry to `[Unreleased]` in the same commit as the
 change.
 
 The project is pre-1.0 and the spec is at v0.3.0 (see
-[`requirements.md`](requirements.md)); the chart's `appVersion` is `0.1.0` since the
-`v0.1.0` tag (`e13d120`).
+[`requirements.md`](requirements.md)); the chart's `appVersion` is `0.1.1` since the
+`v0.1.1` tag (`cf25164`), after `0.1.0` at `e13d120`.
 Phases are the spec's own numbering, and a phase being *specified*, *built* and
 *validated* are three different states that [`IMPLEMENTATION.md`](IMPLEMENTATION.md)
 tracks per requirement — this file records what shipped, not what is planned.
@@ -90,6 +90,18 @@ selector requirement), the cardinality budget documented with a measured number
 (R9.10), and `make render-check` as the golden test for the generated manifests
 (R11.13, R16.4). The three profiles: `values.yaml` as the shipped default
 (R11.12), `values-production.yaml`, `values-lab.yaml` (R11.6, R13.6).
+
+`cf25164` — the `v0.1.1` release-prep commit — bumped `chart/Chart.yaml` to `0.1.1`
+(`appVersion` with it, per R11.3's sync rule) and re-pinned `chart/values.yaml:41`'s
+image digest to `sha256:4b0dcb4e…`, and carried `[ci skip]`, so the manifests those two
+files generate were never re-rendered. That is the same gap `5f9d5e8` closed for
+`e13d120` five commits earlier, and it is why the `helm lint + template snapshots` job
+is red on every `main` push since: the goldens are the job, and a chart commit that
+skips CI skips the one step that would have caught it. Re-rendered here — 69 line pairs
+across the three profiles, 60 of them the two version labels (`helm.sh/chart`,
+`app.kubernetes.io/version`), 6 `checksum/config` annotations that move with the
+ConfigMap they hash, and 3 `image:` references to the new digest. Nothing else moved, so
+the diff is the propagation and not a reformat.
 
 ### Phase 5 — API half (in review)
 
