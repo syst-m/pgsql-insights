@@ -67,6 +67,8 @@ serve flags (run "pgsi serve -h" for the full set):
   --allow-actions               mutations this process may perform (R12.8)   (none)
   --prometheus-url              Prometheus the R8.3 pair proxies PromQL to;  (unset)
                                 empty serves the fixed catalogue only (R8.3)
+  --metrics-api-url             R5.3's tier 2, the metrics.k8s.io API URL;   (unset)
+                                empty leaves tier 2 unconfigured (R5.3)
 
   --discover                    run discovery in this process (D9's role      true
                                 knob; --discover=false is the ` + "`api`" + ` role,
@@ -168,6 +170,7 @@ type serveFlags struct {
 	corsCreds            *bool
 	corsMaxAge           *time.Duration
 	prometheusURL        *string
+	metricsAPIURL        *string
 	logLevel             *string
 	logField             logx.Fields
 	discover             *bool
@@ -372,6 +375,7 @@ func newServeFlags(pre prescan) *serveFlags {
 	// SQLite and the binary ships no PromQL evaluator. The pair is mounted either
 	// way; the flag changes what it can answer, not whether it exists.
 	sf.prometheusURL = fs.String("prometheus-url", "", "base URL of the Prometheus the R8.3 pair proxies PromQL to (R8.3); empty serves the fixed named-query catalogue only")
+	sf.metricsAPIURL = fs.String("metrics-api-url", "", "R5.3's tier 2: the metrics.k8s.io API URL, e.g. https://<api-server>/apis/metrics.k8s.io/v1beta1; empty leaves tier 2 unconfigured")
 
 	// --- R13.7 logging ---------------------------------------------------
 	sf.logLevel = fs.String("log-level", "info", "log level: debug|info|warn|error (R13.7); debug is where a collector dumps the SQL it ran")
@@ -613,7 +617,7 @@ func runServe(args []string) int {
 		return 2
 	}
 
-	cfg := api.Config{Listen: *sf.listen, ShutdownTimeout: *sf.shutdown, ServeUI: sf.serveUI, Auth: authz, Log: log, Actions: actions, System: sourcedSystem(*sf.prometheusURL), SystemMetric: sourcedSystem(*sf.prometheusURL)}
+	cfg := api.Config{Listen: *sf.listen, ShutdownTimeout: *sf.shutdown, ServeUI: sf.serveUI, Auth: authz, Log: log, Actions: actions, System: sourcedSystem(*sf.prometheusURL, *sf.metricsAPIURL), SystemMetric: sourcedSystem(*sf.prometheusURL, *sf.metricsAPIURL)}
 
 	// --- CORS (R8.9) -----------------------------------------------------
 	// An empty allow-list leaves cfg.CORS nil, which cors.go treats as "no CORS
@@ -1401,24 +1405,25 @@ func splitList(s string) []string {
 //
 // The tier is not chosen here. `internal/api/system_source.go:203-214`'s precedence is
 // R5.3's own — S7 when PrometheusURL is set, metrics.k8s.io when only MetricsAPIURL is,
-// degraded-with-a-note when neither — and handing it the flag value is what lets that
+// degraded-with-a-note when neither — and handing it both flag values is what lets that
 // rule answer: with --prometheus-url the route serves tier 1's four evaluated families,
-// without it tier 3's four nulls, which is the answer R5.3's "Never render a blank chart
-// without saying why" asks for and `data: []` is not.
+// with only --metrics-api-url it serves tier 2's metrics.k8s.io readings, and with
+// neither it serves tier 3's four nulls, which is the answer R5.3's "Never render a
+// blank chart without saying why" asks for and `data: []` is not.
 //
-// MetricsAPIURL stays empty because nothing in this binary configures tier 2:
-// `internal/api/system_source.go:152-156` documents empty as "the API is not configured,
-// which is the common case" (metrics-server is optional on every distribution), so
-// deriving `https://<api-server>/apis/metrics.k8s.io/v1beta1` from the kube host would
-// claim a source the deployment may not have. A --metrics-api-url flag is the follow-up
-// that makes tier 2 reachable; until then the chain this binary resolves is
-// S7 -> degraded.
+// MetricsAPIURL is --metrics-api-url and is not derived. `internal/api/system_source.go:152-156`
+// documents empty as "the API is not configured, which is the common case"
+// (metrics-server is optional on every distribution), so deriving
+// `https://<api-server>/apis/metrics.k8s.io/v1beta1` from the kube host would claim a
+// source the deployment may not have; the flag is what makes tier 2 reachable without
+// that guess, and it is the pair's own upstream — `internal/api/server.go:303`'s
+// SystemMetric resolves the same way `internal/api/server.go:292`'s System does.
 //
 // Called twice, once per field, because api.Config declares two fields and
 // NewSourcedSystem returns one value. The alternative — one local on a line of its own —
-// would shift every line below :616 in this file, and :616 is cited from eight files
-// (70 cites into lines below it), six of those files outside this slot's pathspec. A
-// stateless second instance is cheaper than seventy retargeted cites.
-func sourcedSystem(prometheusURL string) *api.SourcedSystem {
-	return api.NewSourcedSystem(api.SystemSourceConfig{PrometheusURL: prometheusURL})
+// would shift every line below :616 in this file: 54 cites point at lines below it,
+// from 13 files, twelve of them outside this slot's pathspec (the checker's own
+// parser, at 7c541ad). A stateless second instance is cheaper than those 54.
+func sourcedSystem(prometheusURL, metricsAPIURL string) *api.SourcedSystem {
+	return api.NewSourcedSystem(api.SystemSourceConfig{PrometheusURL: prometheusURL, MetricsAPIURL: metricsAPIURL})
 }

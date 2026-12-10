@@ -168,12 +168,12 @@ func pageSystemRows(rows []dto.SystemGroupView, q SystemQuery, now time.Time) Sy
 // a page, because the handler pages them and that is what makes `meta.total` mean R8.4's
 // "matching objects before the page was cut".
 //
-// The source this names does not exist yet, and the `var _ api.SystemSource =
-// (*Store)(nil)` assertion belongs on the implementing side when it lands, for the
-// import-cycle reason tags.go:22-38 gives and databases.go repeats. R5.3's three-tier
-// sourcing (S7, then metrics.k8s.io, then degraded-with-a-note) is that side's work: the
+// `SourcedSystem` (system_source.go:173) is the implementation and its `var _
+// SystemSource = (*SourcedSystem)(nil)` at system_source.go:179 is the assertion — the
 // interface is deliberately the read, not the strategy, so the handler does not learn
-// which tier answered.
+// which tier answered. R5.3's three-tier sourcing (S7, then metrics.k8s.io, then
+// degraded-with-a-note) is that source's work; emptySystemSource below is the fallback
+// for a Config that names none, and `f950e0c:cmd/pgsi/main.go:616` names one.
 type SystemSource interface {
 	System(ctx context.Context, q ListQuery) ([]dto.SystemGroupView, error)
 }

@@ -98,17 +98,17 @@ const DefaultMaxEvents = 500
 // (client.go:300), so wiring this in cmd/pgsi is also `kc.GetDirect` with no
 // adapter.
 //
-// The one place that match is a lie is worth naming rather than left for a
-// reader: GetDirect issues its request through client.go:195's `direct`
-// http.Client, which carries the rest.Config's TLS material but not its bearer
-// token. That is correct for every endpoint GetDirect serves today — §3.2's S3
-// row says "none on 9187", S4's says "unauthenticated", S5's says "none" — and
-// wrong for this one, because §3.2's S11 row requires "RBAC read on `events`
-// (R12.1's default Role already grants it)", and RBAC needs an authenticated
-// request. The fix is a kube-side authenticated GET (internal/kube is not this
-// file's path); until it exists, a production round against a real API server
-// gets a 401, which this file surfaces as the error it is rather than as an
-// empty round.
+// The credential is not this call site's business: it rides the transport.
+// GetDirect's request goes through kube's `direct` http.Client, which since
+// S244 attaches the rest.Config's bearer token as well as its TLS material.
+// That matters here because §3.2's S11 row requires "RBAC read on `events`
+// (R12.1's default Role already grants it)" and a Role can only match an
+// authenticated subject: before that fix every production round this
+// collector made answered 401, and it surfaced that as the fetch error it is
+// rather than as an empty round. The endpoints whose §3.2 auth rows say
+// "none" (S3 on 9187, S4, S5) ignore the header, so attaching it costs them
+// nothing. The header belongs to the transport, not to this call site: see
+// bearerRoundTripper in internal/kube/client.go.
 type EventsFetch func(ctx context.Context, url string) (status int, body []byte, err error)
 
 // EventsConfig is this collector's inputs, the non-SQL counterpart of

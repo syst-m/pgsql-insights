@@ -138,12 +138,12 @@ func parseSystemMetricQuery(metric string, q url.Values, now time.Time) (SystemM
 // for the aggregate): return the rows in q's scope and let the handler assemble the
 // envelope, and never answer a nil `Points` where an empty array is the honest "none".
 //
-// The source this names does not exist yet, and the `var _ api.SystemMetricSource =
-// (*Store)(nil)` assertion belongs on the implementing side when it lands, for the
-// import-cycle reason tags.go:22-38 gives. R5.3's three-tier sourcing (S7, then
-// metrics.k8s.io, then degraded-with-a-note) is that side's work — phase-7.md's task 6 —
-// and the interface is deliberately the read, not the strategy, so the handler never
-// learns which tier answered.
+// `SourcedSystem` (system_source.go:173) is that implementation and its `var _
+// SystemMetricSource = (*SourcedSystem)(nil)` at system_source.go:180 is the assertion:
+// phase-7.md's task 6, landed. R5.3's three-tier sourcing (S7, then metrics.k8s.io, then
+// degraded-with-a-note) is that source's work and the interface is deliberately the read,
+// not the strategy, so the handler never learns which tier answered; the empty source
+// below is the fallback for a Config that names none, as `f950e0c:cmd/pgsi/main.go:616` shows.
 type SystemMetricSource interface {
 	SystemMetric(ctx context.Context, q SystemMetricQuery) ([]dto.SystemMetricSeries, error)
 }
@@ -231,8 +231,8 @@ func (s *Server) handleSystemMetric(w http.ResponseWriter, r *http.Request) {
 // dto.Meta states (`truncated` ⟺ `len(data) < total`) produce when there is no requested
 // count to be short of. The three rules it inherits from buildSeriesEnvelope are the ones
 // that generalise: data is never null, a nil `Points` inside an entry becomes `[]`, and
-// the slice is copied so a caller that keeps its own copy of the rows cannot have them
-// mutated through the response.
+// the slice is copied so a caller that keeps its own copy of the rows cannot be
+// mutated through the response; `internal/api/system_metric.go:247-248` is A3's S241.
 func buildSystemMetricEnvelope(q SystemMetricQuery, series []SystemMetricSeries, now time.Time) SystemMetricEnvelope {
 	data := make([]SystemMetricSeries, len(series))
 	copy(data, series)

@@ -146,6 +146,7 @@ func TestConfigMapKeys(t *testing.T) {
 		"kubeconfig":              "kubeconfig",
 		"api-server-url":          "apiServerUrl",
 		"prometheus-url":          "prometheusUrl",
+		"metrics-api-url":         "metricsApiUrl",
 		"discover":                "discover",
 		"auth":                    "auth",
 		"auth-metrics":            "authMetrics",
