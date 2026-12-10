@@ -148,26 +148,24 @@ type ProbePublisher interface {
 // timeline, in the same shape SourceID is: the spec enumerates the members, so
 // the code lists them rather than inventing a wider vocabulary.
 //
-// The five are the row's own list, in the row's own order — "phase transitions
+// Five are the row's own list, in the row's own order — "phase transitions
 // from S1, Kubernetes events, fencing changes (`cnpg.io/fencedInstances`
 // annotation), promotions (`currentPrimaryTimestamp`), and backup outcomes"
-// (`requirements.md:349`) — and each const names the source its class is read
-// from. That mapping lives here rather than in a Source field on Event so it is
-// written once: a per-event Source would be a second copy of a fact the class
-// already fixes, and the only thing a second copy can add is disagreement.
+// (`requirements.md:133`); the sixth, EventLogError, is that cell's own
+// sixth-class ruling, asked by `7c5000d`. Each const names the source its class
+// is read from, and that mapping lives here rather than in a Source field on
+// Event so it is written once: a second copy adds only disagreement.
 type EventClass string
 
 const (
-	// EventPhaseTransition is a cluster or instance moving between phases. Read
-	// from S1 (SourceClusterStatus), which is where R5.9 sources "phase
-	// transitions from S1".
+	// EventPhaseTransition is a cluster or instance moving between phases, read
+	// from S1 (SourceClusterStatus), the row's "phase transitions from S1".
 	EventPhaseTransition EventClass = "phase-transition"
 	// EventK8sEvent is one `events` API resource in a cluster's namespace: the
 	// S11 (SourceK8sEvents) payload, and the reason that id exists at all.
 	EventK8sEvent EventClass = "k8s-event"
 	// EventFencing is a change to the cnpg.io/fencedInstances annotation, which
-	// names the instances CNPG has fenced out of a role. The annotation is a
-	// field of the Cluster CR, so this class is read from S1 like any other.
+	// names the instances CNPG has fenced out of a role; read from S1.
 	EventFencing EventClass = "fencing"
 	// EventPromotion is an instance becoming the primary, detected from S4's
 	// instancesReportedState.currentPrimaryTimestamp — the field the row names.
@@ -175,15 +173,17 @@ const (
 	// EventBackup is a backup's outcome: the Cluster CR's backup status and S4's
 	// lastFailedWAL, which together are what the row means by "backup outcomes".
 	EventBackup EventClass = "backup"
+	// EventLogError is R5.10's parsed-line errors, the sixth class :133's ruling adds.
+	EventLogError EventClass = "log-error"
 )
 
-// ValidEventClass reports whether class is one of the five. Same argument as
+// ValidEventClass reports whether class is one of the six. Same argument as
 // ValidSource's: an unvalidated string in a rendered timeline becomes a category
 // the spec never declared, and R5.9's vocabulary is closed for the same reason
 // R2.1's source list is.
 func ValidEventClass(class EventClass) bool {
 	switch class {
-	case EventPhaseTransition, EventK8sEvent, EventFencing, EventPromotion, EventBackup:
+	case EventPhaseTransition, EventK8sEvent, EventFencing, EventPromotion, EventBackup, EventLogError:
 		return true
 	}
 	return false

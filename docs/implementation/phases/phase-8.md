@@ -4,7 +4,7 @@
 
 🔄 In progress (A1). No deviation rows in [deviations.md](../deviations.md) carry phase `8`. The
 entry at the bottom of this file is R14.2's artifact written by A1 and named by
-`IMPLEMENTATION.md:73` as its Validation entry; A3's review of this phase's code has not run.
+`IMPLEMENTATION.md:73`; A3's review of it ran after the commit — see the `fc6881f` section below.
 
 ## Owners
 
@@ -67,7 +67,7 @@ artifact (A4's and A6's halves), and R7.1 and R7.3, which v0.2.0 moved out of th
   taken from that single command (`> /tmp/f.txt 2>&1; echo "TRUE_RC=$?"`) and not from a trailing
   unconditional `echo`, which overwrites the file with the echo's own status and reads a red gate
   green.
-- Every cite in this file resolved against `HEAD:<path>`: 121 cites, 0 unresolvable. The six
+- Every cite in this file resolved against `HEAD:<path>`: 128 cites, 0 unresolvable. The six
   numbers the audit found wrong are in the findings below; each was corrected in this same commit,
   line-count-neutral, so the cites below each edit did not reflow.
 
@@ -96,3 +96,58 @@ artifact (A4's and A6's halves), and R7.1 and R7.3, which v0.2.0 moved out of th
 - R7.2's and R7.4's rows are `implemented` for the collector halves the rulings name and carry the
   `RecommendationView` half forward to R7.1, which is what both rulings instruct. Nothing in this
   entry re-opens them.
+
+### Review (A3) — `fc6881f`, the entry and the code it certifies
+
+**The ordering, first.** `fc6881f` ("docs(impl): write Phase 8's validation entry and fill the
+row cell it was missing") was committed with the code review still outstanding. The entry's own
+first paragraph says so — "A3 has not reviewed Phase 8, so this is an author's self-assessment
+filed in the reviewer's slot" — which is `docs/agents.md:125`'s recorded failure mode repeated
+rather than a new one, and `docs/agents.md:147-148` is the policy it inverts. It is also why the
+row could not promote: `validated` is the word a review earns and the entry correctly refuses it.
+Filed as A3's S247. This section is that review; the row cells at `IMPLEMENTATION.md:73` and
+`docs/implementation/README.md:28` now name it the way `IMPLEMENTATION.md:72` names Phase 7's, and
+the row stays 🔄 with every requirement cell still `implemented`.
+
+**The entry's content, checked.** Its six cite corrections were each resolved against `HEAD` and
+all six are right, including the one-line `internal/collector/pooler.go` fix the commit also
+carries, which retargets `requirements.md:308` to `requirements.md:94` for the R3.3 text that
+comment quotes. Its self-declared count is the one thing in it that is wrong: `docs/implementation/phases/phase-8.md:70` claims
+"121 cites, 0 unresolvable" and names no command, and `CITE_A` (`scripts/check-parity-matrix.py:363`,
+the instrument the `path citations` tier uses) parses 128 in this file at `fc6881f` and 128 at
+HEAD — the `0 unresolvable` half is correct, the count is off by seven. Corrected in place at
+`docs/implementation/phases/phase-8.md:70`; both halves are in A3's S247's row.
+
+**Item 2 — the sixth EventClass (A3's S248, fixed here).** `requirements.md:133` rules that
+"the enum gains `EventLogError`, and the count the test pins goes five → six in the same commit
+that adds it". The enum at `internal/collector/sink.go:160-178`, the `case` at
+`internal/collector/sink.go:184` and the pinned count at `internal/collector/sink_test.go:427` all
+still said five, so R5.10's timeline half stayed unimplementable — `internal/collector/logs.go:531`
+returns `Events: nil` and has no class to label its parsed-line errors with. Fixed here: the const
+added to the block and to the `case`, the test's `want` slice and its `!= 5` moved to six. The
+edit is line-count-neutral because `internal/collector/sink.go` carries twelve inbound cites, six
+of them at `internal/collector/sink.go:184` and `internal/collector/sink.go:210` in files this commit does not own; the docblock shrank two lines and
+one member docblock shrank one, so `type EventClass string` stays at `internal/collector/sink.go:158` and `ValidEventClass`
+stays at `internal/collector/sink.go:184`. The docblock's `requirements.md:349` cite is retargeted to `requirements.md:133`
+in the same edit — that cite names the §3.2 *Events timeline* row at HEAD and the *R5.10* row at
+`b01829f`, the rev `git blame` of the line names, so it never named the R5.9 cell its quoted text
+comes from. The test docblock's `requirements.md:348` is A3's S235, closed by this commit.
+
+**Item 3 — the CostCheap enumeration (A3's S249, open).** The note's premise about the comment's
+contents is right — `internal/collector/collector.go:239-241` enumerates cheap's members as S1,
+S3, S4, S5 and S11 and does not name S10 — but the comment is not misclassified, because the spec's
+own cost table at `requirements.md:78` enumerates the identical set and omits S10 too: the comment
+mirrors the ruling exactly, and adding S10 to it would break the two places that quote it verbatim
+(`internal/collector/logs.go:428-439` and `internal/collector/events.go:163-165`). Left alone. The
+adjacent defect is real and is in the other direction: `internal/collector/settings.go:162` and
+`internal/collector/activity.go:272` both declare `Cost: CostCheap` on `SourceSQL` collectors,
+against a class the spec defines as costing "no SQL round-trip at all" and against the const block
+that lists settings under `CostStandard` and activity under `CostExpensive`. Filed open — A1's
+pathspec, and it needs a ruling before it needs an edit.
+
+**Downstream (A3's S250, open).** The class vocabulary has four other copies and none of them moved
+with the enum: `api/openapi.yaml:6301` and `internal/api/openapi_annotations.go:6590` both render
+`enum: [phase-transition, k8s-event, fencing, promotion, backup]` under a description that says the
+enum *is* the collector's own set, `web/src/api/types.ts:1023` still says "R5.9's five signal
+classes", and `web/src/pages/EventsTimeline.tsx:146` starts a five-entry legend. A2's and A6's
+files, reported not edited, per the rule the entry itself applies to `internal/api/events.go:241`.
