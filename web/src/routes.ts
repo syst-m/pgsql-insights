@@ -59,6 +59,7 @@ import type { ComponentType } from "react";
 import type { ClientConfig } from "./api/client";
 import type { FleetResponse } from "./api/types";
 import { ActiveQueriesPage } from "./pages/ActiveQueries";
+import { AlertsPage } from "./pages/Alerts";
 import { ClientAddressesPage } from "./pages/ClientAddresses";
 import { ClusterDetailPage } from "./pages/ClusterDetail";
 import { DatabasesPage } from "./pages/Databases";
@@ -66,6 +67,7 @@ import { UsersPage } from "./pages/Users";
 import { FleetPage } from "./pages/Fleet";
 import { QueryDetailPage } from "./pages/QueryDetail";
 import { QueriesPage } from "./pages/Queries";
+import { PoolersPage } from "./pages/Poolers";
 import { SystemInsightsPage } from "./pages/SystemInsights";
 import { TagsPage } from "./pages/Tags";
 import { WaitEventsPage } from "./pages/WaitEvents";
@@ -310,7 +312,7 @@ export const ROUTES: readonly Route[] = [
     requirement: "R10.11",
     endpoint: "GET /api/v1/poolers/{ns}/{name}",
     phase: "8",
-    component: null,
+    component: PoolersPage,
     scope: "cluster",
     path: "/c/:ns/:name/poolers",
     inNav: true,
@@ -349,7 +351,7 @@ export const ROUTES: readonly Route[] = [
     requirement: "R10.26",
     endpoint: "GET /api/v1/metrics/query",
     phase: "6a",
-    component: null,
+    component: AlertsPage,
     scope: "cluster",
     path: "/c/:ns/:name/alerts",
     inNav: true,

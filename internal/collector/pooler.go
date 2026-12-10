@@ -3,7 +3,7 @@
 // settings, statements, wal) all reach PostgreSQL through sql.go's SQLOpener
 // and take their clock from SQLConfig.Now. The three remaining non-SQL
 // collectors this file precedes — inventory (S1), instance-metrics (S3) and
-// k8s-events (S4) — have no opener and no SQLConfig, so the shape this file
+// k8s-events (S11) — have no opener and no SQLConfig, so the shape this file
 // establishes for "a collector whose source is not a Postgres connection" is
 // the shape they inherit.
 //

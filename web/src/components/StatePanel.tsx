@@ -20,6 +20,7 @@ import type {
   Envelope,
   FleetResponse,
   FleetRow,
+  PoolerView,
   QueryResponse,
   SystemGroupView,
   TagView,
@@ -449,6 +450,57 @@ export function deriveClientAddressesPanelState(
   return "ready";
 }
 
+/** R8.2's `/api/v1/poolers/{ns}/{name}` payload, as this file types it.
+ *
+ *  `Envelope<PoolerView>`, `web/src/api/client.ts:593`'s `fetchPoolers` return type.
+ *  The page reads a second payload too — the pgbouncer series from R8.3's
+ *  `/api/v1/metrics/query` — but that one is not part of the panel state. It
+ *  feeds the charts; the state machine keys off the list that decides *how many*
+ *  charts exist, which is the R8.2 route's answer. */
+export interface PoolersPanelInput {
+  phase: FetchPhase;
+  /** The last good payload, if any. Present during a background refetch. */
+  poolers: Envelope<PoolerView> | null;
+  /** Set when the fetch failed. */
+  error?: string;
+}
+
+/** The Poolers page's rule (R10.11's page, R6.5's config panel, R1.10's
+ *  pgbouncer exporter).
+ *
+ *  Tenth derivation over the one `PanelState` union and the seventh that can
+ *  reach `unavailable`. The first nine get `unavailable` from
+ *  `extensionInstalled` — a fact about the *cluster* that the caller hands the
+ *  page, because the metrics routes cannot report it. This one can say it from
+ *  its own payload: `PoolerView.metricsURL` (`web/src/api/types.ts:342`) is optional
+ *  because R1.10's exporter is a per-pooler deployment an operator may not have
+ *  created, and a page whose every row lacks one has no source for any of
+ *  R6.1–R6.3's charts. So the check is on the rows, not on a prop — and it runs
+ *  *after* the empty check, because a list with no rows has no rows to lack a
+ *  URL, and "no poolers" is the truer answer than "no metrics". */
+export function derivePoolersPanelState(input: PoolersPanelInput): PanelState {
+  const { phase, poolers } = input;
+
+  if (phase === "idle" || phase === "loading") {
+    return poolers === null ? "loading" : "partial";
+  }
+  if (phase === "error") {
+    return poolers === null ? "error" : "partial";
+  }
+  if (poolers === null) return "loading";
+  if (poolers.data.length === 0) return "empty";
+  // R1.10's exporter is optional per pooler; with none of the rows advertising
+  // one, R10.11's charts have nothing to plot. `every` on a non-empty list, so
+  // the empty case above is what keeps this from firing on `data: []`.
+  if (poolers.data.every((pooler) => pooler.metricsURL === undefined)) {
+    return "unavailable";
+  }
+  if (partialBanner({ meta: poolers.meta, data: poolers.data }) !== null) {
+    return "partial";
+  }
+  return "ready";
+}
+
 /** True when a cluster's metrics came from a source that produces values.
  *
  * `unconfigured` and `failed` both mean "there are no numbers here" — one
@@ -591,7 +643,7 @@ export const ACTIVE_COPY: Record<Exclude<PanelState, "ready">, PanelCopy> = {
  *    The body says which one the reader is looking at.
  *  · `error` names the route the page actually calls
  *    (`GET /api/v1/active-queries`), not the one its route row advertises
- *    (`GET /api/v1/insights/wait-events`, `web/src/routes.ts:230`). The copy has
+ *    (`GET /api/v1/insights/wait-events`, `web/src/routes.ts:232`). The copy has
  *    to describe the request that failed, and the advertised one does not exist
  *    yet — see the payload note on `WaitEventsPanelInput`. */
 export const WAIT_EVENTS_COPY: Record<Exclude<PanelState, "ready">, PanelCopy> = {
@@ -669,10 +721,10 @@ export const TAGS_COPY: Record<Exclude<PanelState, "ready">, PanelCopy> = {
  *    real content (`web/src/pages/SystemInsights.tsx`), not as a full-panel
  *    replacement, because R10.12's two warning states are banners.
  *  · `error` names the route the page would call
- *    (`GET /api/v1/insights/system`, `web/src/routes.ts:285`), not one it calls
+ *    (`GET /api/v1/insights/system`, `web/src/routes.ts:287`), not one it calls
  *    today — there is no request to report a failure about until the fetcher
  *    exists, which is the same situation `WAIT_EVENTS_COPY.error` documents at
- *    `web/src/components/StatePanel.tsx:461` for a page that reads a different route.
+ *    `web/src/components/StatePanel.tsx:513` for a page that reads a different route.
  *
  *  `partial`'s fixed body is what renders, not R10.22's composed one: `copyFor`
  *  composes only when a `BannerSource` is passed, and the page passes none —
@@ -813,6 +865,38 @@ export const CLIENT_ADDRESSES_COPY: Record<Exclude<PanelState, "ready">, PanelCo
   error: {
     title: "Could not load the client addresses",
     body: "GET /api/v1/insights/client-addresses did not answer for this cluster.",
+    action: "Retry",
+  },
+};
+
+/** The Poolers page's copy table (R10.11's page, R6.5's config panel).
+ *
+ *  Tenth table. `unavailable.body` is written not to offer the config panel:
+ *  R10.11 puts the panel *beside* the charts, and the `unavailable` branch
+ *  replaces the whole content block, so a reader in that state sees this
+ *  sentence and no panel — copy that promised "the configuration is shown
+ *  beside them" would be describing a screen they are not looking at. */
+export const POOLER_COPY: Record<Exclude<PanelState, "ready">, PanelCopy> = {
+  loading: {
+    title: "Loading poolers",
+    body: "Reading the pooler list and the pgbouncer metrics for this cluster.",
+  },
+  empty: {
+    title: "No poolers in this namespace",
+    body: "GET /api/v1/poolers/{ns}/{name} returned no poolers for this cluster and range. A ClusterCRD without a pgbouncer pool has nothing to list here — R6.5's configuration and R6.1–R6.3's charts both describe a pooler, not a cluster.",
+    action: "Clear the pooler filter",
+  },
+  partial: {
+    title: "Partial results",
+    body: "Some namespaces have not reported yet. The rows shown are complete for the namespaces that have.",
+  },
+  unavailable: {
+    title: "No pgbouncer metrics source",
+    body: "Every pooler this cluster reports is missing its `metricsURL` — the pgbouncer exporter endpoint on 9127 that R1.10 defines and R6.1–R6.3's metrics are scraped from. With no endpoint there is no series to chart, so the utilisation and stats charts have nothing to draw and the page has no charts to put R6.5's configuration beside.",
+  },
+  error: {
+    title: "Could not load the poolers",
+    body: "GET /api/v1/poolers/{ns}/{name} did not answer for this cluster.",
     action: "Retry",
   },
 };

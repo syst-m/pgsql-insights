@@ -1,25 +1,25 @@
 /* Where the pages get their data from.
  *
- * Eleven routes, two sources, one interface (R1.5's contract):
+ * Thirteen routes, two sources, one interface (R1.5's contract):
  *
  *   http     — GET /api/v1/… on the same origin as the page, plus the one POST
  *              (R4.5's terminate, the only route in the contract that changes
  *              anything). Because the Go binary serves the SPA itself (R10.1),
  *              same-origin is the normal case and no CORS or base-URL config is
- *              needed. The eleven routes here are eleven of the twenty-eight the
- *              contract marks `x-status: implemented`
+ *              needed. The thirteen routes here are thirteen of the twenty-eight
+ *              the contract marks `x-status: implemented`
  *              (`grep -c 'x-status: implemented' api/openapi.yaml`: 22 at
  *              `62740ed`, 23 since `db265b6`, 28 at `ce5a166` — the twenty-third is
  *              `/sessions/{pid}/terminate`, whose entry landed the same day as
  *              this fetcher and is the reason the count moved): `/clusters`,
- *              `/insights/queries`,
- *              `/insights/queries/{fp}`, `/insights/queries/series`,
- *              `/insights/tags` (`62740ed`), `/active-queries` (`e6a4921`),
- *              `/sessions/{pid}/terminate` and `/poolers` (`da2d4dc`), and the
- *              three dimensions.go routes `/insights/databases`,
- *              `/insights/users` and `/insights/client-addresses` — one
- *              fetcher each, and every one of
- *              them takes its params from the route's own `parameters:` list
+ *              `/insights/queries`, `/insights/queries/{fp}`,
+ *              `/insights/queries/series`, `/insights/tags` (`62740ed`),
+ *              `/active-queries` (`e6a4921`), `/sessions/{pid}/terminate`,
+ *              `/poolers` (`da2d4dc`), the three dimensions.go routes
+ *              `/insights/databases`, `/insights/users`,
+ *              `/insights/client-addresses`, and R8.3's PromQL pair
+ *              `/metrics/query` and `/metrics/system` — one fetcher each, and
+ *              every one of
  *              rather than from a shape invented here. The earlier wording here
  *              ("the four routes are the four the contract marks implemented")
  *              was false the moment the fifth fetcher landed, and by two counts:
@@ -45,10 +45,8 @@
 
 import {
   FIXTURE_ACTIVE_QUERIES,
-  FIXTURE_EMPTY,
-  FIXTURE_FLEET,
-  FIXTURE_QUERY_DETAIL,
-  FIXTURE_QUERY_SERIES,
+  FIXTURE_EMPTY, FIXTURE_FLEET,
+  FIXTURE_QUERY_DETAIL, FIXTURE_QUERY_SERIES,
   FIXTURE_QUERIES,
   FIXTURE_PARTIAL,
   FIXTURE_TRUNCATED_PARTIAL,
@@ -59,6 +57,8 @@ import {
   FIXTURE_DATABASES,
   FIXTURE_USERS,
   FIXTURE_CLIENT_ADDRESSES,
+  FIXTURE_METRICS_QUERY,
+  FIXTURE_METRICS_SYSTEM,
 } from "./fixtures";
 import {
   ContractError,
@@ -68,7 +68,7 @@ import {
   parseEnvelope,
   parseErrorBody,
   parsePoolerView,
-  parseQueryDetailView,
+  parsePromQLQueryResponse, parseQueryDetailView,
   parseQueriesResponse,
   parseQuerySeries,
   parseTagView,
@@ -84,7 +84,7 @@ import type {
   Envelope,
   FleetResponse,
   PoolerView,
-  QueryDetailView,
+  PromQLQueryResponse, QueryDetailView,
   QueryResponse,
   QuerySeriesEnvelope,
   TagView,
@@ -363,7 +363,7 @@ export async function fetchQueries(
     // The one query fixture the contract has, and the params are ignored on this
     // arm exactly as `fetchFleet` ignores them when serving a fleet fixture:
     // R10.12's named states are fleet-side, so there is no named set to choose
-    // between here. The two arms reach `QueryResponse` (types.ts:1049) by
+    // between here. The two arms reach `QueryResponse` (web/src/api/types.ts:1049) by
     // different functions — this one returns the `FIXTURE_QUERIES` constant, which
     // fixtures.ts builds with `toQueriesResponse(apiQueriesJson,
     // apiQueriesJson.pgStatStatements)`, and the http arm parses with
@@ -464,7 +464,7 @@ export type QuerySeriesParams = {
  *  column and the one R10.7's detail chart reuses with a batch of one.
  *
  *  Returns `QuerySeriesEnvelope` — `dto.QuerySeriesEnvelope` verbatim, the
- *  alias over `Envelope<QuerySeries>` (types.ts:716), not a re-typed copy of
+ *  alias over `Envelope<QuerySeries>` (web/src/api/types.ts:716), not a re-typed copy of
  *  it — because the route serves the generic envelope and the alias is its
  *  published name on both sides. `points` is `[]` and never null (R8.3):
  *  `parseEnvelope(json, parseQuerySeries)` is what enforces it, since
@@ -706,12 +706,12 @@ export async function terminateSession(
  *  to get one. The route has had a Go handler since `0147824`, a document entry
  *  since the r8.2-catalogue listed it, and `x-status: implemented` since the
  *  entry moved up to `paths`; `web/src/api/types.ts:924`
- *  has the row type and `fixtures.ts:152` the fixture — and until this commit
+ *  has the row type and `web/src/api/fixtures.ts:152` the fixture — and until this commit
  *  nothing in this file returned one, so the Databases page had nothing
  *  contract-shaped to call. That is the gap `fetchTags:526` documents for its own
  *  route ("the fetcher lands first so the page has a contract-shaped call to make
  *  rather than one it invents at the boundary"), and it is the half of A6's
- *  phase-5 work that `web/src/routes.ts:243`'s `component: null` is waiting on.
+ *  phase-5 work that `web/src/routes.ts:245`'s `component: null` is waiting on.
  *
  *  Like the tags fetcher, this route's presentation type and wire type are the
  *  same type, so there is no `DatabasesResponse` to build and no builder to write
@@ -847,6 +847,89 @@ export async function fetchClientAddresses(
     opts,
   );
   return parseEnvelope(json, parseClientAddressView);
+}
+
+/* ── the PromQL pair (R8.3) ───────────────────────────────────────────────── */
+
+/** The five query params both halves of R8.3's pair publish, named as the
+ *  contract names them.
+ *
+ *  One type for two routes because the two routes publish one identical list:
+ *  `/metrics/query`'s `parameters:` at `api/openapi.yaml:1240-1245` and
+ *  `/metrics/system`'s at `api/openapi.yaml:1362-1367` are the same five `$ref`s
+ *  in the same order (`PromQLQuery`, `Parent`, `Resource`, `StartTime`,
+ *  `EndTime`), so a second type would be a second copy of a published contract
+ *  with nothing in it that differs — the thing R16.8 exists to stop. The
+ *  sibling `PoolersParams` and `TagsParams` are separate types *because* their
+ *  `sort` vocabularies differ; here nothing differs, so `MetricsSystemParams`
+ *  below is an alias, not a duplicate.
+ *
+ *  `promqlQuery` is required (the route's only required param) and its value is
+ *  a catalogue name from the route's own `x-promql-catalogue` list or the exact
+ *  PromQL behind one — `api/openapi.yaml:1237` says so for `/metrics/query`, and
+ *  anything else is 404 `PromQLUnavailable` unless a Prometheus is configured.
+ *  `parent`/`resource` are the cluster pair every R8.3 read is scoped to, in the
+ *  same shape `clusterPairFrom` already produces for the envelope routes. */
+export type MetricsQueryParams = {
+  promqlQuery: string;
+  parent?: string;
+  resource?: string;
+  startTime?: string;
+  endTime?: string;
+};
+
+/** The `/metrics/system` half's params. An alias of `MetricsQueryParams` rather
+ *  than a copy, for the reason given there. */
+export type MetricsSystemParams = MetricsQueryParams;
+
+/** `GET /api/v1/metrics/query` — R8.3's first half: the query-side PromQL
+ *  surface, whose catalogue is the per-query (top-N) rollups plus the derived
+ *  cache-hit ratio (`api/openapi.yaml:1236`).
+ *
+ *  The pgbouncer families are *not* in this route's catalogue — they are
+ *  catalogued under `/metrics/system` — so a page that wants pooler metrics
+ *  calls `fetchMetricsSystem`, not this one. Both fetchers exist because the
+ *  contract publishes both routes and R10.1's rule is one fetcher per route. */
+export async function fetchMetricsQuery(
+  cfg: ClientConfig,
+  params: MetricsQueryParams,
+  opts: FetchOptions = {},
+): Promise<PromQLQueryResponse> {
+  if (cfg.source === "fixture") {
+    // Params ignored on this arm, as every fixture arm ignores them: one
+    // fixture per route, and there is no `testdata/api/metrics-query.json` —
+    // fixtures.ts composes both from the published examples
+    // (`api/openapi.yaml:1254-1263` here, `api/openapi.yaml:1374-1384` for the
+    // system half), which is the inlined-example pattern `client.test.ts`
+    // documents for `QuerySeriesEnvelope` until the Go side mints the files.
+    await delay(cfg);
+    return FIXTURE_METRICS_QUERY;
+  }
+  const json = await getJSON(cfg, `/api/v1/metrics/query${search(params)}`, opts);
+  return parsePromQLQueryResponse(json);
+}
+
+/** `GET /api/v1/metrics/system` — R8.3's second half: R9.7's system family,
+ *  which is R5.2's DB metric set plus the parsed `cnpg_*` values re-exported
+ *  under `pgsi_` (`api/openapi.yaml:1357-1359`).
+ *
+ *  This is the route the Poolers page (R10.11) reads its charts from: the four
+ *  `pgbouncer_pools_*` and five `pgbouncer_stats_total_*` families R6.1/R6.3
+ *  name are in this route's `x-promql-catalogue` at
+ *  `api/openapi.yaml:1320-1323` and `api/openapi.yaml:1334-1338`, not in
+ *  `/metrics/query`'s. */
+export async function fetchMetricsSystem(
+  cfg: ClientConfig,
+  params: MetricsSystemParams,
+  opts: FetchOptions = {},
+): Promise<PromQLQueryResponse> {
+  if (cfg.source === "fixture") {
+    // Params ignored on this arm, same reason as the route above.
+    await delay(cfg);
+    return FIXTURE_METRICS_SYSTEM;
+  }
+  const json = await getJSON(cfg, `/api/v1/metrics/system${search(params)}`, opts);
+  return parsePromQLQueryResponse(json);
 }
 
 export class ApiError extends Error {

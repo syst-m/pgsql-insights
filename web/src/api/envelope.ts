@@ -33,10 +33,10 @@ import {
   type FleetResponse,
   type Meta,
   type PoolerView,
-  type QueryDetailView,
-  type QueryResponse,
-  type QuerySeries,
-  type QueryView,
+  type PromQLQueryResponse, type PromQLResult,
+  type PromQLSeries, type QueryDetailView,
+  type QueryResponse, type QuerySeries,
+  type QueryView, type SamplePair,
   type ScorecardView,
   type SessionView,
   type TagView,
@@ -354,7 +354,7 @@ export function parseQueryView(raw: unknown): QueryView {
  *
  *  The inherited half is checked by `parseQueryView`, not restated. The dto
  *  embeds `QueryView` in `QueryDetailView` (queries.go:241) and the TS mirror
- *  extends it (types.ts:591), so the six identity fields and the eight
+ *  extends it (web/src/api/types.ts:591), so the six identity fields and the eight
  *  `LoadColumns` get exactly the checks the list route applies to them — one
  *  copy of the field list, which is R16.8's whole point.
  *
@@ -469,7 +469,7 @@ function checkQuerySeriesPoint(raw: unknown, where: string, index: number): void
 /** Check one `/insights/tags` row and name it in the error.
  *
  *  The mirror of `dto.TagView` (queries.go:540), and the parser `fetchTags`'s
- *  http arm needs so that arm stops casting: `fixtures.ts:121` has typed the
+ *  http arm needs so that arm stops casting: `web/src/api/fixtures.ts:121` has typed the
  *  tags fixture `Envelope<TagView>` since the fixture landed, and
  *  `parseEnvelope(json, parseTagView)` is what makes the live arm return the type
  *  the fixture arm already returns. That is R16.8's point applied to the client:
@@ -560,7 +560,7 @@ export function parseTagView(raw: unknown): TagView {
 /** Check one `/insights/databases` row and name it in the error.
  *
  *  The first of the three `dto/dimensions.go` parsers, and the last published row
- *  type to get one. `types.ts:924` has had the type and `fixtures.ts:152` the
+ *  type to get one. `web/src/api/types.ts:924` has had the type and `web/src/api/fixtures.ts:152` the
  *  fixture since the fixture set landed, and `api/openapi.yaml:2012` has carried
  *  `x-status: implemented` since the Go handler did — but `parseEnvelope` had no
  *  parser for the payload, so the route's only client-side type check was the
@@ -637,7 +637,7 @@ export function parseDatabaseView(raw: unknown): DatabaseView {
  *  three dimensions.go parsers: the fields Go declares non-`omitempty` and stop
  *  (dimensions.go:93-104 — `userName` :95, the embedded `LoadColumns` :98,
  *  `lockWaitMs` :102). `dto.UserView.UserName` is `usename`, and the header at
- *  dimensions.go:91-92 keeps the two spellings apart on purpose — types.ts:935
+ *  dimensions.go:91-92 keeps the two spellings apart on purpose — web/src/api/types.ts:935
  *  mirrors the Go, not the page's word for it, so a parser that checked `user`
  *  here would be a second contract and the first rename would break it. */
 export function parseUserView(raw: unknown): UserView {
@@ -1012,7 +1012,7 @@ export function parseTerminateResponse(raw: unknown): TerminateResponse {
 }
 
 /** Check one row of R3.1's presence report — `ExtensionPresenceView` at
- *  types.ts:546, `dto/queries.go:270` as of `e4ea88c`.
+ *  web/src/api/types.ts:546, `dto/queries.go:270` as of `e4ea88c`.
  *
  *  `installed` is the only place the third state lives, and the reason `null` is a
  *  contract error here rather than the not-known encoding: the Go field is `*bool`
@@ -1057,7 +1057,7 @@ export function parseExtensionPresenceView(raw: unknown): ExtensionPresenceView 
 /** Check the body of `GET /api/v1/insights/queries` — the third named, non-envelope
  *  body this file validates, after `web/src/api/envelope.ts:672` (`parseActiveQueriesResponse`) and
  *  `web/src/api/envelope.ts:719` (`parseTerminateResponse`). The route's body is `dto.QueriesResponse`
- *  (`api/openapi.yaml:3596`), which replaced the `QueriesEnvelope` alias over
+ *  (`api/openapi.yaml:4502`), which replaced the `QueriesEnvelope` alias over
  *  `dto.Envelope[dto.QueryView]` because "a route with a named struct has a name
  *  already, so keeping both would be two names for one body".
  *
@@ -1115,6 +1115,130 @@ export function parseErrorBody(json: unknown): ErrorDetail | null {
   };
 }
 
+/* ── the PromQL pair (R8.3) ───────────────────────────────────────────────── */
+
+/** Parse the body of `GET /api/v1/metrics/query` or `GET /api/v1/metrics/system`.
+ *
+ *  One parser for both routes because the Go side publishes one type for both
+ *  (`internal/api/promql.go:98`, whose docblock at `internal/api/promql.go:94-97`
+ *  gives the reason: "a second type with the same fields would be a second name
+ *  for one shape"); `client.ts`'s two fetchers differ only in the path they
+ *  request. This is the runtime half of the R16.8 pin the way `parseQuerySeries`
+ *  is for `series.go` — `types.ts` declares the shape, this function is what
+ *  makes a payload that does not match it a thrown `ContractError` rather than
+ *  `undefined` on a page.
+ *
+ *  `null` is a legal body and is returned, not defaulted: the Go field is
+ *  `*PromQLResult` (`internal/api/promql.go:103`) and its own docblock says an
+ *  error answer carries no result at all. A *missing* key is not legal — the
+ *  field has no `omitempty` — so that is the throw. */
+export function parsePromQLQueryResponse(raw: unknown): PromQLQueryResponse {
+  if (!isRecord(raw)) {
+    throw new ContractError(
+      `expected a PromQLQueryResponse object from the API, got ${typeName(raw)}`,
+    );
+  }
+  // Field order is the Go struct's (`internal/api/promql.go:98-104`), so a
+  // failure names the first field the server would have written wrong.
+  const { promqlResult } = raw;
+  if (promqlResult === null) return { promqlResult: null };
+  if (promqlResult === undefined) {
+    throw new ContractError(
+      "PromQLQueryResponse.promqlResult is missing, expected an object or null",
+    );
+  }
+  return { promqlResult: parsePromQLResult(promqlResult) };
+}
+
+/** The `promqlResult` object: a `resultType` plus the polymorphic `result`.
+ *
+ *  Go holds the body as `json.RawMessage` (`internal/api/promql.go:120`) and the
+ *  schema narrows it to `oneOf: [array of PromQLSeries, number, string]`
+ *  (`api/openapi.yaml:4081-4086`); `types.ts` mirrors that union, and this is the
+ *  check that the mirror is honest — anything else is a contract break, not a
+ *  shape to be forgiving about. */
+function parsePromQLResult(raw: unknown): PromQLResult {
+  if (!isRecord(raw)) {
+    throw new ContractError(`expected a PromQLResult object, got ${typeName(raw)}`);
+  }
+  const { resultType, result } = raw;
+  if (typeof resultType !== "string") {
+    throw new ContractError(
+      `PromQLResult.resultType is ${typeName(resultType)}, expected string`,
+    );
+  }
+  if (Array.isArray(result)) {
+    return { resultType, result: result.map((s, i) => parsePromQLSeries(s, i)) };
+  }
+  if (typeof result === "number" || typeof result === "string") {
+    return { resultType, result };
+  }
+  throw new ContractError(
+    `PromQLResult.result is ${typeName(result)}, expected an array of series, a number or a string`,
+  );
+}
+
+/** One series: a label set plus whichever sample field its result type uses.
+ *  `metric` is required (`internal/api/promql.go:129`); `value` and `values` are
+ *  both `omitempty` (`internal/api/promql.go:134`, `internal/api/promql.go:136`)
+ *  so each is checked only when present, which is the pair
+ *  `TestPromQLSeriesMarshalsPerResultType` pins from the Go side. */
+function parsePromQLSeries(raw: unknown, index: number): PromQLSeries {
+  if (!isRecord(raw)) {
+    throw new ContractError(`PromQL result[${index}] is ${typeName(raw)}, expected an object`);
+  }
+  const { metric, value, values } = raw;
+  if (!isRecord(metric)) {
+    throw new ContractError(
+      `PromQL result[${index}].metric is ${typeName(metric)}, expected an object of string labels`,
+    );
+  }
+  // Every label value is a string in Go (`map[string]string`,
+  // `internal/api/promql.go:129`), so the copy is per-key checked rather than
+  // cast: a number in the JSON means the server stopped quoting label values,
+  // which is the same class of break as a renamed tag.
+  const labels: Record<string, string> = {};
+  for (const [key, v] of Object.entries(metric)) {
+    if (typeof v !== "string") {
+      throw new ContractError(
+        `PromQL result[${index}].metric.${key} is ${typeName(v)}, expected string`,
+      );
+    }
+    labels[key] = v;
+  }
+  const series: PromQLSeries = { metric: labels };
+  if (value !== undefined) {
+    series.value = parseSamplePair(value, `result[${index}].value`);
+  }
+  if (values !== undefined) {
+    if (!Array.isArray(values)) {
+      throw new ContractError(
+        `PromQL result[${index}].values is ${typeName(values)}, expected an array of sample pairs`,
+      );
+    }
+    series.values = values.map((p, i) => parseSamplePair(p, `result[${index}].values[${i}]`));
+  }
+  return series;
+}
+
+/** The `[unix_seconds, "value"]` tuple (`internal/api/promql.go:146`,
+ *  `api/openapi.yaml:4120`). Go marshals a struct into this array; here the array
+ *  *is* the type, so the check is length and element types. The value stays a
+ *  `string`, not a `number` — see the note on `SamplePair` in `types.ts`. */
+function parseSamplePair(raw: unknown, where: string): SamplePair {
+  if (!Array.isArray(raw) || raw.length !== 2) {
+    throw new ContractError(`PromQL ${where} is ${typeName(raw)}, expected a [timestamp, value] pair`);
+  }
+  const [timestamp, value] = raw;
+  if (typeof timestamp !== "number") {
+    throw new ContractError(`PromQL ${where}[0] is ${typeName(timestamp)}, expected number`);
+  }
+  if (typeof value !== "string") {
+    throw new ContractError(`PromQL ${where}[1] is ${typeName(value)}, expected string`);
+  }
+  return [timestamp, value];
+}
+
 /** The presentation extras a row can carry that the wire does not send yet.
  *
  * `metrics` and `topFinding` are Phase 5's R9 contract and Phase 6's insight
@@ -1151,7 +1275,7 @@ export function toFleetResponse(env: Envelope<ClusterView>, extras: Record<strin
  *  endpoint costs a row parser and a builder, not a new shape family.
  *
  *  `pgStatStatements` is the second parameter for the same reason `toFleetResponse`
- *  takes `extras`: `Envelope<T>` is `data` + `meta` and "nothing else" (types.ts:165),
+ *  takes `extras`: `Envelope<T>` is `data` + `meta` and "nothing else" (web/src/api/types.ts:165),
  *  and a per-route key beside `data` belongs to the route, not to the shared shell.
  *  The default of `[]` keeps the envelope-only call sites — `emptyEnvelope`, the
  *  fixture before its `-update`, every test that builds a page from an envelope
@@ -1201,8 +1325,9 @@ function rowsServed<T>(source: BannerSource<T>): number {
  *  above a table of queries. That count is dated to the fix rather than kept
  *  current: the list below is the half that grows as pages land, and `TAG_NOUN`
  *  is its fourth entry while the three `dimensions.go` nouns below it are its
- *  fifth, sixth and seventh — added with the pages that consume them, which is
- *  what "grows as pages land" means in practice.
+ *  fifth, sixth and seventh, and `POOLER_NOUN` and `ALERT_NOUN` are its eighth
+ *  and ninth — each added with the page that consumes it, which is what "grows
+ *  as pages land" means in practice.
  *
  *  `CLUSTER_NOUN` is the parameter's default so every pre-existing call site —
  *  `Fleet.tsx`, `StatePanel.test.tsx`, and the whole `partialBanner` suite in
@@ -1215,8 +1340,8 @@ export const SESSION_NOUN: BannerNoun = { one: "session", many: "sessions" };
 export const TAG_NOUN: BannerNoun = { one: "tag", many: "tags" };
 // The three R3.7 rollup pages' nouns. `USER_NOUN` is "user"/"users" rather than
 // "role"/"roles" because the page's title is `routes.ts:253`'s "Users" and the
-// row field is `UserView.userName` (`types.ts:935`); R3.2's `rolname` is the
-// Postgres spelling and `client.ts:771-773` is the record of which one the
+// row field is `UserView.userName` (`web/src/api/types.ts:935`); R3.2's `rolname` is the
+// Postgres spelling and `web/src/api/client.ts:771-773` is the record of which one the
 // product uses where.
 export const DATABASE_NOUN: BannerNoun = { one: "database", many: "databases" };
 export const USER_NOUN: BannerNoun = { one: "user", many: "users" };
@@ -1224,6 +1349,14 @@ export const CLIENT_ADDRESS_NOUN: BannerNoun = {
   one: "client address",
   many: "client addresses",
 };
+
+// R10.11's and R10.26's nouns, added with the pages that consume them.
+// `ALERT_NOUN` counts *alerts*, not rules: the Alerts surface's subject is the
+// firing/pending set (R10.26), and the rule count is a different number — the
+// 16 in `chart/templates/prometheusrule.yaml` — so the noun that counts the
+// rows has to be the one the rows are.
+export const POOLER_NOUN: BannerNoun = { one: "pooler", many: "poolers" };
+export const ALERT_NOUN: BannerNoun = { one: "alert", many: "alerts" };
 
 /** R10.22's banner sentence, composed from the response rather than read from a
  *  `partial` key the API does not emit.

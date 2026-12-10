@@ -1,5 +1,5 @@
 /* The System Insights page — R10.10's cluster page (requirements.md:423), the
- * eleventh of R10.3's fourteen (web/src/routes.ts:281-291), and the only one of
+ * eleventh of R10.3's fourteen (web/src/routes.ts:283-293), and the only one of
  * the fourteen whose Phase has not started.
  *
  * ── what it renders, and from what ──────────────────────────────────────────
@@ -166,7 +166,7 @@ export interface MetricGroup {
   key: MetricGroupKey;
   /** The tab label: the requirement's own word for the family, so the tab strip
    *  can be checked against R5.2/R5.3 by reading it (the same rule
-   *  `web/src/routes.ts:138-139` applies to nav labels). */
+   *  `web/src/routes.ts:140-141` applies to nav labels). */
   label: string;
   /** The measures the group's chart will plot, copied from the requirement's
    *  parenthetical where it has one. Stated now so the commit that draws a chart
@@ -449,7 +449,7 @@ export function SystemInsightsPage(props: SystemInsightsPageProps): ReactElement
   // `unavailable` and `partial` render as a banner over the body and `ready`
   // renders the body alone: R10.12's rule that the two warning states are a
   // banner over real content rather than a replacement for it
-  // (`web/src/components/StatePanel.tsx:603-604` says so for the pair). Here the
+  // (`web/src/components/StatePanel.tsx:655-656` says so for the pair). Here the
   // content is the inventory the requirement states, and the banner is the
   // sentence that says why none of it has numbers.
   const options = compareOptions(cluster);
@@ -547,7 +547,7 @@ function PageHeader({
 /** The URL names no cluster, or names one that is not a namespace/name pair.
  *
  *  Same shape as `web/src/pages/WaitEvents.tsx:251-256`'s `NoCluster`, with this
- *  route's sentence: R10.10's page is per-cluster (`web/src/routes.ts:288`'s
+ *  route's sentence: R10.10's page is per-cluster (`web/src/routes.ts:290`'s
  *  `scope: "cluster"`), because R5.1's cards and R5.7's instances are both
  *  computed per cluster and neither has a fleet-wide form. */
 function NoCluster({ state, onPatch }: SystemInsightsPageProps): ReactElement {

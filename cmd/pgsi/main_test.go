@@ -45,21 +45,28 @@ func (e errString) Error() string { return string(e) }
 // The assertion is a sorted name list rather than a count, because a count is the
 // weaker instrument: `len == 10` passes if a collector is registered twice and
 // one is missing, and NewRegistry itself rejects duplicates, so the only failure
-// the count can hide is a wrong name. Naming all ten means a constructor that
-// changes its Descriptor.Name, or a collector added without this test being
-// updated, fails here.
+// the count can hide is a wrong name. Naming every name in both shapes — two in the
+// first, twelve in the second — means a constructor that changes its Descriptor.Name,
+// or a collector added without this test being updated, fails here.
 //
 // It is one test with two sub-shapes rather than two tests because the pair is the
 // contract: the interesting property is the delta between them, and putting them
 // in one function makes the delta the thing a reader compares.
 func TestNewRegistryShapes(t *testing.T) {
-	const wantPoolerOnly = "pooler"
+	// Shape 1's set: the two collectors that need no opener. k8s-events joins
+	// pooler here because NewEventsCollector takes an EventsFetch, not an
+	// SQLOpener (internal/collector/events.go:154), and kc.GetDirect is its
+	// production implementation exactly as main.go:1251-1253 promises for the S5
+	// one — so it belongs to this shape, and the delta between the two shapes is
+	// still "what needs an opener".
+	wantNoOpener := []string{collector.CollectorK8sEvents, collector.CollectorPooler}
 
 	wantSQL := []string{
 		collector.CollectorActivity,
 		collector.CollectorBloat,
 		collector.CollectorDatabase,
 		collector.CollectorIO,
+		collector.CollectorK8sEvents,
 		collector.CollectorLocks,
 		collector.CollectorPooler,
 		collector.CollectorPoolerClients,
@@ -70,29 +77,53 @@ func TestNewRegistryShapes(t *testing.T) {
 	}
 	sort.Strings(wantSQL)
 
-	// Shape 1: no opener. The pooler alone — which is the registry the binary had
-	// before the driver existed, kept reachable so a process with no clientset
-	// (D9's `api` role, or --discover=false) still has the same set it had then.
+	// Shape 1: no opener. The two non-opener collectors — pooler plus the S11 one
+	// that shares its fetch — which is the registry the binary had before the
+	// driver existed, plus k8s-events, kept reachable so a process with no
+	// clientset (D9's `api` role, or --discover=false) still has what it had then.
 	t.Run("nil opener", func(t *testing.T) {
 		reg, err := newRegistry((*kube.Client)(nil), nil, collector.Overrides{}, collector.SQLConfig{})
 		if err != nil {
 			t.Fatalf("newRegistry(nil opener): %v", err)
 		}
 		entries := reg.Enabled()
-		if len(entries) != 1 {
-			t.Fatalf("len(Enabled()) = %d, want 1:\n %+v", len(entries), entries)
+		got := make([]string, 0, len(entries))
+		for _, e := range entries {
+			got = append(got, e.Desc.Name)
 		}
-		if entries[0].Desc.Name != wantPoolerOnly {
-			t.Errorf("Enabled()[0].Desc.Name = %q, want %q", entries[0].Desc.Name, wantPoolerOnly)
+		sort.Strings(got)
+		if len(got) != len(wantNoOpener) {
+			t.Fatalf("len(Enabled()) = %d, want %d\ngot  %v\nwant %v", len(got), len(wantNoOpener), got, wantNoOpener)
 		}
-		if entries[0].Desc.Source != collector.SourcePoolerMetrics {
-			t.Errorf("Enabled()[0].Desc.Source = %q, want %q (S5)", entries[0].Desc.Source, collector.SourcePoolerMetrics)
+		for i := range got {
+			if got[i] != wantNoOpener[i] {
+				t.Errorf("registered names differ at %d: got %v, want %v", i, got, wantNoOpener)
+				break
+			}
+		}
+		// The sources too, not just the names. An entry registered under
+		// CollectorPooler with SourceK8sEvents passes the name list and hands the
+		// scheduler the wrong source filter (scheduler.go:858), which a
+		// names-only comparison cannot see.
+		wantSources := map[string]collector.SourceID{
+			collector.CollectorPooler:    collector.SourcePoolerMetrics,
+			collector.CollectorK8sEvents: collector.SourceK8sEvents,
+		}
+		for _, e := range entries {
+			w, ok := wantSources[e.Desc.Name]
+			if !ok {
+				t.Errorf("Enabled() returned an entry named %q, which this shape does not expect", e.Desc.Name)
+				continue
+			}
+			if e.Desc.Source != w {
+				t.Errorf("%s Desc.Source = %q, want %q", e.Desc.Name, e.Desc.Source, w)
+			}
 		}
 	})
 
-	// Shape 2: an opener. All eleven — the nine §3.3 SQL collectors plus the two
-	// pooler names, because pooler-clients needs an opener (SHOW CLIENTS is a
-	// psql round-trip) and so belongs to this shape rather than to shape 1.
+	// Shape 2: an opener. All twelve — shape 1's two plus the nine §3.3 SQL
+	// collectors, because pooler-clients needs an opener (SHOW CLIENTS is a psql
+	// round-trip) and so belongs to this shape rather than to shape 1.
 	t.Run("with opener", func(t *testing.T) {
 		reg, err := newRegistry((*kube.Client)(nil), fakeSQLOpener{}, collector.Overrides{}, collector.SQLConfig{})
 		if err != nil {
@@ -122,16 +153,22 @@ func TestNewRegistryShapes(t *testing.T) {
 //
 // Both cases run against the opener-less registry on purpose. An interval
 // override for "pooler" is the one override that is valid in both shapes, so
-// testing it on the one-collector registry isolates the override plumbing from the
+// testing it on the smallest registry isolates the override plumbing from the
 // registration set that TestNewRegistryShapes covers.
+//
+// The disable case names both of that registry's collectors. Disabling "pooler"
+// alone leaves k8s-events registered, so an empty-Enabled assertion needs the
+// second name in the same flag value — and that is the R2.3 flag's own shape
+// anyway ("--disable-collector=a,b" is a list), so the test exercises the
+// two-entry list rather than a single-entry one.
 func TestNewRegistryAppliesOverrides(t *testing.T) {
-	disabled := collector.Overrides{Disabled: []string{collector.CollectorPooler}}
+	disabled := collector.Overrides{Disabled: []string{collector.CollectorPooler, collector.CollectorK8sEvents}}
 	reg, err := newRegistry((*kube.Client)(nil), nil, disabled, collector.SQLConfig{})
 	if err != nil {
 		t.Fatalf("newRegistry(disabled): %v", err)
 	}
 	if got := reg.Enabled(); len(got) != 0 {
-		t.Errorf("Enabled() with pooler disabled = %+v, want empty", got)
+		t.Errorf("Enabled() with pooler and k8s-events disabled = %+v, want empty", got)
 	}
 
 	interval := collector.Overrides{Intervals: map[string]time.Duration{
@@ -142,11 +179,22 @@ func TestNewRegistryAppliesOverrides(t *testing.T) {
 		t.Fatalf("newRegistry(interval override): %v", err)
 	}
 	entries := reg.Enabled()
-	if len(entries) != 1 {
-		t.Fatalf("len(Enabled()) = %d, want 1", len(entries))
+	if len(entries) != 2 {
+		t.Fatalf("len(Enabled()) = %d, want 2 (pooler and k8s-events; the override disables neither)", len(entries))
 	}
-	if entries[0].Interval != 90*time.Second {
-		t.Errorf("Entry.Interval = %v, want 90s (R2.3's --interval.pooler override)", entries[0].Interval)
+	// Both entries are checked, not the first: the override names one collector,
+	// and the other one keeping its declared default is the half of R2.3 that an
+	// entries[0] assertion cannot see (Enabled()'s order is registry.go's, not a
+	// contract this test can rely on).
+	for _, e := range entries {
+		want := collector.K8sEventsInterval
+		if e.Desc.Name == collector.CollectorPooler {
+			want = 90 * time.Second
+		}
+		if e.Interval != want {
+			t.Errorf("%s Entry.Interval = %v, want %v (R2.3's --interval.pooler override, and no override for the other)",
+				e.Desc.Name, e.Interval, want)
+		}
 	}
 }
 

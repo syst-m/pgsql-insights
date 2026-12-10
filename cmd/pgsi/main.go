@@ -735,7 +735,7 @@ func runServe(args []string) int {
 		// action route disagreeing about which instance a pid lives on.
 		if e, ok := reg.Get(collector.CollectorActivity); ok {
 			if ac, ok := e.Col.(*collector.ActivityCollector); ok {
-				src := newActivitySource(ac, opener, sqlCfg, targetResolver(disc))
+				src := newActivitySource(ac, opener, sqlCfg, targetResolver(disc, kc.RestConfig().Host))
 				cfg.ActiveQueries = src
 				cfg.Terminate = src
 			}
@@ -876,7 +876,7 @@ func runServe(args []string) int {
 		if pr, ok := bundle.sink.(collector.ProbeReader); ok {
 			cfg.ExtensionPresence = api.NewProbePresenceSource(pr,
 				func(namespace, cluster string) (collector.Target, bool) {
-					for _, t := range collectTargets(disc.Inventory()) {
+					for _, t := range collectTargets(disc.Inventory(), kc.RestConfig().Host) {
 						if t.Namespace == namespace && t.Cluster == cluster {
 							return t, true
 						}
@@ -890,7 +890,7 @@ func runServe(args []string) int {
 		// exporting, and one that scaled in stops, with no resync plumbing in the
 		// scheduler beyond calling the func again.
 		go func() {
-			schedDone <- sched.Run(ctx, func() []collector.Target { return collectTargets(disc.Inventory()) })
+			schedDone <- sched.Run(ctx, func() []collector.Target { return collectTargets(disc.Inventory(), kc.RestConfig().Host) })
 		}()
 		// R3.14's retention loop, on the same ctx as the other two loops. This is
 		// Purge's first non-test caller: the function existed with 12 tests in
@@ -1252,9 +1252,10 @@ func openStoreFile(path string, cfg store.Config) (sinkBundle, error) {
 // adapter". That is what the first argument below is: a method value, no adapter,
 // exactly as promised.
 //
-// The remaining three of §3.3's thirteen — progress, instance-metrics (S3) and
-// k8s-events (S4) — have no file yet, so there is nothing to construct; see
-// targets.go for why their targets are not produced either.
+// Two of §3.3's thirteen — progress and instance-metrics (S3) — still have no
+// file; see targets.go for why their targets are not produced either. The third
+// name that list carried, k8s-events, is constructed below, and it is S11, not
+// the S4 that sentence called it (requirements.md:349's ruling, collector.go:150).
 //
 // The overrides argument is built from argv now, by runServe's scanArgs. The
 // paragraph this replaces said it was "empty rather than built from argv, and that
@@ -1279,7 +1280,16 @@ func newRegistry(kc *kube.Client, opener collector.SQLOpener, ov collector.Overr
 	if err != nil {
 		return nil, err
 	}
-	collectors := []collector.Collector{pooler}
+	// The same method value, a second time. events.go:90-112's EventsFetch names
+	// kube.Client.GetDirect (client.go:300) as its production implementation too,
+	// and the gap that comment records — GetDirect sends no bearer token, which
+	// §3.2's S11 row's "RBAC read on `events`" needs — is an internal/kube fix,
+	// not something a call site can work around.
+	events, err := collector.NewEventsCollector(kc.GetDirect, collector.EventsConfig{})
+	if err != nil {
+		return nil, err
+	}
+	collectors := []collector.Collector{pooler, events}
 
 	// The nine §3.3 SQL collectors plus pooler-clients ride the opener — ten
 	// constructors in the append below — and the nil check is the reason the

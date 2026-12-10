@@ -16,11 +16,13 @@ import {
   FIXTURE_CLIENT_ADDRESSES,
   FIXTURE_DATABASES,
   FIXTURE_FLEET,
+  FIXTURE_POOLERS,
   FIXTURE_QUERY_DETAIL,
   FIXTURE_QUERIES,
   FIXTURE_TAGS,
   FIXTURE_USERS,
 } from "./api/fixtures";
+import { FIXTURE_ALERTS } from "./pages/Alerts";
 import { FULL_SYSTEM_ENVELOPE } from "./pages/SystemInsights";
 import {
   ROUTES,
@@ -133,7 +135,7 @@ const IMPLEMENTED: ReadonlyArray<{ page: Page; location: string; fixture: unknow
     fixture: FIXTURE_ACTIVE_QUERIES,
     heading: "Wait Events",
   },
-  // R3.7's by-database rollup, mounted by the `routes.ts:258` `component:` flip
+  // R3.7's by-database rollup, mounted by the `web/src/routes.ts:260` `component:` flip
   // that followed `9b1c6fa` (A4's three `dimensions.go` fetchers). Its props are
   // `DatabasesPageProps` (`Databases.tsx:105`) --
   // `PageProps<Envelope<DatabaseView>>` plus an optional `extensionInstalled`,
@@ -174,7 +176,7 @@ const IMPLEMENTED: ReadonlyArray<{ page: Page; location: string; fixture: unknow
     fixture: FIXTURE_CLIENT_ADDRESSES,
     heading: "Client Addresses",
   },
-  // R10.10's system page, mounted by the `routes.ts:299` `component:` flip that
+  // R10.10's system page, mounted by the `web/src/routes.ts:301` `component:` flip that
   // followed `ca0915b`. Its props are `SystemInsightsPageProps`
   // (`SystemInsights.tsx:397`) -- `PageProps<Envelope<SystemGroupView>>` -- so
   // the payload is the page's own exported envelope rather than FIXTURE_FLEET;
@@ -184,6 +186,30 @@ const IMPLEMENTED: ReadonlyArray<{ page: Page; location: string; fixture: unknow
     location: `/c/${CLUSTER}/system`,
     fixture: FULL_SYSTEM_ENVELOPE,
     heading: "System Insights",
+  },
+  // R10.11's pooler page, mounted by the `web/src/routes.ts:317` `component:` flip that
+  // shipped this page. `PoolersPageProps` (`Poolers.tsx:274`) is
+  // `PageProps<Envelope<PoolerView>>` plus an optional `metricsOverride`
+  // (`Poolers.tsx:285`) — the route's two legs (the pooler list and R8.3's
+  // system-metrics query) have two payload types, so `fixtureOverride` carries
+  // the envelope and `metricsOverride` would carry the `PromQLQueryResponse`.
+  // With it unset the page reads the fetched metrics and renders the charts the
+  // same way it does when the fetch answers for any other page.
+  {
+    page: "poolers",
+    location: `/c/${CLUSTER}/poolers`,
+    fixture: FIXTURE_POOLERS,
+    heading: "Poolers",
+  },
+  // R10.26's alerts surface. Its payload is `AlertsResponse`
+  // (`Alerts.tsx:294`), not an `Envelope` — `PromQLQueryResponse` has no `meta`
+  // to wrap — so the entry carries the page's own derived fixture, the same
+  // pattern the `system` entry two above uses for `FULL_SYSTEM_ENVELOPE`.
+  {
+    page: "alerts",
+    location: `/c/${CLUSTER}/alerts`,
+    fixture: FIXTURE_ALERTS,
+    heading: "Alerts",
   },
 ];
 
