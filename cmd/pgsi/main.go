@@ -613,7 +613,7 @@ func runServe(args []string) int {
 		return 2
 	}
 
-	cfg := api.Config{Listen: *sf.listen, ShutdownTimeout: *sf.shutdown, ServeUI: sf.serveUI, Auth: authz, Log: log, Actions: actions}
+	cfg := api.Config{Listen: *sf.listen, ShutdownTimeout: *sf.shutdown, ServeUI: sf.serveUI, Auth: authz, Log: log, Actions: actions, System: sourcedSystem(*sf.prometheusURL), SystemMetric: sourcedSystem(*sf.prometheusURL)}
 
 	// --- CORS (R8.9) -----------------------------------------------------
 	// An empty allow-list leaves cfg.CORS nil, which cors.go treats as "no CORS
@@ -1389,4 +1389,36 @@ func splitList(s string) []string {
 		}
 	}
 	return out
+}
+
+// sourcedSystem is R5.3's metrics source, mounted on both system routes (A3's S236).
+//
+// 50e25ac added `internal/api/system_source.go:189`'s NewSourcedSystem and never
+// mounted it, so `internal/api/server.go:292`'s System and
+// `internal/api/server.go:303`'s SystemMetric stayed nil and the two routes answered
+// through `internal/api/system.go:187`'s emptySystemSource and
+// `internal/api/system_metric.go:159`'s emptySystemMetricSource — `data: []` on both.
+//
+// The tier is not chosen here. `internal/api/system_source.go:203-214`'s precedence is
+// R5.3's own — S7 when PrometheusURL is set, metrics.k8s.io when only MetricsAPIURL is,
+// degraded-with-a-note when neither — and handing it the flag value is what lets that
+// rule answer: with --prometheus-url the route serves tier 1's four evaluated families,
+// without it tier 3's four nulls, which is the answer R5.3's "Never render a blank chart
+// without saying why" asks for and `data: []` is not.
+//
+// MetricsAPIURL stays empty because nothing in this binary configures tier 2:
+// `internal/api/system_source.go:152-156` documents empty as "the API is not configured,
+// which is the common case" (metrics-server is optional on every distribution), so
+// deriving `https://<api-server>/apis/metrics.k8s.io/v1beta1` from the kube host would
+// claim a source the deployment may not have. A --metrics-api-url flag is the follow-up
+// that makes tier 2 reachable; until then the chain this binary resolves is
+// S7 -> degraded.
+//
+// Called twice, once per field, because api.Config declares two fields and
+// NewSourcedSystem returns one value. The alternative — one local on a line of its own —
+// would shift every line below :616 in this file, and :616 is cited from eight files
+// (70 cites into lines below it), six of those files outside this slot's pathspec. A
+// stateless second instance is cheaper than seventy retargeted cites.
+func sourcedSystem(prometheusURL string) *api.SourcedSystem {
+	return api.NewSourcedSystem(api.SystemSourceConfig{PrometheusURL: prometheusURL})
 }
