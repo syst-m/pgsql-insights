@@ -162,6 +162,8 @@ func TestRouteTable(t *testing.T) {
 		"GET /api/v1/insights/queries/series",
 		"GET /api/v1/insights/queries/{fingerprint}",
 		"GET /api/v1/insights/queries/{fingerprint}/plans",
+		"GET /api/v1/insights/system/{metric}",
+		"GET /api/v1/insights/system",
 		"GET /api/v1/insights/tags",
 		"GET /api/v1/insights/users",
 		"GET /api/v1/metrics/query",
@@ -188,16 +190,16 @@ func TestRouteTable(t *testing.T) {
 	}
 
 	// The constant-resolution case, called out separately because it is the one
-	// a grep-based generator gets wrong. Fifteen of the twenty-eight distinct paths
-	// in `want` are registered as a method concatenated onto a path constant
-	// — thirteen in server.go (ActiveQueriesPath, SessionsTerminatePath,
+	// a grep-based generator gets wrong. Seventeen of the thirty distinct paths in
+	// `want` are registered as a method concatenated onto a path constant —
+	// fifteen in server.go (ActiveQueriesPath, SessionsTerminatePath,
 	// ClusterDetailPath, QueriesPath, QuerySeriesPath, QueryDetailPath,
-	// QueryPlansPath, TagsPath, PoolersPath, PoolerDetailPath, DatabasesPath,
-	// UsersPath and ClientAddressPath) and two in promql.go (QueryMetricsPath and
-	// SystemMetricsPath, each registered twice, GET and POST) — and this loop names
-	// all fifteen. The other thirteen are plain strings, which the `want`
-	// comparison above already pins; this loop exists for the fifteen a text-only
-	// generator would read as `"GET "`.
+	// QueryPlansPath, SystemPath, SystemMetricPath, TagsPath, PoolersPath,
+	// PoolerDetailPath, DatabasesPath, UsersPath and ClientAddressPath) and two in
+	// promql.go (QueryMetricsPath and SystemMetricsPath, each registered twice, GET
+	// and POST) — and this loop names all seventeen. The other thirteen are plain
+	// strings, which the `want` comparison above already pins; this loop exists for
+	// the seventeen a text-only generator would read as `"GET "`.
 	//
 	// The comment here used to say "five of these paths", and name
 	// GET /api/v1/metrics/query as "the control — it is a literal in promql.go".
@@ -209,7 +211,8 @@ func TestRouteTable(t *testing.T) {
 	// "all nine" that sentence carried was stale in the same way: the loop below it
 	// had ten entries, and the poolers commit's two server.go registrations
 	// (PoolersPath, PoolerDetailPath) make it twelve; R3.7's three (DatabasesPath,
-	// UsersPath, ClientAddressPath) make it fifteen. Counted with
+	// UsersPath, ClientAddressPath) make it fifteen, R5.3's SystemPath makes it
+	// sixteen and R8.2's SystemMetricPath makes it seventeen. Counted with
 	// `grep -o 'mux.HandleFunc("[A-Z]* "+[A-Za-z]*' internal/api/server.go | sort`
 	// rather than carried forward.
 	for _, s := range []string{
@@ -222,6 +225,8 @@ func TestRouteTable(t *testing.T) {
 		"GET /api/v1/insights/queries/series",
 		"GET /api/v1/insights/queries/{fingerprint}",
 		"GET /api/v1/insights/queries/{fingerprint}/plans",
+		"GET /api/v1/insights/system/{metric}",
+		"GET /api/v1/insights/system",
 		"GET /api/v1/insights/tags",
 		"GET /api/v1/insights/users",
 		"GET /api/v1/metrics/query",

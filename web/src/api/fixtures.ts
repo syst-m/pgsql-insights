@@ -36,6 +36,7 @@ import apiQueryPlansJson from "../../../testdata/api/query-plans.json";
 import apiQuerySeriesJson from "../../../testdata/api/query-series.json";
 import apiQueriesJson from "../../../testdata/api/queries.json";
 import apiSessionsTerminateJson from "../../../testdata/api/sessions-terminate.json";
+import apiSystemJson from "../../../testdata/api/system.json";
 import apiTagsJson from "../../../testdata/api/tags.json";
 import apiUsersJson from "../../../testdata/api/users.json";
 
@@ -55,6 +56,7 @@ import type {
   QueryDetailView,
   QueryResponse,
   QuerySeriesEnvelope,
+  SystemGroupView,
   TagView,
   TerminateResponse,
   UserView,
@@ -171,6 +173,14 @@ export const FIXTURE_CLIENT_ADDRESSES: Envelope<ClientAddressView> = apiClientAd
  *  and `TestPoolersServesTheFrozenFixture` byte-compares on the Go side — so
  *  this import is the TS-side half of the proof the two cannot disagree. */
 export const FIXTURE_POOLERS: Envelope<PoolerView> = apiPoolersJson;
+
+
+/** GET /api/v1/insights/system — R5.3's four OS families and R5.2's ten DB ones,
+ *  one row each. `network` carries `value: null` so the nullable case is in the
+ *  fixture and not only in the type (`api/openapi.yaml:5793` marks it nullable for
+ *  the same reason); the Go side byte-compares the same file in
+ *  `TestSystemFixtureIsCanonical` (dto/system_test.go:135). */
+export const FIXTURE_SYSTEM: Envelope<SystemGroupView> = apiSystemJson;
 
 
 /** Now read from the contract instead of being a second copy of it. The old

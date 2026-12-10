@@ -282,7 +282,7 @@ export interface SystemPanelInput {
  *  not a placeholder."
  *
  *  The rule is payload-keyed before it is phase-keyed, which is the half A3's
- *  S150 review (`docs/reviews/finding-index.md:184`, filed in `06320f8`) asked
+ *  S150 review (`docs/reviews/finding-index.md:220`, filed in `06320f8`) asked
  *  to have said plainly: the `system === null` arm comes first, so
  *  `{phase: "idle", system: ONE}` returns `partial`, not `unavailable`.
  *  `unavailable` is what a *payload-less* cluster answers, and `idle` only names
