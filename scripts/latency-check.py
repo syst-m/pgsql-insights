@@ -33,7 +33,7 @@ p95 *for cached endpoints* and never enumerates them. The spec names one member
 — R10.14 (`requirements.md:211`) says the page renders *"from cached API data …
 which requires the API to serve pre-aggregated rollups (R8.11)"*, naming
 `/api/v1/insights/queries/series` — and R9.1's two-plane rule
-(`requirements.md:182`, `chart/README.md` §"The two-plane rule") implies the
+(`requirements.md:179`, `chart/README.md` §"The two-plane rule") implies the
 rest: everything the API serves from the store. There is no field anywhere that
 carries the answer — `api/openapi.yaml`'s per-route `x-status` says whether a
 route is implemented, not whether it is cached, and `grep -rn "pre-aggregated"`
