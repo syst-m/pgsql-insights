@@ -31,11 +31,11 @@
 //
 // One caveat on that sentence, because it is easy to read too much from here. The
 // route is the *read* surface; the EventPublisher's consumer is the store that
-// eventually backs this route, not this handler. internal/store has no Events
-// method today (measured: `grep -rn 'func (s \*Store) Events' internal/store/`
-// returns nothing), so the binary answers this route from emptyEventsSource until
-// A5 lands one — the same state tags.go:40-46 records for every query-store route,
-// and the reason the interface below exists rather than a concrete dependency.
+// backs it, not this handler — and that method exists now: 987e8cc wrote
+// `func (s *Store) Events` (internal/store/events.go:195, asserted at :97).
+// The section below is that pre-987e8cc text, kept verbatim because
+// internal/store/events.go:8 quotes its :47-51 lines. cmd/pgsi/main.go:620's
+// api.Config literal still omits `Events:`, so emptyEventsSource still answers.
 //
 // # Why an interface when the store does not implement it yet
 //

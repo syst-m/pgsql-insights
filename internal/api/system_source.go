@@ -233,7 +233,7 @@ func (s *SourcedSystem) queries() []SystemOSQuery {
 func (s *SourcedSystem) System(ctx context.Context, q ListQuery) ([]dto.SystemGroupView, error) {
 	switch s.Tier() {
 	case TierPrometheus:
-		return s.systemFromPrometheus(ctx, q)
+		return s.systemFromPrometheus(ctx)
 	case TierMetricsAPI:
 		return s.systemFromMetricsAPI(ctx, q)
 	default:
@@ -262,7 +262,7 @@ func (s *SourcedSystem) systemDegraded() []dto.SystemGroupView {
 // source error into 503 Unavailable, so a partial answer here would be a 200 that hides a
 // dead dependency. A family that evaluates to an empty vector is not an error — it is a
 // null value, which is the answer for a family the Prometheus has no series for.
-func (s *SourcedSystem) systemFromPrometheus(ctx context.Context, q ListQuery) ([]dto.SystemGroupView, error) {
+func (s *SourcedSystem) systemFromPrometheus(ctx context.Context) ([]dto.SystemGroupView, error) {
 	rows := make([]dto.SystemGroupView, 0, len(s.queries()))
 	for _, fq := range s.queries() {
 		value, err := s.instantValue(ctx, fq.Aggregate)
@@ -396,7 +396,7 @@ func (s *SourcedSystem) seriesFromPrometheus(ctx context.Context, fq SystemOSQue
 	if err != nil {
 		return nil, err
 	}
-	var out []dto.SystemMetricSeries
+	out := make([]dto.SystemMetricSeries, 0, len(series))
 	for _, ps := range series {
 		if ps.Metric["namespace"] != q.Namespace || ps.Metric["cluster"] != q.Cluster {
 			continue
@@ -452,7 +452,7 @@ func (s *SourcedSystem) seriesFromMetricsAPI(ctx context.Context, fq SystemOSQue
 	if err != nil {
 		return nil, err
 	}
-	var out []dto.SystemMetricSeries
+	out := make([]dto.SystemMetricSeries, 0, len(pods))
 	for _, p := range pods {
 		if p.Metadata.Namespace != "" && p.Metadata.Namespace != q.Namespace {
 			continue

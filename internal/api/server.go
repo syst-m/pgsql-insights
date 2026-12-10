@@ -303,13 +303,13 @@ type Config struct {
 	SystemMetric SystemMetricSource
 
 	// Events is R8.2's `/events` route (events.go) — R5.9's timeline, and the last
-	// route in the twenty-route catalogue this package had left to wire. It is nil
-	// in the binary today because internal/store has no Events method yet, which is
-	// the state every other store-backed field on this struct was in before its
-	// store landed; eventsSource() answers with an empty page until one is assigned
-	// here. The field exists now so that landing is one line in cmd/pgsi and not a
-	// handler change — the reason the source fields are interfaces (events.go's
-	// header gives it, and tags.go:31-46 gives it again for the same reason).
+	// route in the twenty-route catalogue this package had left to wire. The store
+	// method it reads from exists now — 987e8cc's `func (s *Store) Events`
+	// (internal/store/events.go:195, asserted at internal/store/events.go:97) — and
+	// cmd/pgsi/main.go:620's api.Config literal does not assign it yet, so the binary
+	// answers this route from emptyEventsSource until that one line lands. The field
+	// is an interface so that wiring is a cmd/pgsi edit and not a handler change,
+	// the reason tags.go:31-46 gives for its own source field and events.go's does.
 	Events EventsSource
 
 	// Metrics is the collector self-observability state whose two R2.2 families
