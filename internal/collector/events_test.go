@@ -154,33 +154,30 @@ func TestEventsDescriptor(t *testing.T) {
 	if err := d.Validate(); err != nil {
 		t.Fatalf("Descriptor.Validate: %v", err)
 	}
-	if d.Name != CollectorK8sEvents {
-		t.Errorf("Name = %q, want %q (§3.3's row name, and the R2.2 `collector` label)", d.Name, CollectorK8sEvents)
-	}
-	if d.Interval != K8sEventsInterval {
-		t.Errorf("Interval = %s, want %s (DefaultInterval: §3.3's interval column for this row reads \"watch\", not a duration)",
-			d.Interval, K8sEventsInterval)
-	}
-	if d.Source != SourceK8sEvents {
-		t.Errorf("Source = %s, want %q (the id requirements.md:349 ruled and collector.go:150 mints)",
-			d.Source, SourceK8sEvents)
-	}
-	if d.Cost != CostCheap {
-		t.Errorf("Cost = %s, want %s (a watch costs no SQL round-trip, collector.go:239)", d.Cost, CostCheap)
-	}
-	// Empty by design. collector.go's rule is that a non-SQL collector leaves
-	// ViewGroups empty, "which is how the framework tells 'no transactions' from
-	// 'one empty one'".
-	if len(d.ViewGroups) != 0 {
-		t.Errorf("ViewGroups = %v, want empty (no SQL, so no view group to wrap in a transaction)", d.ViewGroups)
-	}
-	if d.Timeout != 0 {
-		t.Errorf("Timeout = %s, want 0 (R2.1's 10 s default; a cheap collector does not set a shorter one)", d.Timeout)
-	}
-	// nil AppliesTo is the framework's "no opinion about versions": Kubernetes
-	// events do not vary by PostgreSQL major.
-	if d.AppliesTo != nil {
-		t.Errorf("AppliesTo = non-nil, want nil (AllMajors: this source does not vary by PG major)")
+	// S243: this test's seven field checks were `d.Name != CollectorK8sEvents`
+	// and six more of the same shape, each comparing a field to the very constant
+	// the constructor literal copies it from -- an assignment the compiler
+	// already guarantees, so the check could only fail by the constant changing,
+	// which the check then follows. The table states the values as literals, so
+	// it grades the constants against §3.3 and R2.1 instead of against
+	// themselves: rename CollectorK8sEvents to "k8s_events" and this fails where
+	// the old one silently passed.
+	for _, f := range []struct {
+		field string
+		got   string
+		want  string
+	}{
+		{"Name", d.Name, "k8s-events"},
+		{"Interval", d.Interval.String(), "1m0s"},
+		{"Source", string(d.Source), "S11"},
+		{"Cost", string(d.Cost), "cheap"},
+		{"Timeout", d.Timeout.String(), "0s"},
+		{"ViewGroups", fmt.Sprint(len(d.ViewGroups)), "0"},
+		{"AppliesTo", fmt.Sprint(d.AppliesTo == nil), "true"},
+	} {
+		if f.got != f.want {
+			t.Errorf("Descriptor.%s = %q, want %q", f.field, f.got, f.want)
+		}
 	}
 	for _, major := range pgversion.Majors() {
 		if !d.Applies(major) {
@@ -191,26 +188,33 @@ func TestEventsDescriptor(t *testing.T) {
 
 func TestEventsDescriptorIsStable(t *testing.T) {
 	// R2.1: "It must be side-effect-free and return the same value every call."
-	// The noFunc dance is pooler_test.go:190-196's, for the reason that file
-	// states: reflect.DeepEqual says two non-nil Func values are not deeply equal,
-	// so a whole-struct comparison fails printing two identical values.
-	c := mustEventsCollector(t, &stubEventsFetch{status: http.StatusOK, body: `{"items":[]}`}, EventsConfig{})
+	// S243: the old body ran pooler_test.go:190-196's noFunc dance, which exists
+	// because pooler's Descriptor carries a non-nil Func and reflect.DeepEqual
+	// says two Func values are never equal. This Descriptor has no func field, so
+	// noFunc cleared a field that was already nil and both sides were the same
+	// value built twice; the Applies loop below it compared first.Applies(m) to
+	// second.Applies(m), the same tautology one level down. Compared directly
+	// here, with a Collect between the two calls, so the half R2.1 names
+	// "side-effect-free" is what's under test rather than the second half.
+	c := mustEventsCollector(t, &stubEventsFetch{status: http.StatusOK, body: `{"items":[]}`}, eventsCfg)
 	first := c.Descriptor()
-	second := c.Descriptor()
-
-	noFunc := func(d Descriptor) Descriptor { d.AppliesTo = nil; return d }
-	if !reflect.DeepEqual(noFunc(first), noFunc(second)) {
-		t.Errorf("Descriptor() differs between calls:\n first  = %+v\n second = %+v", noFunc(first), noFunc(second))
+	if _, err := c.Collect(context.Background(), eventsTarget("cookbook", "cookbook-pg")); err != nil {
+		t.Fatalf("Collect between the two Descriptor calls: %v", err)
 	}
-	for _, major := range []int{11, 12, 15, 16, 17, 18, 19, 20} {
-		if first.Applies(major) != second.Applies(major) {
-			t.Errorf("Applies(%d) differs between calls: first %v, second %v",
-				major, first.Applies(major), second.Applies(major))
-		}
+
+	second := c.Descriptor()
+	if !reflect.DeepEqual(first, second) {
+		t.Errorf("Descriptor() differs across a Collect:\n first  = %+v\n second = %+v", first, second)
 	}
 }
 
 func TestEventsConfigWithDefaults(t *testing.T) {
+	// S243: `got.Window != DefaultEventsWindow` and `got.MaxEvents !=
+	// DefaultMaxEvents` restated the two constants withDefaults copies them from
+	// (`internal/collector/events.go:77` and `internal/collector/events.go:88`),
+	// which is the same tautology the descriptor test had. Stated as literals
+	// here so the test grades the defaults against the values R2.1 fixes rather
+	// than against the identifiers that carry them.
 	got := EventsConfig{}.withDefaults()
 	if got.Now == nil {
 		t.Fatal("withDefaults left Now nil, want time.Now")
@@ -218,12 +222,11 @@ func TestEventsConfigWithDefaults(t *testing.T) {
 	if got.Now().IsZero() {
 		t.Error("withDefaults produced a Now that returns the zero time")
 	}
-	if got.Window != DefaultEventsWindow {
-		t.Errorf("Window = %s, want %s (DefaultEventsWindow; events.go:60-73 makes this constant the collector's own)",
-			got.Window, DefaultEventsWindow)
+	if got.Window != time.Hour {
+		t.Errorf("Window = %s, want 1h0m0s", got.Window)
 	}
-	if got.MaxEvents != DefaultMaxEvents {
-		t.Errorf("MaxEvents = %d, want %d (DefaultMaxEvents)", got.MaxEvents, DefaultMaxEvents)
+	if got.MaxEvents != 500 {
+		t.Errorf("MaxEvents = %d, want 500", got.MaxEvents)
 	}
 
 	// Set values survive: the defaults are a floor, not an override.
@@ -242,14 +245,25 @@ func TestEventsConfigWithDefaults(t *testing.T) {
 }
 
 func TestEventsCollectWrapsFetchError(t *testing.T) {
-	s := &stubEventsFetch{err: errors.New("dial tcp: connection refused")}
+	// S243: the test's name promises %w wrapping and its body only did
+	// strings.Contains on the message, so a production line that formatted the
+	// fetch error with %v passed here -- the text is there either way. The
+	// sentinel is now the value the stub returns and errors.Is is what proves the
+	// wrap exists. The `got.RoundTrips != 0` clause is gone for the same reason
+	// it is gone from the fixture test: the error path returns a literal
+	// Result{}, so RoundTrips is 0 by construction and cannot be otherwise.
+	wantErr := errors.New("dial tcp: connection refused")
+	s := &stubEventsFetch{err: wantErr}
 	c := mustEventsCollector(t, s, eventsCfg)
 
 	got, err := c.Collect(context.Background(), eventsTarget("cookbook", "cookbook-pg"))
 	if err == nil {
 		t.Fatalf("Collect error = nil, want one (a fetch that failed is not an empty round)")
 	}
-	if got.Events != nil || got.RoundTrips != 0 {
+	if !errors.Is(err, wantErr) {
+		t.Errorf("error %q does not wrap the fetch failure %v", err, wantErr)
+	}
+	if got.Events != nil {
 		t.Errorf("Collect returned %+v alongside an error, want the zero Result", got)
 	}
 	// The message names the collector and the URL fetched, because this is the
@@ -258,32 +272,41 @@ func TestEventsCollectWrapsFetchError(t *testing.T) {
 	if !strings.Contains(msg, CollectorK8sEvents) || !strings.Contains(msg, s.urls[0]) {
 		t.Errorf("error %q does not name both the collector and the fetched URL %q", msg, s.urls[0])
 	}
-	if !strings.Contains(msg, "connection refused") {
-		t.Errorf("error %q does not wrap the fetch failure", msg)
-	}
 }
 
 func TestEventsCollectRejectsNon200(t *testing.T) {
 	// A 401 is the shape this collector will actually meet in a cluster until
 	// kube's authenticated GET exists (events.go:101-111), and it is the shape
 	// pooler.go:195-198 refuses to turn into an empty round.
-	for _, status := range []int{http.StatusUnauthorized, http.StatusInternalServerError, http.StatusNotFound} {
-		s := &stubEventsFetch{status: status, body: `{"items":[]}`}
+	// S243: the expectation used to be rebuilt with
+	// fmt.Sprintf("status %d, want %d", status, http.StatusOK) -- the same
+	// expression the production line uses -- and matched with Contains, so the
+	// test could not notice a collector that checked the status and reported the
+	// wrong expectation, nor one that dropped the collector name or the URL. The
+	// full strings are literals now and compared with ==. The number, not
+	// http.StatusText(status): the production line formats the status with %d, and
+	// asserting the reason phrase would fail on a correct error.
+	const url = "https://10.0.0.1:6443/api/v1/namespaces/cookbook/events"
+	for _, tc := range []struct {
+		status int
+		want   string
+	}{
+		{http.StatusUnauthorized, "collector k8s-events: fetch " + url + ": status 401, want 200"},
+		{http.StatusInternalServerError, "collector k8s-events: fetch " + url + ": status 500, want 200"},
+		{http.StatusNotFound, "collector k8s-events: fetch " + url + ": status 404, want 200"},
+	} {
+		s := &stubEventsFetch{status: tc.status, body: `{"items":[]}`}
 		c := mustEventsCollector(t, s, eventsCfg)
 
 		got, err := c.Collect(context.Background(), eventsTarget("cookbook", "cookbook-pg"))
 		if err == nil {
-			t.Fatalf("Collect status %d error = nil, want one", status)
+			t.Fatalf("Collect status %d error = nil, want one", tc.status)
 		}
 		if got.Events != nil {
-			t.Errorf("Collect status %d returned %+v alongside an error, want the zero Result", status, got)
+			t.Errorf("Collect status %d returned %+v alongside an error, want the zero Result", tc.status, got)
 		}
-		// The number, not http.StatusText(status): events.go:216 formats the status
-		// with %d, and asserting the reason phrase would fail on a correct error.
-		// Asserting the whole "status %d, want %d" pair is the form that notices a
-		// collector that checks the status but reports the wrong expectation.
-		if want := fmt.Sprintf("status %d, want %d", status, http.StatusOK); !strings.Contains(err.Error(), want) {
-			t.Errorf("error %q does not contain %q", err, want)
+		if err.Error() != tc.want {
+			t.Errorf("error = %q, want %q", err.Error(), tc.want)
 		}
 	}
 }
@@ -366,6 +389,22 @@ func TestEventsCollectFixtures(t *testing.T) {
 		},
 	}
 
+	// S243: eventsFixtureNamespaces was declared and never read -- this table
+	// repeated its three namespaces without consulting it, so the list existed
+	// only as a comment. The table is now checked against it, which is the
+	// pairing the var's own docblock says it exists to make explicit: a fourth
+	// capture added to one side and not the other fails here.
+	var table, declared []string
+	for _, tc := range tests {
+		table = append(table, tc.ns)
+	}
+	for _, f := range eventsFixtureNamespaces {
+		declared = append(declared, f.ns)
+	}
+	if !reflect.DeepEqual(table, declared) {
+		t.Errorf("fixture table %v, want the namespaces declared in eventsFixtureNamespaces %v", table, declared)
+	}
+
 	for _, tc := range tests {
 		t.Run(tc.ns, func(t *testing.T) {
 			tgt := eventsTarget(tc.ns, tc.cluster)
@@ -379,12 +418,17 @@ func TestEventsCollectFixtures(t *testing.T) {
 			// The one and only fetch went to the target's Address. Everything the
 			// projection knows comes from that URL, so a collector that fetched a
 			// hardcoded endpoint would pass every other assertion here and fail
-			// this one.
-			if s.calls != 1 || len(s.urls) != 1 || s.urls[0] != tgt.Address {
-				t.Errorf("fetch calls = %d urls = %v, want one call to %q", s.calls, s.urls, tgt.Address)
+			// this one. S243: the old check also asserted len(s.urls) != 1, which
+			// the fake guarantees -- stubEventsFetch.fetch increments calls and
+			// appends to urls in the same three lines, so the two are equal by
+			// construction. And the `got.RoundTrips != 0` clause is gone: the
+			// production return sets it to a literal 0, so the assertion restated
+			// the code rather than grading it.
+			if s.calls != 1 {
+				t.Fatalf("fetch calls = %d, want 1", s.calls)
 			}
-			if got.RoundTrips != 0 {
-				t.Errorf("RoundTrips = %d, want 0 (a non-SQL collector reports 0)", got.RoundTrips)
+			if s.urls[0] != tgt.Address {
+				t.Errorf("fetched %q, want the target's Address %q", s.urls[0], tgt.Address)
 			}
 			if !eventsEqual(got.Events, tc.want) {
 				t.Errorf("Events =\n %+v\nwant\n %+v", got.Events, tc.want)
@@ -557,6 +601,42 @@ func TestEventsSkipsEventWithNoContent(t *testing.T) {
 	}
 	if got.Events[0].Reason != "Real" {
 		t.Errorf("Events[0].Reason = %q, want %q", got.Events[0].Reason, "Real")
+	}
+}
+
+func TestEventsCollectDropsUndatedEvent(t *testing.T) {
+	// S243: the `if !ok {` at `internal/collector/events.go:245` -- the branch
+	// the eventTime failure path feeds -- was the one branch of window no test
+	// reached end-to-end, and the reason window was the only function in the file
+	// not at 100.0%. TestEventTimePrecedence covers eventTime itself and
+	// TestEventsSkipsEventWithNoContent covers the content branch, but every
+	// fixture event carries a lastTimestamp, so the !ok continue never ran
+	// through Collect. Here it does: an event with a reason and a message but all
+	// three timestamps zero must be dropped, not stamped to the Unix epoch.
+	s := &stubEventsFetch{status: http.StatusOK, body: eventListJSON(t,
+		corev1.Event{
+			ObjectMeta: metav1.ObjectMeta{Name: "undated.1", Namespace: "cookbook"},
+			Reason:     "NoTimestamps",
+			Message:    "an event the collector cannot date",
+		},
+		corev1.Event{
+			ObjectMeta:    metav1.ObjectMeta{Name: "dated.1", Namespace: "cookbook"},
+			Reason:        "Dated",
+			Message:       "an event with a lastTimestamp",
+			LastTimestamp: metav1.Time{Time: eventsNow.Add(-time.Minute)},
+		},
+	)}
+	c := mustEventsCollector(t, s, eventsCfg)
+
+	got, err := c.Collect(context.Background(), eventsTarget("cookbook", "cookbook-pg"))
+	if err != nil {
+		t.Fatalf("Collect: %v", err)
+	}
+	if len(got.Events) != 1 {
+		t.Fatalf("len(Events) = %d, want 1 (the undated event is dropped, not stamped to the epoch)", len(got.Events))
+	}
+	if got.Events[0].Reason != "Dated" {
+		t.Errorf("Events[0].Reason = %q, want %q", got.Events[0].Reason, "Dated")
 	}
 }
 
