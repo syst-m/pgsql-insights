@@ -324,7 +324,13 @@ func (s *SourcedSystem) systemFromMetricsAPI(ctx context.Context, q ListQuery) (
 
 	rows := make([]dto.SystemGroupView, 0, len(s.queries()))
 	for _, fq := range s.queries() {
-		row := dto.SystemGroupView{Group: fq.Family, PromQL: fq.Aggregate}
+		// `promql` is documented as "the query the number came from" and R5.6's chart
+		// link is built from it, so the two families this tier reads publish no query
+		// string: their number came from metrics-server, which has none, and the
+		// node-exporter aggregate beside it would link the panel to a percentage while
+		// the card shows cores (S239). disk and network have no reading here, so they
+		// keep the table's aggregate string — what tier 3 publishes for the same rows.
+		row := dto.SystemGroupView{Group: fq.Family}
 		switch fq.Family {
 		case "cpu":
 			if hasCPU {
@@ -336,9 +342,9 @@ func (s *SourcedSystem) systemFromMetricsAPI(ctx context.Context, q ListQuery) (
 				v := memTotal
 				row.Value = &v
 			}
+		default:
+			row.PromQL = fq.Aggregate
 		}
-		// disk and network fall through with a nil Value: metrics.k8s.io has no surface
-		// for either, which is the header's "two of the four families" sentence.
 		rows = append(rows, row)
 	}
 	return rows, nil
@@ -479,12 +485,12 @@ func (s *SourcedSystem) seriesFromMetricsAPI(ctx context.Context, fq SystemOSQue
 // instantValue evaluates an aggregate query as an instant query and returns the family's
 // single value: the sum of the returned vector's samples.
 //
-// Summing is correct for every family in the table because thirteen of the fourteen
-// aggregate to one series (a `sum(...)` with no `by` clause has exactly one), and the
-// fourteenth — `backends`, grouped by state — has its per-state series summed into the
-// total backend count, which is the number the fixture publishes for it. A nil return is
-// the honest "no reading": an empty vector is not a zero, and dto/system.go:173's pointer
-// exists so the two stay distinguishable.
+// Summing is correct for the four families this function receives: each one's query is a
+// `sum(...)` with no `by` clause, so the vector has exactly one series and the sum is its
+// value. The grouped `backends` family the earlier wording named is R5.2's database set,
+// reached through the database families route, not through this table, and it never gets
+// here. A nil return is the honest "no reading": an empty vector is not a zero, and
+// `dto/system.go:173`'s pointer exists so the two stay distinguishable.
 func (s *SourcedSystem) instantValue(ctx context.Context, query string) (*float64, error) {
 	resp, perr := s.promql.proxy(ctx, query, time.Time{}, time.Time{}, false)
 	if perr != nil {
@@ -557,7 +563,7 @@ func parseSampleValue(s string) (float64, bool) {
 // resource.Quantity is already a direct dependency (go.mod's k8s.io/apimachinery), and it
 // is the only correct parser here: the API emits `1234567n`, `12345u`, `12m` and bare
 // integers depending on the runtime, and a hand-rolled suffix table is how a unit gets
-// misread. Millivotes aside, `n` (nanocores) is what the reference cluster emits.
+// misread. `m` (millicores) aside, `n` (nanocores) is what the reference cluster emits.
 func parseK8sCPU(s string) float64 {
 	if s == "" {
 		return 0

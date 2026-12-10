@@ -138,12 +138,12 @@ func parseSystemMetricQuery(metric string, q url.Values, now time.Time) (SystemM
 // for the aggregate): return the rows in q's scope and let the handler assemble the
 // envelope, and never answer a nil `Points` where an empty array is the honest "none".
 //
-// The source this names does not exist yet, and the `var _ api.SystemMetricSource =
-// (*Store)(nil)` assertion belongs on the implementing side when it lands, for the
-// import-cycle reason tags.go:22-38 gives. R5.3's three-tier sourcing (S7, then
-// metrics.k8s.io, then degraded-with-a-note) is that side's work — phase-7.md's task 6 —
-// and the interface is deliberately the read, not the strategy, so the handler never
-// learns which tier answered.
+// `SourcedSystem` (system_source.go:173) is that implementation and its `var _
+// SystemMetricSource = (*SourcedSystem)(nil)` at system_source.go:180 is the assertion:
+// phase-7.md's task 6, landed. R5.3's three-tier sourcing (S7, then metrics.k8s.io, then
+// degraded-with-a-note) is that source's work and the interface is deliberately the read,
+// not the strategy, so the handler never learns which tier answered; the empty source
+// below is the fallback for a Config that names none, as `f950e0c:cmd/pgsi/main.go:616` shows.
 type SystemMetricSource interface {
 	SystemMetric(ctx context.Context, q SystemMetricQuery) ([]dto.SystemMetricSeries, error)
 }
