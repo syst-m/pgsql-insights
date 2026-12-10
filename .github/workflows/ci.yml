@@ -279,6 +279,24 @@ jobs:
       # R11.4's second number — the SPA's gzipped JS — is printed by the same
       # command now that web/dist exists (scripts/image-size.py reports it as its
       # own section; it never gates, since the size limit applies to the image).
+  # R16.2's runner half, and the reason the `integration` build tag exists at all
+  # (S242, docs/reviews/finding-index.md:362). A job, not a step in `test`: `test`
+  # runs `go test ./... -count=1` untagged (ci.yml:139), and R16.2's premise is that
+  # the unit run must not grow a server start -- folding the tagged files in there
+  # would make every unit run depend on Docker, which is why the tag was written.
+  # It calls Makefile:392 rather than repeating its two commands, which is R11.11's
+  # rule that CI may not run a command the Makefile lacks.
+  integration:
+    name: integration tests (R16.2)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: integration tests (R16.2)
+        run: make test-integration
 # R11.11 gate. The twelve IMPLEMENTATION.md ci.yml cites were measured 2026-11-24 at
 # 6c0e003; the four counts below were re-measured 2026-11-28 (S163's A2 half, plus the
 # R11.9 step above). Appended at EOF on purpose: the same
@@ -293,8 +311,8 @@ jobs:
 # 8582636 taught P (:346) to alternate over CITE_NAMES -- before that P required a
 # dot-extension, so an extensionless file was unattachable in form A.
 #
-#   run: lines              28   grep -c '^ *run:' .github/workflows/ci.yml
-#   run: make <target>      13   grep -c '^ *run: make ' .github/workflows/ci.yml
+#   run: lines              29   grep -c '^ *run:' .github/workflows/ci.yml
+#   run: make <target>      14   grep -c '^ *run: make ' .github/workflows/ci.yml
 #   run: | block scalars     7   grep -c '^ *run: |' .github/workflows/ci.yml
 #   raw single commands      8   :75, :126, :128, :134, :146, :168, :171, :190
 #

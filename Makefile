@@ -42,7 +42,7 @@ TAG      ?= dev
 
 .PHONY: all build test cover vet lint lint-go openapi openapi-check tidy-check web test-web typecheck-web palette-check \
        helm-lint helm-package render render-check kustomize rules-check image image-size push-local licenses \
-       licenses-check licenses-selftest deploy verify latency-check clean help
+       licenses-check licenses-selftest deploy verify latency-check test-integration clean help
 
 all: build
 
@@ -388,3 +388,21 @@ helm-package:
 # its own port-forward, mirroring `verify` rather than duplicating its recipe.
 latency-check:
 	python3 scripts/latency-check.py --namespace $(NS) --samples $${PGSI_SAMPLES:-30}
+
+## test-integration: R16.2's tagged tests — the command that passes -tags integration.
+# S242's runner half, and the reason the tag exists at all. Before this target no
+# command in the repo passed `-tags integration`, so
+# internal/collector/integration_test.go was never compiled, vetted or run in CI, and
+# with the tag set by hand its two tests iterated zero servers and passed. Both halves
+# are here: `go vet -tags integration` so a tagged file that does not compile is
+# caught (an unvetted file is a broken file nobody notices), and
+# `go test -tags integration` so the tests actually run. The Makefile half of R11.11's
+# rule again — CI may not run a command the Makefile lacks — so ci.yml's
+# `integration tests` step calls this instead of repeating it.
+#
+# `test` above stays untagged on purpose. R16.2's premise is that the unit run must
+# not grow a server start; folding the tagged files into `go test ./...` would make
+# every unit run depend on Docker, which is why the tag was written in the first place.
+test-integration:
+	go vet -tags integration ./...
+	go test -tags integration -count=1 ./...

@@ -248,7 +248,7 @@ var viewsThatMustReturnRows = map[pgversion.View]bool{
 // exists to catch — passes every one of those and fails here, because the server
 // is the only thing that can say whether a projection is real.
 func TestIntegrationSQLExecutes(t *testing.T) {
-	for _, s := range integrationServers(t) {
+	for _, s := range skipIfNoServers(t) {
 		t.Run(fmt.Sprintf("pg%d", s.major), func(t *testing.T) {
 			op := integrationOpener(t, s)
 			installed := installedExtensions(t, op, s)
@@ -358,7 +358,7 @@ func matrixSQLCollectors(opener collector.SQLOpener) []integrationCollector {
 // built no SQL would return an empty Result and no error, and the count is the
 // difference between "the SQL ran on a real server" and "there was no SQL to run".
 func TestIntegrationCollectorsRun(t *testing.T) {
-	for _, s := range integrationServers(t) {
+	for _, s := range skipIfNoServers(t) {
 		t.Run(fmt.Sprintf("pg%d", s.major), func(t *testing.T) {
 			op := integrationOpener(t, s)
 			installed := installedExtensions(t, op, s)
