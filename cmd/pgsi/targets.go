@@ -34,6 +34,8 @@
 package main
 
 import (
+	"strings"
+
 	"github.com/frankellis/pgsql-insights/internal/collector"
 	"github.com/frankellis/pgsql-insights/internal/discovery"
 	"github.com/frankellis/pgsql-insights/internal/kube"
@@ -41,7 +43,7 @@ import (
 
 // collectTargets returns every addressable target in one inventory snapshot.
 //
-// Three of §3.2's ten sources are produced, and the choice is by constructibility
+// Four of §3.2's eleven sources are produced, and the choice is by constructibility
 // rather than by preference:
 //
 //   - S2 (SourceSQL) from each instance pod. The address is kube.PostgresAddress
@@ -69,23 +71,33 @@ import (
 //     PoolerView.Service would be inventing an address shape the S5 fallback does
 //     not have to invent, because there the URL is a discovered field.
 //
+//   - S11 (SourceK8sEvents) once per cluster, at the namespace's events URL that
+//     the apiBase parameter builds. It is the one target here whose address is not
+//     a pod address: §3.2's S11 row (docs/requirements/architecture.md:64) puts
+//     the read on "the `events` API resource in the cluster's namespace", so the
+//     URL is the API server's and one namespace's events are one set — a
+//     two-cluster namespace yields two targets with two identical addresses and two
+//     different R9.3 attributions, which is what R5.9's per-cluster timeline asks
+//     for.
+//
 // S3 and S4 are deliberately not produced, and the reason is a missing DTO field
 // rather than a missing collector: kube.MetricsURL's second parameter is
 // spec.monitoring.tls.enabled — R1.10's one conditional, 9187 is HTTP and HTTPS
 // only when the CR enables monitoring TLS — and dto.ClusterView does not carry
 // that field. An S3 target built here would have to hardcode false and would
 // therefore produce a wrong http:// address for every cluster with monitoring TLS
-// on: a silent failure in the address column rather than a loud one. The
-// instance-metrics (S3) and k8s-events (S4) collectors do not exist yet either,
-// so nothing is lost by waiting for the field that makes the address answerable;
-// S4's StatusURL needs no such flag and is skipped for the single consistent
-// reason that its collector does not exist.
+// on: a silent failure in the address column rather than a loud one. Both
+// collectors this paragraph used to dismiss as not existing are now accounted
+// for: the instance-metrics (S3) one still has no file, and the k8s-events one
+// does — it is S11, not the S4 this paragraph called it until R5.9's collector
+// landed, and its target is the eventsURL below rather than S4's StatusURL,
+// which stays unbuilt because SourceInstanceStatus has no file either.
 //
 // S1, S7, S8, S9 and S10 produce no targets at all: S1 is the inventory this
 // function reads, S7 is optional per §3.2, S8 is implemented natively rather than
 // by shelling out (collector.go:93-95), S9 is off by default, and S10 is gated on
 // --log-source (R5.10).
-func collectTargets(inv discovery.Inventory) []collector.Target {
+func collectTargets(inv discovery.Inventory, apiBase string) []collector.Target {
 	var out []collector.Target
 
 	// add appends t if it is collectable. Validation lives here, on the completed
@@ -144,6 +156,22 @@ func collectTargets(inv discovery.Inventory) []collector.Target {
 				PGMajor:   pgMajor(c.PGMajor),
 			})
 		}
+
+		// S11: one target per cluster at the namespace's events URL. The address
+		// comes from apiBase and not from any pod IP — §3.2's S11 row puts the read
+		// on the namespaced `events` resource, so a three-instance cluster has one
+		// set of events, not three, and the target is per cluster for the same
+		// reason the S5 pooler-level endpoint is per pooler. PGMajor carries the
+		// cluster's: the events read does not consult it (events.go's AppliesTo is
+		// nil), but the field is known here and leaving it 0 would say "unknown"
+		// about a cluster whose major the DTO just supplied.
+		add(collector.Target{
+			Namespace: c.Namespace,
+			Cluster:   c.Name,
+			Address:   eventsURL(apiBase, c.Namespace),
+			Source:    collector.SourceK8sEvents,
+			PGMajor:   pgMajor(c.PGMajor),
+		})
 
 		// S5: one target per pooler pod, plus the pooler-level endpoint when the
 		// Pooler reports one and lists no pods.
@@ -233,4 +261,26 @@ func pgMajor(p *int) int {
 		return 0
 	}
 	return *p
+}
+
+// eventsURL builds the S11 address for one namespace: the API server's namespaced
+// events collection, `<apiBase>/api/v1/namespaces/<ns>/events`.
+//
+// It is a local helper rather than a kube one because kube has no function that
+// produces it. The four named URL builders in internal/kube (transport.go:195-217)
+// all take a pod host and a port from the port table, and the events resource has
+// neither — it is a path on the API server, which is a fact about the kubeconfig,
+// not about a discovered object. The apiBase parameter is where that fact enters
+// this file: cmd/pgsi passes kube.Client.RestConfig().Host (client.go:209), the
+// same server the informer list came from.
+//
+// An empty apiBase or namespace returns an empty string so add() rejects the
+// target rather than emitting a relative URL. The TrimRight is for the kubeconfig
+// shape that carries a trailing slash (`server: https://host:6443/` renders with
+// one), which would otherwise produce a `//api/v1` path.
+func eventsURL(apiBase, namespace string) string {
+	if apiBase == "" || namespace == "" {
+		return ""
+	}
+	return strings.TrimRight(apiBase, "/") + "/api/v1/namespaces/" + namespace + "/events"
 }

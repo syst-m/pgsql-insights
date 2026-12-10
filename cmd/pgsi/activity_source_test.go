@@ -656,11 +656,12 @@ func TestActivitySourceTerminateStatementAndTransaction(t *testing.T) {
 //
 // Both shapes are asserted because the branch is the contract. With an opener the
 // activity collector is registered, so both fields get a source; without one the
-// registry holds pooler alone, `Get` misses, and both fields stay nil so each api
+// registry holds the two collectors that need no opener — pooler (S5) and, since
+// R5.9, k8s-events (S11) — `Get` misses, and both fields stay nil so each api
 // accessor applies its documented empty source. The nil case is what keeps a
-// pooler-only deployment (D9's `api` role) from gaining a source that cannot answer,
-// and it is not the typed-nil class 2b63f1e documents, because a field left
-// unassigned is nil in a way a field assigned `(*T)(nil)` is not.
+// deployment with no SQLOpener (D9's `api` role) from gaining a source that
+// cannot answer, and it is not the typed-nil class 2b63f1e documents, because a
+// field left unassigned is nil in a way a field assigned `(*T)(nil)` is not.
 func TestRegistryYieldsTheActivitySource(t *testing.T) {
 	t.Run("with opener", func(t *testing.T) {
 		reg, err := newRegistry((*kube.Client)(nil), fakeSQLOpener{}, collector.Overrides{}, collector.SQLConfig{})

@@ -29,7 +29,7 @@ func TestCollectTargetsSQLFromInstanceList(t *testing.T) {
 		},
 	}}
 
-	got := collectTargets(inv)
+	got := collectTargets(inv, "")
 	want := []collector.Target{
 		{
 			Namespace: "db", Cluster: "pg", Pod: "pg-1", Role: "primary",
@@ -62,7 +62,7 @@ func TestCollectTargetsPGMajorUnknown(t *testing.T) {
 		},
 	}}
 
-	got := collectTargets(inv)
+	got := collectTargets(inv, "")
 	if len(got) != 1 {
 		t.Fatalf("len(got) = %d, want 1: %+v", len(got), got)
 	}
@@ -100,7 +100,7 @@ func TestCollectTargetsSkipsFencedAndAddressless(t *testing.T) {
 		},
 	}}
 
-	got := collectTargets(inv)
+	got := collectTargets(inv, "")
 	var pods []string
 	for _, tg := range got {
 		pods = append(pods, tg.Pod)
@@ -135,7 +135,7 @@ func TestCollectTargetsPoolerPerPod(t *testing.T) {
 		},
 	}}
 
-	got := collectTargets(inv)
+	got := collectTargets(inv, "")
 	want := []collector.Target{
 		{
 			Namespace: "db", Cluster: "pg", Pod: "pg-pooler-7d9-aaa",
@@ -194,7 +194,7 @@ func TestCollectTargetsPoolerEndpointWithoutPods(t *testing.T) {
 		},
 	}}
 
-	got := collectTargets(inv)
+	got := collectTargets(inv, "")
 	want := []collector.Target{{
 		Namespace: "db", Cluster: "pg",
 		Address: "http://pg-pooler.db.svc:9127/metrics",
@@ -224,7 +224,7 @@ func TestCollectTargetsPoolerIdentityFallback(t *testing.T) {
 		},
 	}}
 
-	got := collectTargets(inv)
+	got := collectTargets(inv, "")
 	want := []collector.Target{
 		{Namespace: "apps", Cluster: "gateway", Pod: "gw-pooler-x1",
 			Address: kube.PoolerMetricsURL("10.42.2.31"), Source: collector.SourcePoolerMetrics},
@@ -270,7 +270,7 @@ func TestCollectTargetsInvalidCluster(t *testing.T) {
 		},
 	}}
 
-	if got := collectTargets(inv); len(got) != 0 {
+	if got := collectTargets(inv, ""); len(got) != 0 {
 		t.Errorf("collectTargets() = %+v, want no targets for clusters with an empty name or namespace", got)
 	}
 }
@@ -279,7 +279,7 @@ func TestCollectTargetsInvalidCluster(t *testing.T) {
 // the answer discovery gives before its first sync, and the scheduler calls the
 // targets func every round — including the rounds before that sync.
 func TestCollectTargetsEmptyInventory(t *testing.T) {
-	if got := collectTargets(discovery.Inventory{}); got != nil {
+	if got := collectTargets(discovery.Inventory{}, ""); got != nil {
 		t.Errorf("collectTargets(empty) = %+v, want nil", got)
 	}
 }
@@ -314,7 +314,7 @@ func TestCollectTargetsEveryTargetIsValidAndAddressed(t *testing.T) {
 		},
 	}}
 
-	got := collectTargets(inv)
+	got := collectTargets(inv, "")
 	// 2 clusters: pg has 2 S2 (pg-3 fenced) + 1 S5 and 1 S6 (the one pooler pod,
 	// two ports) + 1 S5 (the ro endpoint, which has no pods and so no S6 half);
 	// pg2 has 1 S2. Total 6.
@@ -368,8 +368,8 @@ func TestCollectTargetsIsDeterministic(t *testing.T) {
 		},
 	}}
 
-	first := collectTargets(inv)
-	second := collectTargets(inv)
+	first := collectTargets(inv, "")
+	second := collectTargets(inv, "")
 	if !reflect.DeepEqual(first, second) {
 		t.Errorf("collectTargets() differs between calls:\n first  = %+v\n second = %+v", first, second)
 	}
@@ -386,5 +386,65 @@ func TestPGMajor(t *testing.T) {
 		if got := pgMajor(&v); got != v {
 			t.Errorf("pgMajor(&%d) = %d, want %d", v, got, v)
 		}
+	}
+}
+
+// TestEventsURL covers the S11 address builder, including the two empty-input
+// cases that keep collectTargets from emitting a relative URL: an inventory with
+// clusters but no apiBase yields no S11 target, and an empty namespace yields an
+// empty address for the cluster that carries one.
+func TestEventsURL(t *testing.T) {
+	for _, tc := range []struct{ apiBase, ns, want string }{
+		{"https://10.0.0.1:6443", "db", "https://10.0.0.1:6443/api/v1/namespaces/db/events"},
+		{"https://10.0.0.1:6443/", "db", "https://10.0.0.1:6443/api/v1/namespaces/db/events"},
+		{"http://localhost:8001", "postgres", "http://localhost:8001/api/v1/namespaces/postgres/events"},
+		{"", "db", ""},
+		{"https://10.0.0.1:6443", "", ""},
+		{"", "", ""},
+	} {
+		if got := eventsURL(tc.apiBase, tc.ns); got != tc.want {
+			t.Errorf("eventsURL(%q, %q) = %q, want %q", tc.apiBase, tc.ns, got, tc.want)
+		}
+	}
+}
+
+// TestCollectTargetsEmitsS11PerCluster is the target half of R5.9's collector: one
+// S11 target per cluster, at that cluster's namespace events URL, and exactly one
+// per cluster regardless of instance count — a three-instance cluster has one set
+// of namespaced events, not three.
+func TestCollectTargetsEmitsS11PerCluster(t *testing.T) {
+	major := 17
+	inv := discovery.Inventory{Clusters: []dto.ClusterView{
+		{
+			Namespace: "db", Name: "pg", PGMajor: &major,
+			InstanceList: []dto.InstanceView{
+				{Name: "pg-1", Role: "primary", PodIP: "10.42.1.11"},
+				{Name: "pg-2", Role: "replica", PodIP: "10.42.1.12"},
+				{Name: "pg-3", Role: "replica", PodIP: "10.42.1.13"},
+			},
+		},
+	}}
+
+	var s11 []collector.Target
+	for _, tg := range collectTargets(inv, "https://10.0.0.1:6443") {
+		if tg.Source == collector.SourceK8sEvents {
+			s11 = append(s11, tg)
+		}
+	}
+	if len(s11) != 1 {
+		t.Fatalf("S11 targets for a three-instance cluster = %d, want 1 (%+v)", len(s11), s11)
+	}
+	got := s11[0]
+	if want := "https://10.0.0.1:6443/api/v1/namespaces/db/events"; got.Address != want {
+		t.Errorf("S11 address = %q, want %q", got.Address, want)
+	}
+	if got.Namespace != "db" || got.Cluster != "pg" {
+		t.Errorf("S11 attribution = %q/%q, want db/pg (R9.3)", got.Namespace, got.Cluster)
+	}
+	if got.PGMajor != 17 {
+		t.Errorf("S11 PGMajor = %d, want 17 (the cluster's, per targets.go's S11 bullet)", got.PGMajor)
+	}
+	if got.Pod != "" {
+		t.Errorf("S11 Pod = %q, want empty (the read is namespaced, not pod-scoped)", got.Pod)
 	}
 }

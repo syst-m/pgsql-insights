@@ -146,17 +146,17 @@ func newActivitySource(
 // It exists as a function rather than an inline literal at the call site because
 // there are now two of these closures in the package and they must not drift:
 // `cmd/pgsi/main.go`'s extension-presence source gets one built over the same
-// `collectTargets(disc.Inventory())` call (`cmd/pgsi/main.go:878`), and this one
+// `collectTargets(disc.Inventory(), apiBase)` call (`cmd/pgsi/main.go:878`), and this one
 // serves the two session routes. Two literals over the same expression is where
 // one gets updated and the other does not.
 //
-// It takes *discovery.Discoverer and calls Inventory() per request rather than
-// taking a snapshotted []collector.Target, which is the rule the cited line states
-// for its own closure — a cluster that appears mid-round has to be resolvable by
-// the route in the same round it becomes collectable.
-func targetResolver(disc *discovery.Discoverer) func(namespace, cluster string) (collector.Target, bool) {
+// It takes *discovery.Discoverer plus the apiBase collectTargets needs for its S11
+// targets, and calls Inventory() per request rather than taking a snapshotted
+// []collector.Target — the rule the cited line states for its own closure: a
+// cluster that appears mid-round must be resolvable in the round it appears.
+func targetResolver(disc *discovery.Discoverer, apiBase string) func(namespace, cluster string) (collector.Target, bool) {
 	return func(namespace, cluster string) (collector.Target, bool) {
-		for _, t := range collectTargets(disc.Inventory()) {
+		for _, t := range collectTargets(disc.Inventory(), apiBase) {
 			if t.Namespace == namespace && t.Cluster == cluster {
 				return t, true
 			}
