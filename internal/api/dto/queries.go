@@ -206,10 +206,10 @@ type QueryView struct {
 	// Recommendations is R3.2's `Recommendations` column, shaped by R7.6.
 	//
 	// It is `[]` for every Phase 3 response and says so: R7.1 (the index
-	// recommender) is marked post-0.1 and the insight engine that fills it is
-	// Phase 6's. The field exists now because R3.2 names the column, R10.6's
-	// table has to render it, and a column added later is a breaking change to a
-	// contract that has a consumer.
+	// recommender) is marked post-0.1, and R7.2's ruling puts this view surface
+	// with R7.1 rather than in Phase 6. The field exists now because R3.2 names
+	// the column, R10.6's table has to render it, and a column added later is a
+	// breaking change to a contract that has a consumer.
 	Recommendations []RecommendationView `json:"recommendations"`
 
 	// LoadColumns carries the eight load columns inline (R3.2's set).
