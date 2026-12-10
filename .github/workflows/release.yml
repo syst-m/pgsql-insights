@@ -34,6 +34,7 @@ permissions:
   # ci.yml:15-16 sets `contents: read`, and that block is per-workflow, not
   # repo-wide — it is not inherited here, and creating a Release needs write.
   contents: write
+  packages: write
 
 env:
   # Duplicated from ci.yml:28 because GitHub's `env:` is per-workflow. The assert
@@ -171,7 +172,7 @@ jobs:
         run: |
           docker buildx build --platform linux/amd64,linux/arm64 \
             --build-arg VERSION="${{ steps.version.outputs.version }}" \
-            --build-arg COMMIT="${GITHUB_SHA}" \
+            --build-arg COMMIT="$(git rev-parse HEAD)" \
             -t "${{ env.IMAGE_REPO }}:${{ steps.version.outputs.tag }}" \
             -t "${{ env.IMAGE_REPO }}:latest" \
             --push .
