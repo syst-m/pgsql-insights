@@ -2,12 +2,12 @@
 
 ## Status
 
-🔄 In progress. Both of R8.2's system routes are now registered. `0cced62` landed the
-aggregate — `internal/api/system.go`, `internal/api/dto/system.go`,
-`testdata/api/system.json`, and that route's move out of `api/x-planned-paths.yaml` into
-`api/openapi.yaml`'s `paths` in the same commit. This commit lands the `{metric}`
-sibling — `internal/api/system_metric.go`, `internal/api/dto/system_series.go`,
-`testdata/api/system-metric.json` — the same pairing, once per route.
+🔄 In progress. Both of R8.2's system routes are registered and, as of this commit, both
+are served by a source that reads real metrics. `0cced62` landed the aggregate —
+`internal/api/system.go`, `internal/api/dto/system.go`, `testdata/api/system.json` and that
+route's move into `api/openapi.yaml`'s `paths` — and `d72e464` the `{metric}` sibling. This
+commit lands task 6: `internal/api/system_source.go` and its test, R5.3's S7 →
+`metrics.k8s.io` → degraded-with-a-note sourcing, replacing the `emptySystemSource`.
 
 Reviewed at `0cced62`. The entry below is R14.2's artifact and A3 wrote it against that
 commit; this one's own review is pending, and the page half is A4's and stays open. No
@@ -27,7 +27,7 @@ vacated (roster §3); the page half stays A4's.
 | 3 | The endpoint's JSON fixture and its byte check | R16.8 | `testdata/api/system.json` | done |
 | 4 | The route's `paths` entry, its schema entry, and its removal from the planned list | R8.1b, R14.7 | `api/openapi.yaml`, `internal/api/openapi_annotations.go`, `api/x-planned-paths.yaml` | done |
 | 5 | The `{metric}` sibling route — one family's series | R8.2, R5.7 | `internal/api/system_metric.go`, `internal/api/dto/system_series.go`, `internal/api/dto/system_series_test.go`, `testdata/api/system-metric.json` | done |
-| 6 | The metrics source: S7, then `metrics.k8s.io`, then degraded-with-a-note | R5.3 | `internal/api/system.go:177`'s `SystemSource` has only `emptySystemSource` | not started |
+| 6 | The metrics source: S7, then `metrics.k8s.io`, then degraded-with-a-note | R5.3 | `internal/api/system_source.go`, `internal/api/system_source_test.go` | done |
 | 7 | The page: metric-group tabs, summary cards, chart toolbar, compare-5, PNG/CSV | R5.1, R5.5, R5.6, R10.10 | `web/src/pages/SystemInsights.tsx` (A4's) | in progress |
 | 8 | Log-source ingestion behind `--log-source=off\|pods-log` | R5.10 | — | not started |
 | 9 | 30-day retention and 1-minute refresh for the system series | R5.8 | store side | not started |
@@ -46,7 +46,7 @@ it cites publishes a different set of metric names than the fixture it cites bes
 |---|---|---|---|
 | R5.1 | Cloud SQL's summary-card set per cluster: CPU P99\|P50, peak connections, TXID utilization, disk utilization, log errors | `internal/api/system.go:83` serves the aggregate the cards read; the cards themselves are R10.10's page half | **in-progress** |
 | R5.2 | The ten DB metric families: transactions, tuples, blocks, temp, deadlocks, backends, sizes, age, WAL, checkpoints | `internal/api/dto/system.go:100`, `testdata/api/system.json` | **validated** |
-| R5.3 | The four OS families (CPU, memory, disk, network) with S7 → `metrics.k8s.io` → degraded-with-a-note sourcing, and never a blank chart without a reason | `internal/api/dto/system.go:100` names the four; `internal/api/system.go:177`'s `SystemSource` has only `emptySystemSource`, so the tier logic is still unwritten | **in-progress** |
+| R5.3 | The four OS families (CPU, memory, disk, network) with S7 → `metrics.k8s.io` → degraded-with-a-note sourcing, and never a blank chart without a reason | `internal/api/dto/system.go:100` names the four; `internal/api/system_source.go:103`'s `SystemOSQueries` carries their PromQL and `internal/api/system_source.go:206`'s `Tier` picks the source, so the API half is written and only R10.10's page half keeps this row open | **in-progress** |
 | R5.4 | Database-count guard: Cloud SQL's 500-database collapse and its 50-database `tuple_size` floor, adopted as configurable limits | a page and store rule; the route carries no threshold — `internal/api/system.go:112`'s `SystemQuery` is the shared `ListQuery` | **not-started** |
 | R5.5 | Degenerate paths: an empty replication section on single-instance clusters, topology from S4's `replicationInfo[]` | page half, `web/src/pages/SystemInsights.tsx` | **not-started** |
 | R5.6 | Chart toolbar parity: drag-to-zoom, Download PNG, Download CSV, and the Prometheus/Grafana deep link built from the panel's PromQL | page half | **not-started** |
