@@ -1007,12 +1007,12 @@ export interface SystemGroupView {
  *  present on every row. `envelope.ts`'s `parseEventView` follows from that —
  *  it requires all five and has no `requireIfPresent` to call.
  *
- *  `class` is `string`, not a union of the five values. `internal/api/dto/events.go:32-40`
+ *  `class` is `string`, not a union of the six values. `internal/api/dto/events.go:32-40`
  *  declines to re-declare the collector's `EventClass` because a second named
- *  enum over the same five is R16.8's second copy, and the TS mirror declines
+ *  enum over the same six is R16.8's second copy, and the TS mirror declines
  *  for the same reason: a union here would be that copy in the other language,
  *  and it would have to be widened the moment the enum gains a member while the
- *  wire type does not. The five are named in the field's own comment below,
+ *  wire type does not. The six are named in the field's own comment below,
  *  which is where the OpenAPI document's `enum:` is authored from.
  *
  *  `at` is `string`, the rendering every other time field in this file uses
@@ -1020,13 +1020,13 @@ export interface SystemGroupView {
  *  `PlanSampleView.capturedAt:604`): Go's `time.Time` marshals to RFC3339 and
  *  the mirror keeps the wire spelling rather than inventing a `Date`. */
 export interface EventView {
-  /** Which of R5.9's five signal classes the entry is: `phase-transition` (from
+  /** Which of R5.9's six signal classes the entry is: `phase-transition` (from
    *  S1), `k8s-event` (the S11 payload), `fencing` (a change to the
    *  cnpg.io/fencedInstances annotation), `promotion` (from S4's
-   *  currentPrimaryTimestamp) or `backup` (a backup's outcome). The set is
-   *  closed and the collector validates it
+   *  currentPrimaryTimestamp), `backup` (a backup's outcome) or `log-error`
+   *  (R5.10's parsed-line errors). The set is closed and the collector validates it
    *  (`internal/collector/sink.go:184`'s `ValidEventClass`), so a value outside
-   *  the five cannot reach a response; the string is spelled identically in Go,
+   *  the six cannot reach a response; the string is spelled identically in Go,
    *  on the wire and in the document's `enum:`. */
   class: string;
   /** When the thing happened, not when it was observed. A zero `at` sorts to the

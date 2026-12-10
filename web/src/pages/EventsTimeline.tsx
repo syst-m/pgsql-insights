@@ -10,7 +10,7 @@
  *
  * ── the form, and why it is not a chart ─────────────────────────────────────
  *
- * R5.9 (requirements.md:133) asks for "one timeline per cluster" out of five
+ * R5.9 (requirements.md:133) asks for "one timeline per cluster" out of six
  * signal classes, and the obvious build — dots on a time axis, one hue per class
  * — is the one the dataviz skill talks most out of. `choosing-a-form`
  * ("Is it even a chart?") settles the form before colour, and its answer for data
@@ -30,21 +30,21 @@
  *
  * ── colour ──────────────────────────────────────────────────────────────────
  *
- * Five classes, five hues, assigned in slot order and nowhere else.
- * `EVENT_CLASSES` below pairs each class with `--series-1` … `--series-5` in the
+ * Six classes, six hues, assigned in slot order and nowhere else.
+ * `EVENT_CLASSES` below pairs each class with `--series-1` … `--series-6` in the
  * order the Go const block lists them (`internal/collector/sink.go:162-178`),
  * which is the order R5.9's own sentence lists them in. `tokens.css:36-38` is the
  * rule that pairing obeys — "Slot order is the CVD-safety mechanism, not
  * cosmetic. Assign in order 1→8; a 9th series folds into 'Other', it is never a
  * generated hue" — and colour follows the *entity*, the class, never its rank in
  * this cluster's counts: a cluster whose backups outnumber its promotions does not
- * move `backup` to `--series-1`. Five series sit inside the ladder's 5-6 soft cap
+ * move `backup` to `--series-1`. Six series sit inside the ladder's 5-6 soft cap
  * (`choosing-a-form`), which asks for a legend or small multiples; the tile
- * row *is* the legend, because each of the five names itself in words beside its
+ * row *is* the legend, because each of the six names itself in words beside its
  * swatch, and `marks-and-anatomy` is explicit that the legend is "the
  * dependable identity channel; never make the reader rely on color-matching
  * alone" while direct labels only "supplement" it. A separate legend box would be
- * a second copy of the same five names, which is R16.8's objection.
+ * a second copy of the same six names, which is R16.8's objection.
  *
  * The swatch is the skill's marker spec: `marks-and-anatomy` sets "Marker /
  * end-dot **>= 8px** (r >= 4), filled with the series color" and its line 16 gives
@@ -68,8 +68,8 @@
  * `StatePanel.tsx:94-96`: the page takes it as a prop, defaults it to *unknown*,
  * and unknown renders the plain empty rather than guessing. `sourceConfigured`
  * below is that prop, generalised — one flag for the events surface rather than
- * one per class, because the server declares none per class and minting five
- * would be five inventions. `false` renders R5.10's `not configured`; `undefined`
+ * one per class, because the server declares none per class and minting six
+ * would be six inventions.
  * (every caller today) renders `0` per class, which is the honest default: the
  * rows are the proof when there are any, and their absence is not proof of a
  * switch.
@@ -115,10 +115,10 @@ import { clusterPairFrom, windowFrom } from "../components/RollupTable";
 
 /* ── the class roster, and the colour each class wears ────────────────────── */
 
-/** One of R5.9's five signal classes, its requirements wording, and its slot.
+/** One of R5.9's six signal classes, its requirements wording, and its slot.
  *
  *  The set is closed: `internal/collector/sink.go:184`'s `ValidEventClass`
- *  rejects anything else, so a response cannot carry a sixth value — but
+ *  rejects anything else, so a response cannot carry a seventh value
  *  `web/src/api/types.ts:1028` types the field as `string` rather than a union,
  *  so the renderer still needs an answer for one it does not know. That answer is
  *  `tokenForClass`'s `null`, and `EventRow` falls back to `--series-other`
@@ -136,26 +136,27 @@ export interface EventClassEntry {
   readonly token: string;
 }
 
-/** The five, in the order `internal/collector/sink.go:162-178` declares them —
+/** The six, in the order `internal/collector/sink.go:162-178` declares them —
  *  which is the order requirements.md:133 lists them ("phase transitions from S1,
- *  Kubernetes events, fencing changes …, promotions …, and backup outcomes").
- *  Slot order is the assignment rule (`tokens.css:36-38`); this list is the
- *  entity order, and the two are aligned once, here, so no render path can
- *  re-derive either from the other. */
+ *  Kubernetes events, fencing changes …, promotions …, and backup outcomes"), plus
+ *  the cell's own sixth-class ruling adding `log-error`. Slot order is the
+ *  assignment rule (`tokens.css:36-38`); this list is the entity order, and the
+ *  two are aligned once, here, so no render path can re-derive either. */
 export const EVENT_CLASSES: readonly EventClassEntry[] = [
   { class: "phase-transition", label: "Phase transitions", token: "var(--series-1)" },
   { class: "k8s-event", label: "Kubernetes events", token: "var(--series-2)" },
   { class: "fencing", label: "Fencing changes", token: "var(--series-3)" },
   { class: "promotion", label: "Promotions", token: "var(--series-4)" },
   { class: "backup", label: "Backup outcomes", token: "var(--series-5)" },
+  { class: "log-error", label: "Log errors", token: "var(--series-6)" },
 ];
 
-/** The slot a class wears, or `null` for a class outside the five. */
+/** The slot a class wears, or `null` for a class outside the six. */
 export function tokenForClass(class_: string): string | null {
   return EVENT_CLASSES.find((e) => e.class === class_)?.token ?? null;
 }
 
-/** The label a class wears, or the value itself for one outside the five. The
+/** The label a class wears, or the value itself for one outside the six. The
  *  raw string is the label rather than a guess at a nicer one: an unrecognised
  *  class should read as its own value so the bug is legible in the screenshot. */
 export function labelForClass(class_: string): string {
@@ -175,7 +176,7 @@ export function labelForClass(class_: string): string {
  *
  *  Classes with no rows are *not* in this map — the tile row iterates
  *  `EVENT_CLASSES` and reads `0` from a missing key, which is what keeps R5.9's
- *  five on screen whether or not the payload has rows for each. */
+ *  six on screen whether or not the payload has rows for each. */
 export function countsByClass(env: Envelope<EventView>): Map<string, number> {
   const counts = new Map<string, number>();
   for (const row of env.data) {
@@ -354,11 +355,11 @@ export function EventsTimelinePage(props: EventsTimelinePageProps): ReactElement
         </div>
       )}
 
-      {/* R5.9's five classes, each with its count. This row is the legend: every
+      {/* R5.9's six classes, each with its count. This row is the legend: every
           series is named in words beside its swatch, which is what
           `marks-and-anatomy` asks for and what makes a second legend box a
           duplicate. Classes the payload does not carry render `0` rather than
-          disappearing — the roster is the requirement's five, not the response's. */}
+          disappearing — the roster is the requirement's six, not the response's. */}
       <div className="stat-row" data-testid="class-tiles">
         {EVENT_CLASSES.map((entry) => (
           <div className="stat-tile" data-class={entry.class} key={entry.class}>
@@ -369,7 +370,7 @@ export function EventsTimelinePage(props: EventsTimelinePageProps): ReactElement
             <span className="stat-value">{formatNumber(counts.get(entry.class) ?? 0)}</span>
           </div>
         ))}
-        {/* A class outside the five, if the server ever sends one: it gets a tile
+        {/* A class outside the six, if the server ever sends one: it gets a tile
             too, so the count and the list can never disagree. */}
         {[...counts.keys()]
           .filter((class_) => tokenForClass(class_) === null)

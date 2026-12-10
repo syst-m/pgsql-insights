@@ -204,7 +204,7 @@ const IMPLEMENTED: ReadonlyArray<{ page: Page; location: string; fixture: unknow
   },
   // R5.9's events timeline, mounted by the `web/src/routes.ts:338` `component:`
   // flip that shipped it. `EventsTimelinePageProps`
-  // (`EventsTimeline.tsx:275`) is `PageProps<Envelope<EventView>>` plus an
+  // (`EventsTimeline.tsx:276`) is `PageProps<Envelope<EventView>>` plus an
   // optional `sourceConfigured` — the payload cannot say whether the events
   // sources are configured, so R5.10's `not configured` needs a prop, exactly as
   // `Databases.tsx:105`'s `extensionInstalled` does two entries above. The entry

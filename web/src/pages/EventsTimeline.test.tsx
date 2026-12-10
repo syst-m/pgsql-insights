@@ -107,13 +107,13 @@ function envelopeWith(data: readonly EventView[], meta: Partial<Meta> = {}): Env
   return { meta: { ...FIXTURE_EVENTS.meta, ...meta }, data: [...data] };
 }
 
-/* ── 1. the class roster (R5.9's five, and the colour each wears) ──────────── */
+/* ── 1. the class roster (R5.9's six, and the colour each wears) ───────────── */
 
 describe("EVENT_CLASSES / tokenForClass / labelForClass", () => {
-  it("pairs the five classes with slots 1-5 in the order the Go const block lists them", () => {
+  it("pairs the six classes with slots 1-6 in the order the Go const block lists them", () => {
     // The pairing is the requirement's content, so it is asserted as a table
-    // rather than as a length. `internal/collector/sink.go:160-176` declares the
-    // five in this order and `web/src/api/types.ts:1022`'s `EventView.class`
+    // rather than as a length. `internal/collector/sink.go:160-178` declares the
+    // six in this order and `web/src/api/types.ts:1022`'s `EventView.class`
     // docblock repeats the same list; `tokens.css:36-38` ("Assign in order 1→8")
     // is the rule the token column obeys. A page that assigned hues by count —
     // `--series-1` to whichever class has the most rows — would keep every other
@@ -124,6 +124,7 @@ describe("EVENT_CLASSES / tokenForClass / labelForClass", () => {
       ["fencing", "var(--series-3)"],
       ["promotion", "var(--series-4)"],
       ["backup", "var(--series-5)"],
+      ["log-error", "var(--series-6)"],
     ]);
   });
 
@@ -153,7 +154,7 @@ describe("EVENT_CLASSES / tokenForClass / labelForClass", () => {
     }
   });
 
-  it("returns null and the raw string for a class outside the five", () => {
+  it("returns null and the raw string for a class outside the six", () => {
     // `web/src/api/types.ts:1031` types the field as `string`, not as the Go
     // enum, so the renderer needs an answer for a value
     // `internal/collector/sink.go:184`'s
@@ -190,7 +191,7 @@ describe("countsByClass / eventsForRender", () => {
     const { container } = renderPage({ fixtureOverride: env });
     const counts = countsByClass(env);
     const tiles = [...container.querySelectorAll<HTMLElement>(".stat-tile")];
-    // The roster's five, not the payload's two: R5.9 names five classes and a
+    // The roster's six, not the payload's two: the roster lists six classes and a
     // class with no rows still gets a `0` tile, because "none" and "not on the
     // page" are different answers (R5.10's rule, one level down).
     expect(tiles.map((t) => t.dataset.class)).toEqual(EVENT_CLASSES.map((e) => e.class));
@@ -212,7 +213,7 @@ describe("countsByClass / eventsForRender", () => {
     ).toBe("0");
   });
 
-  it("gives a class outside the five a tile in the Other slot", () => {
+  it("gives a class outside the six a tile in the Other slot", () => {
     // The tile row iterates the roster *plus* any class the payload carries that
     // the roster lacks, so the tiles and the list can never disagree about what
     // exists. `tokens.css:47`'s `--series-other` is the palette's own answer for
