@@ -2700,13 +2700,13 @@ paths:
         happened" backwards. The identity tiebreaker is the whole row here, and
         events.go's header gives the reason (no id on the type) and what that costs.
 
-        Served by an empty source until a store implements `api.EventsSource`:
-        internal/store has no Events method today, and R14.7 forbids a documented
-        route that 404s -- the interim every query-store route documents. The
-        producer side exists (the S11 watch, and the EventPublisher at
-        `internal/collector/collector.go:495-496` the collector already fills a
-        Result through); this route is the read half that publisher has been waiting
-        for.
+        Served by an empty source until cmd/pgsi assigns `Config.Events`, the
+        interim every query-store route documents (R14.7 forbids a documented
+        route that 404s). The store method exists now -- 987e8cc's
+        `func (s *Store) Events` (internal/store/events.go:195, asserted at
+        internal/store/events.go:97) -- and the api-side interface is what lets
+        cmd/pgsi wire it without a handler change. The producer side exists: the
+        S11 watch and EventPublisher at `internal/collector/collector.go:495-496`.
       x-status: implemented
       parameters:
         - $ref: '#/components/parameters/Namespace'
