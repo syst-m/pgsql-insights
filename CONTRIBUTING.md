@@ -161,8 +161,8 @@ R15.2 fixes the scheme; nothing about it is improvised at release time.
 - **Chart version vs appVersion**: `chart/Chart.yaml`'s `version` is bumped by
   the release pipeline, never by hand during development; `appVersion` tracks the
   binary version that R11.3 also injects via ldflags and stamps as OCI labels.
-- **GitHub Release per tag, with the SBOM attached.** Not yet automated — the
-  release job is Phase 9's remaining work.
+- **GitHub Release per tag, with the SBOM attached.** Automated by
+  `.github/workflows/release.yml`, on a `v*` tag push or a manual dispatch with a required `tag` input.
 - **Dependency manifest**: `make licenses` regenerates
   `docs/licenses/go-dependencies.txt` (R15.3); the `go-licenses` full-text audit
   and the CI regeneration R15.3 also asks for are Phase 9's remaining work.
