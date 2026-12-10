@@ -212,7 +212,7 @@ export const FIXTURE_EVENTS: Envelope<EventView> = apiEventsJson;
 export const FIXTURE_GENERATED_AT: string = FIXTURE_ENVELOPE.meta.generatedAt;
 
 /* The presentation extras the wire does not carry (see types.ts): `metrics` is
- * Phase 5's R9 contract and `topFinding` Phase 6's insight engine. They are
+ * Phase 5's R9 contract and `topFinding` R7.2–R7.6's finding surface (R7.1, post-0.1). They are
  * declared here as presentation data — which is what they are — rather than
  * being added to the wire type, where they would be a lie about the endpoint.
  *

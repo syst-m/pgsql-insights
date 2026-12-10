@@ -77,7 +77,7 @@
  * `metrics` and `topFinding` on the wire type. None of the three are on the
  * wire: `health` is R1.2's rollup, computed in health.ts from the counts the
  * API does send, and `metrics`/`topFinding` are Phase 5's R9 contract and
- * Phase 6's insight engine — dto/clusters.go says so in as many words ("the
+ * R7.2–R7.6's finding surface (R7.1, post-0.1) — dto/clusters.go says so in as many words ("the
  * R10.4 metric columns and the 'top finding' column are deliberately absent
  * from ClusterView… guessing their shape now would commit Phase 1a to a
  * contract Phase 5 owns"). Claiming them as wire fields meant the type
@@ -1084,7 +1084,7 @@ export interface ClusterMetrics {
   collectedAt: string | null;
 }
 
-/** One insight row (R10.4's "top finding" column). Phase 6's insight engine;
+/** One insight row (R10.4's "top finding" column). R7.2–R7.6's finding surface (R7.1, post-0.1);
  *  presentation-only until then, for the same reason as ClusterMetrics. */
 export interface Finding {
   code: string;
