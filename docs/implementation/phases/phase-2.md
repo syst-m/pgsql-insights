@@ -190,3 +190,38 @@ in the last column rather than dropped.
 | R16.3 | Recorded fixtures, named explicitly: the four `testdata/cnpg-metrics/*` expositions (cookbook-pg-1, open-webui-pg-2, rev-proxy-pg-2 and its pooler) and the three `testdata/pg-status/*.json` documents the requirement names one by one | `testdata/cnpg-metrics/ai-api-gateway__rev-proxy-pg-2__9187.txt`, `testdata/cnpg-metrics/ai-api-gateway__rev-proxy-pg-pooler-86b4bdd84d-n9vlv__9127.txt`, `testdata/cnpg-metrics/cookbook__cookbook-pg-1__9187.txt`, `testdata/cnpg-metrics/open-webui__open-webui-pg-2__9187.txt`, `testdata/pg-status/ai-api-gateway__rev-proxy-pg-2__8000.json`, `testdata/pg-status/cookbook__cookbook-pg-1__8000.json`, `testdata/pg-status/open-webui__open-webui-pg-2__8000.json` (all seven `87b7896`) | **implemented** — all seven named fixtures are tracked and all seven came from `87b7896`; step 5's cell at `43caed3:docs/implementation/phases/phase-2.md:36` already records it ("R16.3 is complete — its seven named fixtures at `requirements.md:307` are all tracked"), and the id had no row of its own until A3's S210 |
 | R16.5 | A live validation script (`scripts/validate-env.sh`) that runs the §8 acceptance checks against the reference environment and prints a pass/fail table — the mechanism that makes the "[A]" requirements checkable, which 0.1.0 defined and scheduled nowhere | `scripts/validate-env.sh` (A1, `d951089`) | **implemented** — the script is `d951089`'s and it is the §8 table the requirement asks for. Step 5's cell at `43caed3:docs/implementation/phases/phase-2.md:36` kept it in the open list two commits after it landed, and the entry's Acceptance bullet records the script's measured output including the failing §8 check 3, which is the script's result on the reference environment rather than a defect in the script |
 | R16.6 | Ground-truth correctness fixture: 8 of §8's 10 checks are presence checks, so a deployment where every TPS gauge reads `0` passes them all — seed a Postgres fixture with a known workload (N inserts, M selects, known rows) and assert our computed values equal the seeded ground truth rather than merely that a value exists | `testdata/seeded-workload/seeded-workload.json`, `internal/collector/seeded_workload_test.go:128` (A1, `29fc32d`) | **implemented** — `29fc32d` added the fixture and its test together: the JSON states per column what the workload produced (4096 rows, 69225 commits, and the arithmetic that derives each), and `internal/collector/seeded_workload_test.go:128`'s `TestSeededWorkloadGroundTruth` feeds it to the collector and fails on any sample that disagrees, including the duplicate and unexpected-sample cases a uniform fixture cannot catch. Step 5's cell at `8df1dea:docs/implementation/phases/phase-2.md:36` listed the id with R16.1 and R16.2 as open until this commit corrected it |
+
+### Validation entry (R14.2) — `8df1dea`
+
+- **Scope, as a file list.** The commit under review is `8df1dea` — 19 files, 1593 insertions,
+  79 deletions. Three are new code: `internal/collector/events.go` (323 lines) and
+  `internal/collector/events_test.go` (634) are R5.9's k8s-events collector and its test, and
+  `internal/collector/integration_test.go` (385) is R16.2's tagged pair. `internal/collector/collector.go`
+  (4 lines) and `internal/collector/pooler.go` (2) take the S11 wiring; seven `cmd/pgsi/` files
+  (`activity_source.go` 14, `activity_source_test.go` 9, `budget_test.go` 16, `main.go` 24,
+  `main_test.go` 94, `targets.go` 64, `targets_test.go` 82) are call-site updates, and three
+  `testdata/k8s-events/*.json` fixtures are new. The three .md files — `IMPLEMENTATION.md` (2),
+  `docs/implementation/README.md` (2) and this page (12) — are in scope under R14.7, and
+  `docs/implementation/phases/phase-8.md` (2) is the R5.9 row the commit moves.
+- **What was checked, and with which instrument.** The gate, in a detached worktree at the rev:
+  `bash scripts/check-parity-matrix.sh` → `rc=0`, `path citations: 2542 resolved · 0 wrong · 0
+  unresolvable (reported, not failed) · 0 ambiguous (failed) · 4 exempt · 0 orphan exemptions`,
+  `non-md path citations (report-only): 843 checked · 3 wrong · 0 ambiguous · 0 unresolvable`, and
+  `finding ids: 227 in docs/reviews/finding-index.md · 131 cited across 62 files · 0 cites with no
+  row · 96 rows never cited`. Against the requirement at `requirements.md:133`: the collector's
+  `Source` is `SourceK8sEvents` (`internal/collector/events_test.go:164`), the S11 id that row
+  rules; the window and cap come from `DefaultEventsWindow` and `DefaultMaxEvents`
+  (`internal/collector/events_test.go:221`, `internal/collector/events_test.go:225`); the dedup and
+  ordering rules are `internal/collector/events.go:252` and `internal/collector/events.go:291`.
+- **Findings.** Three, all in the reviewed code: A3's S242 (`internal/collector/integration_test.go`
+  is compiled by nothing — no `-tags integration` in `Makefile`, `.github/workflows/ci.yml` or
+  `scripts/` — and with no env vars set both tests report PASS with zero assertions, the
+  consequences `docs/implementation/phases/phase-2.md:53` documents only half of), A3's S243
+  (seven constant-vs-constant assertions in `internal/collector/events_test.go`, a test that
+  compares a value to itself, a fixture list nothing reads, and
+  `internal/collector/events.go:245`'s untested branch), and A3's S244 (the S11 collector cannot
+  authenticate its one read — `internal/collector/events.go:101` says so in a comment and no row
+  recorded it before this review).
+- **Rulings written by this review.** None. The S11 `SourceID` question was ruled in the R5.9 row
+  itself (`requirements.md:133`) before this commit, and the commit implements that ruling rather
+  than asking a new question.
