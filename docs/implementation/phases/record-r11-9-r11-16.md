@@ -49,9 +49,9 @@ From `git show --numstat 8a25380`: `11 11 README.md`, `2 2 docs/implementation/p
 | `grep -rn 'ghcr\.io/frankellis' $(git ls-files)` | 0 | measured at `189093a`: 11 occurrences in 11 files; 3 are prose copies of the claim itself, 3 are `make render` output, 1 is a symlink → 4 hand-written sites. At HEAD it is 12 in 12 — this record file is the twelfth; `git grep -c` gives 11 there because it does not follow the `chart/values-default.yaml → values.yaml` symlink that `grep -r` does |
 
 The gate rc proves resolvability, not correspondence, so the cited lines were read:
-`README.md:120-132` (the section replaced), `phase-0.md:76` and `phase-0.md:83` (the rows rewritten),
-`Makefile:21`, `chart/values.yaml:30`, `.github/workflows/ci.yml:27`,
-`.github/workflows/release.yml:36`, `Makefile:221-227` (the `render:` recipe that writes
+`c68c45d:README.md:120-132` (the section replaced), `c68c45d:docs/implementation/phases/phase-0.md:76` and `phase-0.md:83` (the rows rewritten),
+`0bd4b44:Makefile:21`, `0bd4b44:chart/values.yaml:30`, `0bd4b44:.github/workflows/ci.yml:27`,
+`0bd4b44:.github/workflows/release.yml:36`, `Makefile:221-227` (the `render:` recipe that writes
 `deploy/plain-yaml/`).
 
 ## Deviations from the spec
@@ -63,12 +63,12 @@ The gate rc proves resolvability, not correspondence, so the cited lines were re
 `helm lint` (:217) and `helm template snapshot test` (:222), and its only `upload-artifact`
 step is the Playwright report (:199-201). So CI does not build the tarball the row and §5-D1
 both point at — the tarball verified here was produced locally by `helm package chart`.
-`Makefile` and `ci.yml` are A2's (roster `docs/agents.md:58`), and ci.yml carries a
-cite-inventory block, now `.github/workflows/ci.yml:280-297` — this sentence read 268-285
+`Makefile` and `ci.yml` are A2's (roster `0bd4b44:docs/agents.md:58`), and ci.yml carries a
+cite-inventory block, now `6e220b4:.github/workflows/ci.yml:280-297` — this sentence read 268-285
 until `eeeaf17` pushed it twelve lines down — so the step is A2's to add, not mine to
 smuggle in, which is what they ruled: they declined to delegate it to me on the same roster
 row and landed `eeeaf17` instead — `helm-package:` (`Makefile:377-379`) plus a step in
-ci.yml's **image** job (`ci.yml:272-276`), not the helm job, and `phase-0.md:76` naming it.
+ci.yml's **image** job (`6e220b4:.github/workflows/ci.yml:272-276`), not the helm job, and `6e220b4:docs/implementation/phases/phase-0.md:76` naming it.
 grep -v '^\.PHONY:' | wc -l` → 32, measured at `8a25380` and unchanged at `194aaa9`; the first
 version of this record said 30, and the message that reported it said 30 with 31 names listed.
 The pattern is the second fix to this sentence. As first written it read `'^\.PHONY$'`, which
@@ -83,7 +83,7 @@ org: `IMPLEMENTATION.md §5-D10` (:191) records `ghcr.io/frankellis/pgsql-insigh
 *provisional* and `docs/requirements/open-questions.md` Q6 as unresolved, and §5-D1 says
 settling it "flips three lines (§5-D10) and the README's provisional banner off". This
 commit corrects the count in my own copy of that claim (four hand-written sites, not three
-— `.github/workflows/release.yml:36` is not named by §5-D10); §5-D10's own text is A3's.
+— `f14a60c:.github/workflows/release.yml:36` is not named by §5-D10); §5-D10's own text is A3's.
 
 ## Answers to the proposal's open questions
 

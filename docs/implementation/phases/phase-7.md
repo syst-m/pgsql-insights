@@ -9,8 +9,8 @@ route's move into `api/openapi.yaml`'s `paths` — and `d72e464` the `{metric}` 
 commit lands task 6: `internal/api/system_source.go` and its test, R5.3's S7 →
 `metrics.k8s.io` → degraded-with-a-note sourcing, replacing the `emptySystemSource`.
 
-Reviewed at `0cced62`. The entry below is R14.2's artifact and A3 wrote it against that
-commit; this one's own review is pending, and the page half is A4's and stays open. No
+Reviewed at `0cced62`, and at `7c5000d` for task 8, the S10 pod-log collector. The entries
+below are R14.2's artifacts and A3 wrote both; the page half is A4's and stays open. No
 deviation rows in [deviations.md](../deviations.md) carry phase `7`.
 
 ## Owners
@@ -133,3 +133,52 @@ it cites publishes a different set of metric names than the fixture it cites bes
 | `testdata/api/system.json` | this review | S230 | `0cced62` |
 | `web/e2e/fleet.spec.ts` | this review | — | `0cced62` |
 | `web/src/api/fixtures.ts` | this review | — | `0cced62` |
+
+### Validation entry (R14.2) — task 8, `7c5000d` (R5.10, the S10 pod-log collector)
+
+- **Scope, as a file list.** The commit under review is `7c5000d` — 24 files, 1583 insertions,
+  76 deletions. Twelve are code: `internal/collector/logs.go` (532 lines, new) and
+  `internal/collector/logs_test.go` (874, new) are the collector and its test;
+  `internal/collector/naming.go:721` adds the `log_errors` export row and
+  `internal/collector/naming_test.go:186` moves `wantDotless` 51→52 with it;
+  `cmd/pgsi/main.go:193` adds the field, `cmd/pgsi/main.go:469` the flag and
+  `cmd/pgsi/main.go:1312` the `newRegistry` parameter; `cmd/pgsi/config.go:221` rows the flag in
+  the settings table; `cmd/pgsi/targets.go:100` takes the value in `collectTargets` and
+  `cmd/pgsi/targets.go:326`'s `podLogsURL` builds the S10 address;
+  `cmd/pgsi/activity_source.go:157`'s `targetResolver` threads the same set. The remaining four
+  — `cmd/pgsi/main_test.go`, `cmd/pgsi/targets_test.go`, `cmd/pgsi/activity_source_test.go`,
+  `cmd/pgsi/budget_test.go` — are call-site updates. The other twelve files are .md:
+  `requirements.md`, `IMPLEMENTATION.md`, `docs/implementation/README.md`,
+  `docs/implementation/deviations.md`, `docs/reviews/finding-index.md` and six
+  `docs/implementation/phases/` pages, in scope because R14.7 pairs a route or source commit
+  with its documents and a stale doc is the defect that rule exists to catch.
+- **What was checked, and with which instrument.** The gate, in a detached worktree at the rev:
+  `bash scripts/check-parity-matrix.sh` → `rc=0`, `path citations: 2553 resolved · 0 wrong · 0
+  unresolvable (reported, not failed) · 0 ambiguous (failed) · 4 exempt` and `non-md path
+  citations (report-only): 967 checked · 0 wrong · 0 ambiguous · 72 unresolvable`. Against the
+  requirement at `requirements.md:134`: the flag's value set is `off|pods-log` with `off` the
+  default, which is what `cmd/pgsi/main.go:469` registers and `internal/collector/logs.go:113`'s
+  `ParseLogSource` accepts; the collector is registered only when the flag selects `pods-log`, so
+  the requirement's "renders `not configured` rather than `0`" half is satisfied by absence rather
+  than by a sentinel value; `internal/collector/logs.go:464`'s `Collect` emits one `Sample` and
+  `internal/collector/logs.go:530` sets `Events: nil`, which is the half that needed a ruling.
+  The severity boundary at `internal/collector/logs.go:215` was checked line by line against the
+  Postgres severity vocabulary, and the export name against `internal/collector/naming.go:721`.
+- **Findings.** Three, all in this slot's own artifacts rather than in A1's code: A3's S233 (the
+  commit's `Blast radius:` paragraph counts 12 files for a diff `git show --stat` reports as 24,
+  and the tier that enforces the paragraph grades its presence and not its number), A3's S234
+  (S231's fix at `docs/reviews/finding-index.md:344` cleared 82 cites and left 60 more in the
+  same four files, because it revved cites per-line instead of revving the files), and A3's S235
+  (`internal/collector/sink_test.go:419` cites `requirements.md:348` for the R5.9 ruling; that
+  line is now the §3.2 Retention row, and the ruling is at `requirements.md:133`). A1's code
+  produced no finding beyond those three.
+- **Rulings written into the spec by this review.** Two, both asked by the commit and both filed
+  as prose in the rows they govern rather than in a reply: the sixth `EventClass` in the R5.9 row
+  at `requirements.md:133` (ruled: the enum gains `EventLogError`, five → six in the commit that
+  adds it, which is the change `internal/collector/sink_test.go:418` says it is waiting for), and
+  the severity vocabulary in the R5.10 row at `requirements.md:134` (ruled: error, fatal and
+  panic count; warning, notice, info, log and debug do not). One question stays open and is
+  named in the R5.10 row itself: the window the card counts over, which is A1's to answer.
+- **Open set for task 8.** The card's numeric value has no route yet — that is A2's half of R5.1,
+  and the row at `requirements.md:133`'s timeline half is now unblocked by the `EventClass`
+  ruling but not yet built. The counting window is open as above.

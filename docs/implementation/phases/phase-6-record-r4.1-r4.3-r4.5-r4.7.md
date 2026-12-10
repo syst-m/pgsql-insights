@@ -44,7 +44,7 @@ commit. The row above is the one taken with the root named.
 
 Two things the pair shows that one row would hide:
 
-- **R4.1's status cell does not move.** `phase-6.md:86` still reads `**in-progress (A1)**`, and
+- **R4.1's status cell does not move.** `5f995c6:docs/implementation/phases/phase-6.md:86` still reads `**in-progress (A1)**`, and
   that is the ruling, not an omission: *"your commit should not touch `phase-6.md` at all"*. The
   row belongs to the 6a half A1 owns; A6's work still registers as a `code_commits` addition
   (21 → 22, `first` now
@@ -92,7 +92,7 @@ is no sweep entry for a `.tsx` to add these to; they are hand-run, as A5's are.
 
 **The phase-6 row is not rewritten.** Step 7 normally flips the phase table's status cell; the
 coordinator ruled the 6a/6b split means this commit *"should not touch `phase-6.md` at all"*, so
-`docs/implementation/phases/phase-6.md:86` still reads `**in-progress (A1)**` and this file is the
+`5f995c6:docs/implementation/phases/phase-6.md:86` still reads `**in-progress (A1)**` and this file is the
 only place A6's R4.1 work is dated. The row flips when A1's half does.
 
 **`status` has no type to switch on.** `web/src/api/types.ts:813` types `SessionView.status` as a
