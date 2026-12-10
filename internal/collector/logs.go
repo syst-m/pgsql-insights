@@ -161,6 +161,7 @@ type PodLogsFetch func(ctx context.Context, namespace, pod string, tailLines int
 // what Postgres emits, which is the part R5.10 does fix.
 type LogSeverity string
 
+// The LogSeverity constants, one per severity Postgres emits.
 const (
 	// SevDebug1 … SevDebug5 are Postgres's five DEBUG levels. They are five
 	// members because Postgres spells them as five; collapsing them to one would

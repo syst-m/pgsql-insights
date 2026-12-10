@@ -467,9 +467,11 @@ func TestDirectTransportDoesNotClobberCallerHeader(t *testing.T) {
 		seen = r.Header.Get("Authorization")
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(""))}, nil
 	})
-	if _, err := (bearerRoundTripper{token: "sa-token", base: base}).RoundTrip(req); err != nil {
+	resp, err := (bearerRoundTripper{token: "sa-token", base: base}).RoundTrip(req)
+	if err != nil {
 		t.Fatalf("RoundTrip: %v", err)
 	}
+	defer func() { _ = resp.Body.Close() }()
 	if seen != "Bearer caller-set" {
 		t.Errorf("outgoing Authorization = %q, want the caller's \"Bearer caller-set\"", seen)
 	}

@@ -32,7 +32,7 @@ Full text at `1b11199:IMPLEMENTATION.md` §3.17; the short version:
   union of what the phase's twelve requirement rows name. Mine: `internal/collector/activity.go`
   (900 l, `49b3210`, last touched `e043850`), `internal/collector/activity_test.go` (985 l,
   `49b3210`, last touched `8099036`), `internal/collector/locks.go` (469 l, `b51ea03`, last touched
-  `e043850`), and the two registry entries at `cmd/pgsi/main.go:1352` and `:1301`. A2's:
+  `e043850`), and the two registry entries at `cmd/pgsi/main.go:1360` and `:1309`. A2's:
   `internal/api/active_queries.go` (274 l, `e6a4921`, last touched `3377848`),
   `internal/api/sessions.go` (335 l, `db265b6`), `internal/api/dto/sessions.go` (317 l, `e6a4921`
   + `c5d1772`), and the two `internal/api/server.go` mounts (`0cced62:internal/api/server.go:505`, `0cced62:internal/api/server.go:506`) with the two

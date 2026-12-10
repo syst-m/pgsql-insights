@@ -83,14 +83,14 @@ const SystemMetricPath = "/api/v1/insights/system/{metric}"
 // instantiation (system.go:85-88's pattern, and series.go:92-96's before it).
 type SystemMetricEnvelope = dto.Envelope[dto.SystemMetricSeries]
 
-// SystemMetricSeries and SystemSeriesPoint are aliases for the dto types, so the api
-// package's naming convention (every route's row type reachable as `api.<Name>`, which is
-// what the OpenAPI table's `Go:` fields name) holds without creating a second type —
-// series.go:98-109 states the alias argument for the same pair of reasons.
-type (
-	SystemMetricSeries = dto.SystemMetricSeries
-	SystemSeriesPoint  = dto.SystemSeriesPoint
-)
+// SystemMetricSeries is an alias for the dto row type, so the api package's naming
+// convention the OpenAPI table's `Go:` fields name (one `api.<Name>` per route) holds
+// without creating a second type — series.go:98-109 states the alias argument.
+type SystemMetricSeries = dto.SystemMetricSeries
+
+// SystemSeriesPoint is an alias for the dto point type for the same reason: the
+// envelope above nests it, and every type this package's routes serve is named.
+type SystemSeriesPoint = dto.SystemSeriesPoint
 
 // SystemMetricQuery is the parsed, validated request: the family from the path, the scope
 // from the query string, and the range already resolved to a concrete window so a source
@@ -213,7 +213,7 @@ func (s *Server) handleSystemMetric(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	env := buildSystemMetricEnvelope(q, series, time.Now().UTC())
+	env := buildSystemMetricEnvelope(series, time.Now().UTC())
 	s.logDebug("system metric series served",
 		"route", SystemMetricPath,
 		"metric", q.Metric,
@@ -233,7 +233,7 @@ func (s *Server) handleSystemMetric(w http.ResponseWriter, r *http.Request) {
 // that generalise: data is never null, a nil `Points` inside an entry becomes `[]`, and
 // the slice is copied so a caller that keeps its own copy of the rows cannot be
 // mutated through the response; `internal/api/system_metric.go:247-248` is A3's S241.
-func buildSystemMetricEnvelope(q SystemMetricQuery, series []SystemMetricSeries, now time.Time) SystemMetricEnvelope {
+func buildSystemMetricEnvelope(series []SystemMetricSeries, now time.Time) SystemMetricEnvelope {
 	data := make([]SystemMetricSeries, len(series))
 	copy(data, series)
 	for i := range data {
