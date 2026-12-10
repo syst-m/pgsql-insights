@@ -2,16 +2,16 @@
 
 ## Status
 
-🔄 In progress. The route half landed first: `internal/api/system.go` now serves
-`GET /api/v1/insights/system`, its DTO is `internal/api/dto/system.go` with
-`testdata/api/system.json` as the checked-in fixture, and the route moved out of
-`api/x-planned-paths.yaml` into `api/openapi.yaml`'s `paths` in the same commit — the
-pairing R16.8 asks for, where a fixture, a handler and a `paths` entry arrive together
-rather than documenting a response nobody serves.
+🔄 In progress. Both of R8.2's system routes are now registered. `0cced62` landed the
+aggregate — `internal/api/system.go`, `internal/api/dto/system.go`,
+`testdata/api/system.json`, and that route's move out of `api/x-planned-paths.yaml` into
+`api/openapi.yaml`'s `paths` in the same commit. This commit lands the `{metric}`
+sibling — `internal/api/system_metric.go`, `internal/api/dto/system_series.go`,
+`testdata/api/system-metric.json` — the same pairing, once per route.
 
-Reviewed. The entry below is R14.2's artifact and A3 wrote it against `0cced62`, the commit
-that landed the API half; the page half is A4's and stays open. No deviation rows in
-[deviations.md](../deviations.md) carry phase `7`.
+Reviewed at `0cced62`. The entry below is R14.2's artifact and A3 wrote it against that
+commit; this one's own review is pending, and the page half is A4's and stays open. No
+deviation rows in [deviations.md](../deviations.md) carry phase `7`.
 
 ## Owners
 
@@ -26,7 +26,7 @@ vacated (roster §3); the page half stays A4's.
 | 2 | The fourteen-family vocabulary and the response DTO | R5.2, R5.3 | `internal/api/dto/system.go`, `internal/api/dto/system_test.go` | done |
 | 3 | The endpoint's JSON fixture and its byte check | R16.8 | `testdata/api/system.json` | done |
 | 4 | The route's `paths` entry, its schema entry, and its removal from the planned list | R8.1b, R14.7 | `api/openapi.yaml`, `internal/api/openapi_annotations.go`, `api/x-planned-paths.yaml` | done |
-| 5 | The `{metric}` sibling route — one family's series | R8.2, R5.7 | needs a series DTO before it can register | not started |
+| 5 | The `{metric}` sibling route — one family's series | R8.2, R5.7 | `internal/api/system_metric.go`, `internal/api/dto/system_series.go`, `internal/api/dto/system_series_test.go`, `testdata/api/system-metric.json` | done |
 | 6 | The metrics source: S7, then `metrics.k8s.io`, then degraded-with-a-note | R5.3 | `internal/api/system.go:177`'s `SystemSource` has only `emptySystemSource` | not started |
 | 7 | The page: metric-group tabs, summary cards, chart toolbar, compare-5, PNG/CSV | R5.1, R5.5, R5.6, R10.10 | `web/src/pages/SystemInsights.tsx` (A4's) | in progress |
 | 8 | Log-source ingestion behind `--log-source=off\|pods-log` | R5.10 | — | not started |
@@ -50,7 +50,7 @@ it cites publishes a different set of metric names than the fixture it cites bes
 | R5.4 | Database-count guard: Cloud SQL's 500-database collapse and its 50-database `tuple_size` floor, adopted as configurable limits | a page and store rule; the route carries no threshold — `internal/api/system.go:112`'s `SystemQuery` is the shared `ListQuery` | **not-started** |
 | R5.5 | Degenerate paths: an empty replication section on single-instance clusters, topology from S4's `replicationInfo[]` | page half, `web/src/pages/SystemInsights.tsx` | **not-started** |
 | R5.6 | Chart toolbar parity: drag-to-zoom, Download PNG, Download CSV, and the Prometheus/Grafana deep link built from the panel's PromQL | page half | **not-started** |
-| R5.7 | Compare up to 5 instances on one chart, on the R9.3 label contract | blocked on the `{metric}` route's series DTO | **not-started** |
+| R5.7 | Compare up to 5 instances on one chart, on the R9.3 label contract | `internal/api/dto/system_series.go:112` carries the base set on every series; the chart that consumes it is R10.10's page half | **in-progress** |
 | R5.8 | 30 days of system metrics retained and served, with a 1-minute auto-refresh | store side | **not-started** |
 | R5.10 | Log-source ingestion behind `--log-source=off\|pods-log` (default off), feeding R5.1's Log errors card | — | **not-started** |
 | R9.7 | Export the system family: the full R5.2 set plus parsed `cnpg_*` values re-exported under `pgsi_` | `internal/api/promql_catalogue.go:230` publishes the family under `pgsi_db_*` names (`pgsi_db_xact_commit_total` at `internal/api/promql_catalogue.go:231`); the fixture quotes `pgsi_xact_commit` at `testdata/api/system.json:60` — none of the thirteen `pgsi_*` names its `promql` column uses is in that table, A3's S230 | **implemented** |

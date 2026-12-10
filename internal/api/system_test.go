@@ -599,20 +599,23 @@ func TestSystemRouteIsDocumented(t *testing.T) {
 			t.Errorf("%s's responses do not $ref SystemEnvelope", SystemPath)
 		}
 	}
-	// The manifest lists routes that are *not* in code. The entry was deleted rather than
-	// marked when the route landed (the rule the earlier promotions state), so the check is
-	// over the `- ` lines, which is what scripts/check-openapi.py treats as the list's
-	// contents — a prose note naming the route is expected and carries no route. The
-	// `{metric}` sibling stays listed, and correctly so: it has no handler yet.
-	for _, line := range strings.Split(planned, "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "- ") {
-			continue
-		}
-		fields := strings.Fields(line[2:])
-		if len(fields) > 0 && fields[0] == SystemPath {
-			t.Errorf("%s is still listed in x-planned-paths: it is in code now, "+
-				"and `paths` and x-planned-paths must be disjoint (R14.7)", SystemPath)
+	// The manifest lists routes that are *not* in code. An entry was deleted rather
+	// than marked when its route landed (the rule the earlier promotions state), so the
+	// check is over the `- ` lines, which is what scripts/check-openapi.py treats as the
+	// list's contents — a prose note naming the route is expected and carries no route.
+	// It runs over both of R8.2's system routes: 0cced62 registered the aggregate and
+	// this commit registers the `{metric}` sibling, so neither has a claim on the list.
+	for _, route := range []string{SystemPath, SystemMetricPath} {
+		for _, line := range strings.Split(planned, "\n") {
+			line = strings.TrimSpace(line)
+			if !strings.HasPrefix(line, "- ") {
+				continue
+			}
+			fields := strings.Fields(line[2:])
+			if len(fields) > 0 && fields[0] == route {
+				t.Errorf("%s is still listed in x-planned-paths: it is in code now, "+
+					"and `paths` and x-planned-paths must be disjoint (R14.7)", route)
+			}
 		}
 	}
 }

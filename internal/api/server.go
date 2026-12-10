@@ -291,6 +291,17 @@ type Config struct {
 	// implementation's side of the interface, not a second knob on this struct.
 	System SystemSource
 
+	// SystemMetric is R8.2's `{metric}` route (system_metric.go) — the per-instance
+	// series half of the same pair R5.3's aggregate sits in. It is a separate field and
+	// not a second method on SystemSource because the two routes read two different
+	// sources: the aggregate answers one row per family for a whole cluster, this one
+	// answers one series per instance for one family, and system.go:41-45 names that
+	// difference as the reason the pair could not be staged apart. Splitting the
+	// interfaces is what lets a Config that has one and not the other still serve both
+	// routes — which is the R14.7 rule (never document a route that 404s) satisfied
+	// without forcing an implementation of either.
+	SystemMetric SystemMetricSource
+
 	// Metrics is the collector self-observability state whose two R2.2 families
 	// (pgsi_collector_duration_seconds, pgsi_collector_errors_total) /metrics
 	// renders alongside pgsi_build_info — R9.8's composition, and the call
@@ -566,6 +577,14 @@ func (s *Server) Handler() http.Handler {
 	// entry and api/openapi.yaml cannot spell it three ways (R14.7), and the
 	// api/x-planned-paths.yaml line it occupied is deleted in this same commit.
 	mux.HandleFunc("GET "+SystemPath, s.handleSystem)
+	// R8.2's `{metric}` sibling (system_metric.go), registered immediately after the
+	// aggregate it completes the pair with — path order and R8.2's catalogue order agree
+	// here too, and Go's mux resolves the literal `/insights/system` and the
+	// `{metric}` pattern as two distinct patterns, so registering both is not an
+	// ambiguity. The path comes from SystemMetricPath so this line, the annotation entry
+	// and api/openapi.yaml cannot spell it three ways (R14.7), and the
+	// api/x-planned-paths.yaml line it occupied is deleted in this same commit.
+	mux.HandleFunc("GET "+SystemMetricPath, s.handleSystemMetric)
 	// R3.12's tag rollups (tags.go), last of the four /insights/* list routes: the
 	// path comes from TagsPath, which is the string api/openapi.yaml carries now and
 	// the one api/x-planned-paths.yaml carried under r8.2-catalogue until this commit

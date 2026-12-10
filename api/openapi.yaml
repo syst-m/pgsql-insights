@@ -2394,15 +2394,15 @@ paths:
         `/api/v1/metrics/system` for the page: "the page renders from
         `/api/v1/insights/system` for the group aggregate and
         `/api/v1/insights/system/{metric}` for each tab's series — R8.2's two
-        routes — and not from R8.3's `/api/v1/metrics/system`". Only the
-        aggregate half is registerable today. The `{metric}` route answers "what
-        is this family's series" and needs a per-metric series DTO that does not
-        exist; R10.10's own ruling names inventing a shape there "the class of
-        bug R16.8 mints rows from", so it stays in the catalogue and this commit
-        registers one of R8.2's two routes rather than staging the pair apart —
+        routes — and not from R8.3's `/api/v1/metrics/system`". Both halves are
+        registered now: the `{metric}` sibling has its own entry below this one,
+        and the per-metric series DTO its ruling demanded before a shape could be
+        invented there — "the class of bug R16.8 mints rows from" — is
+        internal/api/dto/system_series.go, which this commit adds. The two routes
+        read two different sources, which is why they could land in two commits:
         the pooler note that "a list route and its detail route that share one
-        source cannot be staged apart" does not carry here, because these two
-        read two different sources (internal/api/system.go:31-45).
+        source cannot be staged apart" does not carry here
+        (internal/api/system.go:31-45).
 
         The row is `dto.SystemGroupView` (dto/system.go:170). Which families
         have readings is R5.3's sourcing rule — S7 when Prometheus is
@@ -2502,6 +2502,164 @@ paths:
         # every list entry above spells out: the readiness gate answers
         # NotReady and a store read that errors answers Unavailable. NotReady
         # is the one reachable today, because the empty source cannot error.
+        '503':
+          $ref: '#/components/responses/NotReady'
+
+  /api/v1/insights/system/{metric}:
+    get:
+      tags: [insights]
+      operationId: getSystemMetric
+      summary: R10.10's per-tab series for one metric family
+      description: |
+        R8.2's `{metric}` route and the second half of R10.10's page contract:
+        one metric family's series, one entry per instance of the cluster. The
+        path string is authored once as `api.SystemMetricPath
+        (internal/api/system_metric.go:79)`, which is what server.go registers
+        and what `api/x-planned-paths.yaml` listed until this commit moved the
+        entry up to `paths` (the delete-rather-than-mark rule every earlier
+        promotion states, and the disjointness R14.7 checks).
+
+        The aggregate route above answers "what does this family read" for a
+        whole cluster; this one answers "what is this family's series, per
+        instance". That is the same family read by a different query — a
+        per-instance one, not the cluster-wide one the aggregate publishes —
+        and the two answers have no shared type, which is why
+        internal/api/system.go:31-45 registered one route and not two and named
+        the missing per-metric DTO as the reason. This commit adds that DTO
+        (internal/api/dto/system_series.go) and the handler that serves it
+        (internal/api/system_metric.go).
+
+        `namespace` and `cluster` are required here and optional on the
+        aggregate, which is why both are inline rather than `$ref`s: R9.3 makes
+        (namespace, cluster, pod) the instance identity every series here is
+        labelled with, so a server that has not been told which cluster to
+        answer for cannot fill in a label it is about to publish. The aggregate
+        uses the pair as a scope filter and this route uses it as half of the
+        key — one fact, two requirements, and a shared component could carry
+        only one of the two (the argument the query detail entry above makes for
+        its own pair). R5.7's compare-up-to-5 is the requirement that needs the
+        identity, and it is a chart rule, not a parameter: R8.2's signature names
+        no `pods=` list here, so the route returns every instance the source has
+        and the page picks the five it draws.
+
+        A family that is not one of the fourteen answers 404 `NotFound`, not
+        400: the vocabulary is the route's set of valid resource names, and
+        asking for a family that is not one of them is asking about something
+        that does not exist — R8.3's rule, quoted at
+        internal/api/dto/system.go:131-133, that "an unanswerable question says
+        so instead of answering it with nothing". A known family with no
+        readings answers 200 and `data: []`. The check runs before the readiness
+        gate because the vocabulary is a static table, so the answer is
+        available pre-sync (internal/api/system_metric.go:38-49).
+
+        The body is `dto.Envelope[dto.SystemMetricSeries]`, named
+        `SystemMetricEnvelope`. `meta.total` is `len(data)` and
+        `meta.truncated` is false on every response — the two values
+        `dto.Meta`'s invariant (`truncated` ⟺ `len(data) < total`) produce
+        when the request names its own result set and there is no page to cut —
+        and `meta.nextCursor` stays empty for the reason the batch route's does:
+        R8.10's paging rules govern list routes, and this is not one
+        (internal/api/system_metric.go:228-235).
+
+        Served by `emptySystemMetricSource` (internal/api/system_metric.go:159,
+        zero series) until cmd/pgsi assigns `Config.SystemMetric`. R5.3's S7 →
+        `metrics.k8s.io` → degraded-with-a-note chain is that side's work, and
+        the interface is deliberately the read and not the strategy, so the
+        handler never learns which tier answered.
+      x-status: implemented
+      parameters:
+        - name: metric
+          in: path
+          description: |
+            The metric family whose series to return — one of the fourteen R5.2
+            and R5.3 define (the vocabulary is `dto.MetricFamilies`,
+            internal/api/dto/system.go:100). Anything else is 404, not 400:
+            see the description above.
+          required: true
+          schema:
+            type: string
+        - name: namespace
+          in: query
+          description: |
+            The namespace of the cluster whose instances to chart. Required here,
+            optional on `/api/v1/insights/system` — the two routes use the pair
+            for two different things and the shared component carries only the
+            optional one.
+          required: true
+          schema:
+            type: string
+        - name: cluster
+          in: query
+          description: |
+            The CloudNativePG Cluster whose instances to chart (R9.3: this and
+            `namespace`, per instance, are the identity every returned series
+            carries).
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/Range'
+      responses:
+        '200':
+          description: |
+            One series per instance of the named family, plus the envelope
+            metadata.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemMetricEnvelope'
+              example:
+                # testdata/api/system-metric.json, verbatim: three instances of the
+                # `cpu` family on one cluster — two with two minutes each and one
+                # with `points: []`, the never-seen shape — beside the fixture's own
+                # meta (total 3, truncated false). The pairing test in
+                # internal/api/dto/system_series_test.go decodes this block and the
+                # fixture and requires them equal, so the two cannot drift apart.
+                data:
+                  - metric: "cpu"
+                    promql: "sum by (pod) (rate(node_cpu_seconds_total{mode!=\"idle\"}[5m])) * 100"
+                    namespace: open-webui
+                    cluster: open-webui-pg
+                    pod: open-webui-pg-1
+                    instanceRole: primary
+                    points:
+                      - timestamp: "2026-11-21T09:11:00Z"
+                        value: 41.3
+                      - timestamp: "2026-11-21T09:12:00Z"
+                        value: 39.8
+                  - metric: "cpu"
+                    promql: "sum by (pod) (rate(node_cpu_seconds_total{mode!=\"idle\"}[5m])) * 100"
+                    namespace: open-webui
+                    cluster: open-webui-pg
+                    pod: open-webui-pg-2
+                    instanceRole: replica
+                    points:
+                      - timestamp: "2026-11-21T09:11:00Z"
+                        value: 38.7
+                      - timestamp: "2026-11-21T09:12:00Z"
+                        value: 40.2
+                  - metric: "cpu"
+                    promql: "sum by (pod) (rate(node_cpu_seconds_total{mode!=\"idle\"}[5m])) * 100"
+                    namespace: open-webui
+                    cluster: open-webui-pg
+                    pod: open-webui-pg-3
+                    instanceRole: replica
+                    points: []
+                meta:
+                  total: 3
+                  truncated: false
+                  generatedAt: "2026-11-21T09:12:03Z"
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        # Two 503 bodies in code, one response key in OpenAPI, the limitation
+        # every list entry above spells out: the readiness gate answers
+        # NotReady and a read that errors answers Unavailable. NotReady is the
+        # one reachable today, because the empty source cannot error.
         '503':
           $ref: '#/components/responses/NotReady'
 
@@ -2795,7 +2953,7 @@ paths:
 # one that enumerates the route, with the other named in the entry's own comment.
 # Two keys exist today, `x-planned-paths:` at :56 and `r8.2-catalogue:` at :145 — one
 # container and one requirement — and the four requirement keys that used to be here
-# are retirement notes, not keys: r4.5-actions (:152), r8.3-promql-pair (:174), and
+# are retirement notes, not keys: r4.5-actions (:151), r8.3-promql-pair (:173), and
 # r8.11-batched-series and r8.7-debug at the foot of the file. That closes the
 # spelling: `planned_r8_2:`, `R8.2:` and a bare `catalogue:` are all unavailable,
 # because a key named for a page rather than a requirement is how one route ends up
@@ -2806,7 +2964,7 @@ paths:
 # `GET /api/v1/poolers` is a failure rather than a style choice (measured on a copy
 # of the generated document: adding that one line under r8.2-catalogue exits 1 with
 # `'GET /api/v1/poolers' is not a route path`). Set membership is the whole claim; a
-# status field is what rots, so the six entries carry their requirement ids in
+# status field is what rots, so the five entries carry their requirement ids in
 # trailing comments and nothing that can disagree with the code.
 #
 # The assertion, and what enforces it. Per requirement key: that key's entries plus
@@ -2920,7 +3078,6 @@ x-planned-paths:
   # that share one source cannot be staged apart.
   r8.2-catalogue:
     - /api/v1/insights/wait-events          # R4.3, R10.9 (was: R4, R10.7)
-    - /api/v1/insights/system/{metric}      # R8.2, R10.10 (was: R8.2, R10.13)
     - /api/v1/insights/recommendations      # R8.2
     - /api/v1/events                        # R8.2
     - /api/v1/explain                       # R8.2
@@ -5830,3 +5987,148 @@ components:
             No `omitempty`: omitting the key and sending `null` are
             different statements, and the nullable one is the one the
             requirement asks for.
+
+    SystemMetricEnvelope:
+      type: object
+      description: |
+        `dto.Envelope[dto.SystemMetricSeries]` — the projection of the Go
+        generic `Envelope[T any]` for R8.2's `{metric}` route, named the way
+        `SystemEnvelope` names the aggregate one and `QuerySeriesEnvelope`
+        names the batched-query one. Declared in Go as a type *alias*
+        (`type SystemMetricEnvelope = dto.Envelope[dto.SystemMetricSeries]`),
+        not a struct with the same fields: R8.4's envelope has exactly one
+        definition in this codebase, and the alias gives the document a name
+        to `$ref` without inventing fields.
+
+        `meta.total` is `len(data)` and `meta.truncated` is false on every
+        response — the two values dto.Meta's own invariant produces when the
+        request names its result set and there is no page to cut
+        (internal/api/system_metric.go:228-235). `meta.nextCursor` stays
+        empty for the reason QuerySeriesEnvelope's does: R8.10's paging rules
+        govern list routes, and this is not one.
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SystemMetricSeries'
+        meta:
+          $ref: '#/components/schemas/Meta'
+
+    SystemMetricSeries:
+      type: object
+      description: |
+        One instance's series for one metric family — one entry of
+        GET /api/v1/insights/system/{metric}'s `data`, and one line on
+        R10.10's per-tab chart. The field order mirrors both siblings at
+        once: `metric` then `promql`, the way SystemGroupView orders its own
+        identity, then R9.3's base label set in R9.3's order (namespace,
+        cluster, pod, instance_role), then the points, the way QuerySeries
+        ends with its own.
+
+        R9.3's pooler/database/user additions (`pooler`, `datname`,
+        `usename`) are not here: its ruling maps each one to the family kind
+        that needs it, and the system family is scoped by (namespace,
+        cluster, pod), not by database or user.
+      required: [metric, promql, namespace, cluster, points]
+      properties:
+        metric:
+          type: string
+          description: |
+            The metric family — one of the fourteen R5.2 and R5.3 define
+            (`dto.MetricFamilies`, internal/api/dto/system.go:100). Every
+            entry in one response carries the same value, because the path
+            parameter names one family; it is on the row for the same reason
+            QuerySeries.Fingerprint is on its row, so the `data` array has a
+            key to join against (R10.10 joins a tab's chart to the family it
+            is a tab of).
+        promql:
+          type: string
+          description: |
+            The query this series answers — and not a copy of the aggregate
+            row's `promql`. That one is cluster-wide, this one is grouped by
+            pod, so the same family has two genuine queries and R16.8's rule
+            forbids a second copy of a string, not the second of two
+            different ones. R5.6's chart toolbar builds its Prometheus/Grafana
+            link from the panel's PromQL, and this route's answer is the panel
+            R10.10 renders per tab.
+        namespace:
+          type: string
+          description: The namespace of the instance (R9.3's base set).
+        cluster:
+          type: string
+          description: |
+            The CloudNativePG Cluster the instance belongs to (R9.3's base
+            set, and the second member of the identity triple R5.7 needs).
+        pod:
+          type: string
+          description: |
+            The instance the series came from (R9.3's base set, the third
+            member of that triple). `omitempty` following QuerySeries:101-102
+            — and on this route always populated in practice, because a
+            per-instance series without its instance is not an answer.
+        instanceRole:
+          type: string
+          description: |
+            The pod's role in the cluster (R9.3's base set). Same omitempty
+            and same enum as QuerySeries.instanceRole.
+          enum: [primary, replica]
+        points:
+          type: array
+          description: |
+            The per-minute series, in time order. `[]`, never null, for an
+            instance the source has no minutes for — the house rule both
+            siblings state (dto/series.go:92-95, and FleetEnvelope's array
+            before it).
+          items:
+            $ref: '#/components/schemas/SystemSeriesPoint'
+      example:
+        # The fixture's first entry, verbatim: the two-point primary.
+        metric: "cpu"
+        promql: "sum by (pod) (rate(node_cpu_seconds_total{mode!=\"idle\"}[5m])) * 100"
+        namespace: open-webui
+        cluster: open-webui-pg
+        pod: open-webui-pg-1
+        instanceRole: primary
+        points:
+          - timestamp: "2026-11-21T09:11:00Z"
+            value: 41.3
+          - timestamp: "2026-11-21T09:12:00Z"
+            value: 39.8
+
+    SystemSeriesPoint:
+      type: object
+      description: |
+        One minute of one instance's metric-family series. Two fields,
+        because a Prometheus sample is a timestamp and a value and the third
+        thing a sample can carry (the labels) live on the series —
+        internal/api/dto/system_series.go's header gives the argument and
+        R9.3's wording is what closes it.
+
+        `value` is a plain number here and a `*float64` in both sibling point
+        types. R8.3's ruling (recited at dto/series.go:53-64) makes a value a
+        pointer when its *source* can be absent; a minute with no reading
+        produces no point rather than a point with no value, and a family with
+        no readings at all produces no series at all (the route answers
+        `data: []`), so the one value a point has is always present.
+      required: [timestamp, value]
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+          description: |
+            Start of the minute, RFC 3339 UTC (R10.21: every timestamp the API
+            emits is RFC 3339 UTC, and `meta.generatedAt` is the same type for
+            the same reason). The bucket is one minute because R5.8's retention
+            contract sets it ("30 days of system metrics … with a 1-minute
+            auto-refresh") — the same bucket R8.11 fixes for the query series,
+            so the two routes' points are comparable on one chart.
+        value:
+          type: number
+          description: |
+            The family's reading for that minute. `float64` in Go: a
+            per-minute rate derived from a counter is not integral even when
+            the underlying count is (R9.3's sample value).
+      example:
+        timestamp: "2026-11-21T09:11:00Z"
+        value: 41.3
