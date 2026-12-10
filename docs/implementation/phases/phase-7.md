@@ -6,10 +6,10 @@
 `internal/api/system.go`, `internal/api/dto/system.go`, `testdata/api/system.json` and that
 route's move into `api/openapi.yaml`'s `paths` — and `d72e464` the `{metric}` sibling. `50e25ac`
 landed task 6, `internal/api/system_source.go` and its test: R5.3's S7 → `metrics.k8s.io` →
-degraded-with-a-note source, written to replace the `emptySystemSource` but never mounted —
-`cmd/pgsi/main.go:616` sets neither `System` nor `SystemMetric`, so both routes still read `empty*` (A3's S236).
+degraded-with-a-note source, written to replace the `emptySystemSource`; `f950e0c` mounted it, so
+`f950e0c:cmd/pgsi/main.go:616` now assigns both `System` and `SystemMetric` (A3's S236, fixed there by an A1 commit the row had assigned to A2; its two stale docblocks are A3's S245).
 
-Reviewed at `0cced62`, at `7c5000d` for task 8, and at `50e25ac` + `b7397e4` for task 6. The
+Reviewed at `0cced62`, at `7c5000d` for task 8, at `50e25ac` + `b7397e4` for task 6, and at `f950e0c` for the mount. The
 entries below are R14.2's artifacts and A3 wrote all three; the page half is A4's and stays open. No
 deviation rows in [deviations.md](../deviations.md) carry phase `7`.
 
@@ -206,7 +206,7 @@ it cites publishes a different set of metric names than the fixture it cites bes
   (`internal/api/system_source.go:250`) is the third, which is the half that answers R5.3's
   "Never render a blank chart without saying why": every degraded row carries a `PromQL` and a
   null `Value` rather than an empty `data` array.
-- **Findings.** Five. A3's S236 (blocking: the source is never mounted — `cmd/pgsi/main.go:616`
+- **Findings.** Five. A3's S236 (blocking at that rev: the source is never mounted — `cb8ab05:cmd/pgsi/main.go:616`
   sets neither `System` nor `SystemMetric`, so both routes still answer through
   `emptySystemSource`/`emptySystemMetricSource`, while this page's status paragraph at that rev
   read "as of this commit, both are served by a source that reads real metrics"), A3's S237 (ten
@@ -220,6 +220,6 @@ it cites publishes a different set of metric names than the fixture it cites bes
   code follows them. The one question the code raises — what a tier-2 row's `promql` field should
   hold when the value beside it did not come from that query — is filed as S239 rather than ruled,
   because the requirement that has to change first is R5.6's deep-link clause, and that row is A2's.
-- **Open set for task 6.** The two `api.Config` assignments that mount the source (A2's), and with
-  them the reason `docs/implementation/phases/phase-7.md:30` reads `done` for a source no route
-  reaches.
+- **Open set for task 6.** Closed at `f950e0c`: the two `api.Config` assignments that mount the source
+  landed there (A1 authored the commit S236 had assigned to A2), and with them the reason `docs/implementation/phases/phase-7.md:30` reads `done` for a source no route
+  reaches. The two docblocks that half also left behind are rowed as A3's S245.

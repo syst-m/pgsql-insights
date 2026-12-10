@@ -62,7 +62,7 @@ Full text at `1b11199:IMPLEMENTATION.md` §3.17; the short version:
      genuinely no code is R10.25 at `19eb117:requirements.md:438` — and that row
      writes its id bold, `| **R10.25** |`, where R10.1–R10.14 write them plain, so
      `grep '^| R10\.25 '` returns nothing on a file that has the row.
-  2. `cmd/pgsi/main.go:616` builds `api.Config` with six fields and assigns neither
+  2. `7c5000d:cmd/pgsi/main.go:616` builds `api.Config` with six fields and assigns neither
      `ActiveQueries` (`server.go:228`) nor `Terminate` (`server.go:244`), so both of the phase's
      routes answer from their empty defaults (`active_queries.go:117`) in a running binary even
      though the activity collector is registered at `main.go:1297`. Rowed as §5-D20 in the same
