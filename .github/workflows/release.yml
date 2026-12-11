@@ -70,6 +70,11 @@ jobs:
           # tag ref name on a push. Pinning it here is what makes the Chart.yaml
           # assert read the tagged commit rather than the branch tip.
           ref: ${{ github.event.inputs.tag || github.ref_name }}
+          # fetch-depth: 0 so the version step's `git tag` lists every tag, not just
+          # the one being released. Default depth 1 fetches one ref → one tag, so
+          # `git tag --sort=-v:refname | head -1` would return the tag being released
+          # and the is_latest guard below would be true on every run, fixing nothing.
+          fetch-depth: 0
 
       # ---- the version string: written once, on the tag; derived or asserted
       # everywhere else ----------------------------------------------------
@@ -102,6 +107,20 @@ jobs:
           fi
           echo "tag=$ref" >> "$GITHUB_OUTPUT"
           echo "version=${ref#v}" >> "$GITHUB_OUTPUT"
+          # requirements.md:513 pairs `:vX.Y.Z` with `:latest`, but `:latest` is now
+          # conditional on the released tag being the newest one. The tag is the only
+          # place the release version is authored (the line above this block), so the
+          # newest-tag check reads the same git tags the tag itself came from. Without
+          # this, dispatching v0.1.0 today — after v0.1.1 shipped — would repoint
+          # `:latest` from the v0.1.1 image back to the v0.1.0 one, a regression of
+          # `:latest`. `:latest` is the newest, not the most-recently-published, so a
+          # back-release must publish its `:vX.Y.Z` tag and leave `:latest` alone.
+          # The grep narrows `git tag --list 'v*'` to exactly the vX.Y.Z shape the gate
+          # above admits, so a `v0.1.0-dev` tag can't sort ahead of a real release.
+          newest="$(git tag --list 'v*' --sort=-v:refname \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)"
+          [ "$ref" = "$newest" ] && is_latest=true || is_latest=false
+          echo "is_latest=$is_latest" >> "$GITHUB_OUTPUT"
 
       # ---- the chart half of R15.2's sentence -----------------------------
       # chart/Chart.yaml:10 says "Chart version — bumped by the release pipeline,
@@ -164,17 +183,24 @@ jobs:
         run: >-
           echo "${{ secrets.GITHUB_TOKEN }}"
           | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-      - name: build and push :vX.Y.Z and :latest
+      - name: build and push :${{ steps.version.outputs.tag }}${{ steps.version.outputs.is_latest == 'true' && ' and :latest' || '' }}
         # R11.2's two platforms and D6's full-SHA COMMIT, both copied from
         # ci.yml:245-246 so the release image is built the same way the :dev image
         # is; only VERSION differs, and it comes from the tag rather than from the
         # 0.1.0-dev constant ci.yml uses.
+        #
+        # The tag list is built in shell so :latest is only added when the version
+        # step's is_latest output is true (see that step for why). The step name
+        # mirrors it, so a back-release run reads "build and push :v0.1.0" and not
+        # "...and :latest" it didn't push. The buildx invocation is otherwise
+        # unchanged; "${tags[@]}" replaces the two hardcoded -t lines.
         run: |
+          tags=(-t "${{ env.IMAGE_REPO }}:${{ steps.version.outputs.tag }}")
+          [ "${{ steps.version.outputs.is_latest }}" = "true" ] && tags+=(-t "${{ env.IMAGE_REPO }}:latest")
           docker buildx build --platform linux/amd64,linux/arm64 \
             --build-arg VERSION="${{ steps.version.outputs.version }}" \
             --build-arg COMMIT="$(git rev-parse HEAD)" \
-            -t "${{ env.IMAGE_REPO }}:${{ steps.version.outputs.tag }}" \
-            -t "${{ env.IMAGE_REPO }}:latest" \
+            "${tags[@]}" \
             --push .
           docker buildx imagetools inspect \
             "${{ env.IMAGE_REPO }}:${{ steps.version.outputs.tag }}"
