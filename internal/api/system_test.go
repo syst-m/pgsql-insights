@@ -35,6 +35,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -46,6 +47,12 @@ import (
 // ---------------------------------------------------------------------------
 // helpers
 // ---------------------------------------------------------------------------
+
+// fixtureMetricRE is the unanchored companion to promql_catalogue.go:637's metricNameRE.
+// That one is anchored (^pgsi_[a-z0-9_]+$) because it validates a single metric field; this
+// one has to find every one of the names embedded inside a PromQL expression, so it drops
+// the anchors and keeps the alphabet. Used by TestSystemFixtureMetricsAreCatalogued.
+var fixtureMetricRE = regexp.MustCompile(`pgsi_[a-z0-9_]+`)
 
 // systemFixturePath is R16.8's named location for this route's contract (repo-root
 // testdata/api/system.json), reached from this package's directory. The same file is the
@@ -524,9 +531,9 @@ func TestSystemSortKeys(t *testing.T) {
 		// `promql` ascending leads with the only two rows whose PromQL starts with a digit
 		// (`100 * sum(...)`), and digits sort before letters in ASCII — so `disk`'s
 		// expression wins on its first character, not on being alphabetically first among
-		// the family names. Descending leads with the longest `sum(rate(...))` form that
-		// sorts last, `transactions`.
-		{SortPromQL, "disk", "transactions"},
+		// the family names. Descending leads with `wal`, not `transactions`: S230's rename
+		// made the old leader `pgsi_db_xact_commit_total`, which sorts on `d`, not `x`.
+		{SortPromQL, "disk", "wal"},
 		// `value` is the ranking R5.1's summary cards are drawn from. Ascending leads with
 		// the null (sortableNullableFloat's " " precedes every `%020.6f` form); descending
 		// leads with 8412672, the largest reading in the fixture.
@@ -617,5 +624,53 @@ func TestSystemRouteIsDocumented(t *testing.T) {
 					"and `paths` and x-planned-paths must be disjoint (R14.7)", route)
 			}
 		}
+	}
+}
+
+// TestSystemFixtureMetricsAreCatalogued is the edge S230 says did not exist.
+//
+// S230 (docs/reviews/finding-index.md:343) is the divergence itself: the fixture's
+// fourteen rows quoted thirteen pgsi_* names and promql_catalogue.go — the file that is
+// the API's own list of the families it answers — published none of them, so R5.6's
+// Prometheus deep link, built from each row's `promql`, pointed every System Insights
+// chart at a metric the exporter never produces. The row's diagnosis is not only that
+// the two disagreed but that nothing could have noticed: promql_test.go checks the
+// catalogue against the OpenAPI document and never against a fixture, and this file's
+// fixture tests check the fixture against the DTO's family vocabulary and never against
+// the catalogue. `grep -rn promql_catalogue internal/api/system_test.go` returned
+// nothing, which is what let them drift.
+//
+// This is that missing edge. It takes every pgsi_-prefixed identifier out of each row's
+// `promql` and requires each one to be a name DefaultCatalogue publishes. Only the
+// pgsi_ names: the four OS rows' node_* and container_* names are cAdvisor and
+// node-exporter, outside R9.2's namespace and so outside the catalogue, whose only name
+// rule is promql_catalogue.go:637's metricNameRE — also pgsi_-prefixed, also the reason
+// the check is scoped to that prefix rather than to every identifier in the string.
+func TestSystemFixtureMetricsAreCatalogued(t *testing.T) {
+	rows := loadSystemFixture(t)
+
+	published := map[string]bool{}
+	for _, m := range DefaultCatalogue().MetricNames() {
+		published[m] = true
+	}
+
+	distinct := map[string][]string{}
+	for _, row := range rows {
+		for _, name := range fixtureMetricRE.FindAllString(row.PromQL, -1) {
+			distinct[name] = append(distinct[name], row.Group)
+			if !published[name] {
+				t.Errorf("fixture row %q queries %s, which the catalogue does not publish (S230)",
+					row.Group, name)
+			}
+		}
+	}
+
+	// Thirteen, the number S230 measured: fourteen rows, two of which
+	// (transactions, tuples) name two metrics each and one of which (blocks) names
+	// pgsi_db_blks_hit_total twice, so fourteen rows yield thirteen distinct names.
+	// Pinned because it is the row's own measurement — a fixture that grows a fourteenth
+	// name changes the row's claim too, and this forces the two to move together.
+	if n := len(distinct); n != 13 {
+		t.Errorf("fixture's promql column yields %d distinct pgsi_* names, want 13 (S230's count)", n)
 	}
 }
