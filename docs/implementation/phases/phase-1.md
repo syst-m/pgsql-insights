@@ -119,39 +119,39 @@ R1.1–R1.9, R1.9b, R1.10, R1.11, R8.1, R8.7, R12.1–R12.3, R13.7, R13.8. Full 
 
 Full text at `1b11199:IMPLEMENTATION.md` §3.5; the short version:
 
+- **The review record.** A3's review of the 1b file set — `14d4df0` and `f5a7635`, the pair the
+  R14.9 split assigns to A4 — run 2026-12-10. The 1a half names its review at
+  `docs/implementation/phases/phase-1.md:104` and the 1b half named none, which is `A3's S255`; it
+  filed `A3's S265` (major, `web/package.json`: the entry pins "vite 8.3.8" but the manifest declares
+  no `vite` — it arrives through `@vitejs/plugin-react ~6.3.0`'s peer `"vite": "^8.0.0"`,
+  `web/package-lock.json:2273`), `A3's S266` (`web/src/api/fixtures.ts:268`/`:321`: two baselines, one blob) and `A3's S267` (major: four numbers for one test count).
 - **Toolchain (R10.1)** — react 19.3.1, typescript 5.9.3, vite 8.3.8 (the rolldown-based build:
-  `build.rollupOptions` is deprecated there, so the config uses `build.rolldownOptions`),
-  vitest 4.1.12 pinned with `~` (vitest 5's `engines` exclude node 25, which is what this machine
-  runs, and a floating `^4` would let npm resolve a version whose tests cannot run),
-  @playwright/test 1.65.1, @visx 4.0.0 over d3-scale 4.0.3 (§5-D12).
-- **Typecheck + unit tests (R16.7)** — `tsc -p tsconfig.json --noEmit` clean, zero errors;
-  `npx vitest run` **9 files, 149 tests, all passing**. The count is 105 → 129 → 149: +24 from the
-  `api/client.test.ts` `parseEnvelope`/`parseErrorBody`/`toFleetResponse`/`partialBanner` suites
-  that test the contract boundary instead of a cast (§5-D12), +18 from `routes.test.tsx`
-  (`af433cc`). The first run failed 16 tests, every one a real defect or a wrong expectation
-  (§5-D8's list); notably `utcTitle` re-serialised timestamps through `Date`, appending a `.000`
-  milliseconds field the API never sent.
+  `build.rollupOptions` is deprecated there, so the config uses `build.rolldownOptions`), vitest
+  4.1.12 pinned with `~` (vitest 5's `engines` exclude node 25, which this machine runs, and a
+  floating `^4` would let npm resolve a version whose tests cannot run), @playwright/test 1.65.1.
+- **Typecheck + unit tests (R16.7)** — `tsc -p tsconfig.json --noEmit` clean, zero errors; `npx
+  vitest run` **9 files, 149 tests, all passing** at this commit (`docs/implementation/phases/phase-1.md:47`
+  carries the later `2648f99` figure, `A3's S267`). +24 from `api/client.test.ts`'s
+  `parseEnvelope`/`parseErrorBody`/`toFleetResponse`/`partialBanner` suites, which test the contract
+  boundary instead of a cast (§5-D12), +18 from `routes.test.tsx` (`af433cc`); the first run failed
+  16 tests, every one a real defect or a wrong expectation (§5-D8's list).
 - **Build + embed (R10.1, R11.4)** — `npx vite build` → `web/dist/index.html` 538 B,
   `assets/index.css` 8 971 B (2 378 gz), **`assets/index.js` 288 259 B (88 410 gz)** — the number
-  R11.4 previously reported as `n/a`. `base` is `/` (§5-D14), so the bundle is addressable from any
-  deep route. The +12 854 B over the pre-D12 figure is `testdata/api/clusters.json` imported into
-  the bundle instead of retyped as TS; R11.4 sets no ceiling, only that it be reported separately.
-  `go build ./...` and `go test ./internal/... -count=1` pass with the embed in place;
-  `internal/api/spa_test.go` adds 5 tests (shell at `/`, asset served + cached, deep-route fallback,
-  `/api/…` 404s as JSON, a missing asset 404s instead of returning the shell). `make image-size`
-  prints the SPA section from the same tool (`--spa-bundle`, default `web/dist`).
+  R11.4 previously reported as `n/a`; the +12 854 B over the pre-D12 figure is
+  `testdata/api/clusters.json` imported into the bundle instead of retyped as TS. `base` is `/`
+  (§5-D14), so the bundle is addressable from any deep route; R11.4 sets no ceiling, only that the
+  JS number be reported separately. `go build ./...` and `go test ./internal/... -count=1` pass
+  with the embed in place; `internal/api/spa_test.go` adds 5 tests. `make image-size` prints it.
 - **Visual regression (R16.7)** — `npx playwright test` **14 passed**, against `vite preview` on the
   built bundle, not the dev server, so what is screenshotted is byte-identical to what `pgsi serve`
-  embeds. 9 baselines in `web/e2e/__snapshots__/`: eight from the spec's `SCREENS` table (the four
-  R10.12 states, the populated `fleet` view, the `detail` and `queries` routes, and since `af433cc`
-  the `planned` placeholder) and the ninth the dark-mode capture (R10.13's media-query path, which a
-  light-only screenshot cannot prove). The six interaction tests are assertions without screenshots,
-  so they raise the test count without raising the baseline count. `playwright.config.ts` pins
-  `deviceScaleFactor: 1` and `reducedMotion: "reduce"` — without a fixed scale factor a Retina and a
-  CI capture differ in every pixel — and `webServer.command` passes `--host 127.0.0.1` because
-  `vite preview` binds `localhost`, which on macOS resolves to `::1` first.
+  embeds. `web/e2e/fleet.spec.ts:56` declares 11 `SCREENS` entries and `:106` generates one test per
+  entry, so with the dark-mode and six interaction tests the spec declares 18 tests × 2 projects = 36
+  runs and 24 baselines; "14 passed" is `14d4df0`'s figure and "9 baselines" the post-`af433cc` tree
+  (`A3's S267`). `playwright.config.ts` pins `deviceScaleFactor: 1` and `reducedMotion: "reduce"` —
+  without it a Retina and a CI capture differ in every pixel — and `webServer.command` passes `--host 127.0.0.1`.
 - **Not yet observed** — the SPA against A1's live `/api/v1/clusters` (§5-D7), and a green CI run
-  (§5-D3, plus §5-D9: the workflow file was not valid YAML at HEAD and is fixed here).
+  (§5-D3, plus §5-D9: the workflow file was not valid YAML at HEAD and is fixed here). The CI half
+  has since gone green on `phase-1a-backend` (`aea8aca`), the correction `A3's S268` files here.
 
 ## Requirement → file → status (R14.8)
 

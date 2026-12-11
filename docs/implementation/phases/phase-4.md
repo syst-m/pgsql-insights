@@ -24,57 +24,57 @@ below.
 ## Validation entry (R14.2)
 
 - **Scope, stated as a file list rather than as "Phase 4 reviewed."** The phase's sixteen tracked
-  files are the ones its nine requirement rows name (the owner split is in **Owners** above). R9.6
-  and R13.3 name no file at all: both are blocked. The three `chart/values-*` profiles are R16.4's:
-  `19eb117:requirements.md:524` names them as one brace token and excludes `values.yaml`, which is the base
-  rather than a profile. The first draft of this entry took its list from §3.9's R16.4 cell, which
-  named only `values.yaml`; A3's `2eebbb0` added the three paths to that cell, and this entry adds
-  the matching rows so the row and the entry stop disagreeing (R14.9).
-  `chart/values-default.yaml` is a symlink to `chart/values.yaml`, mode `120000` where lab and
-  production are `100644`, and its row says so rather than reading it as a second set of values.
+  files were meant to be the ones its nine requirement rows name (the owner split is in **Owners**
+  above); `A3's S260` measured the two and they disagree — the rows name nineteen distinct paths and
+  twelve are in both, which is what the rows A3's `2eebbb0` added to §3.9's R16.4 cell now have to
+  agree with (R14.9). R9.6 and R13.3 name no file at all: both are blocked. The three
+  `chart/values-*` profiles are R16.4's: `19eb117:requirements.md:524` names them as one brace
+  token and excludes `values.yaml`, which is the base rather than a profile.
 - **The composition, from §3.9's table.** Of the nine ids the WBS row claims, five are implemented
   (four by A4 — R9.1, R9.9, R9.10, R16.4 — and one by A2: R13.4's assertion half, the live-scrape
   half being Phase 2's), one is implemented by another phase and tabled there (R9.11, Phase 5,
-  `f9aae41`, §3.7), and three are blocked (R9.6 on R3.12/Phase 6b, R9.8 on Phase 2's two remaining
-  self-metrics, R13.3 on a latency artifact that does not exist).
+  `f9aae41`, §3.7), and three are blocked (R9.6 on R3.12/Phase 6b, R9.8 on Phase 2's two remaining self-metrics, R13.3 on a latency artifact that does not exist).
 - **The R9.11 transfer, moved out of the WBS row's Validation entry cell.** R9.11 was taken in
   Phase 5, not here: `chart/templates/prometheusrule.yaml` and the `make rules-check` target shipped
   in `f9aae41` and are tabled in [phase-5.md](phase-5.md)'s R9.11 row, because A4 held the
   ServiceMonitor/PodMonitor half of this phase and the rule set rode out with it. R14.9's per-owner
   rule needs this row to acknowledge the transfer rather than keep claiming a file another phase
-  committed — an unmarked ⬜ next to a requirement that is implemented is how a requirement gets
-  implemented twice.
+  committed — an unmarked ⬜ next to a requirement that is implemented is how a requirement gets implemented twice.
+- **The review record.** A3's review of the Phase 4 file set — `ca9ef4e`, `434134d`, `72b3d8c`,
+  `f8cb141` and the `92ebabf` goldens, the commits the table below names — run 2026-12-10, filed
+  `A3's S258` (major: the `Last commit touching it` column is stale in ten of its sixteen rows),
+  `A3's S259` (major: both counts in the Findings bullet below are wrong, and it calls S3
+  `open — forwarded` while its row says `fixed`), `A3's S260` (major: the table and the R14.8 table
+  disagree on the file set, contradicting the Scope bullet above), `A3's S261` (major: two cites
+  whose ranges do not cover their claims) and `A3's S262` (minor: a stale figure in a docstring).
 - **Findings column.** Generated from the finding index's `against` cell, not from a substring match
-  on the line. Over these sixteen files the set is two rows: S107 (`against`
-  `chart/values-lab.yaml:64`, filed in this review, fixed by `f8cb141`) and S3 (`against`
-  `chart/values-production.yaml` and `cmd/pgsi/main.go`, filed in `f08b6ac` and §5-D18, status
-  `open — forwarded` with its code half assigned to "A2's Phase 5"). Three findings name a file in
-  this table inside their finding *text* without their `against` cell naming it, and they are listed
-  so the rule is checkable rather than asserted: S73 mentions `scripts/cardinality-check.py` but its
-  `against` cell is `19eb117:requirements.md:554`; S104's is `807f59b:docs/agents.md:58` and
-  `.claude/agents/a2-api-metrics.md:13`; S108's is ``1b11199:IMPLEMENTATION.md:1259`. The `Round that read
-  it` column is the `filed in` value of those same rows and `—` for the fourteen files with no
-  findings row; the column was absent from this table's first draft (the 3-column form at
-  `63e05bc`).
+  on the line. Over these sixteen files the set is nine rows — S107, S161, S163, S180, S219, S224,
+  S225, S241, S242 — not the two this cell used to name (`A3's S259`); S3's row is prose-only, its
+  `against` cell naming `chart/values-production.yaml` and `cmd/pgsi/main.go` with no line numbers,
+  and its status is `fixed` (`f08b6ac` spec, `f9aae41` code), not `open — forwarded` as this cell
+  said. Eight further rows name a table file inside their finding *text* without their `against`
+  cell naming it (S70, S76, S108, S159, S160, S167, S179, S222; twenty-one by substring), listed so
+  the rule is checkable rather than asserted. The `Round that read it` column is the `filed in` value
+  of those rows and `—` for the ten with none; the column was absent from `63e05bc`'s 3-column draft.
 
 | File | Round that read it | Findings filed | Last commit touching it |
 |---|---|---|---|
-| `chart/README.md` | — | — | `6573ed1` |
-| `README.md` | — | — | `0b440df` |
+| `chart/README.md` | — | — | `4d10866` |
+| `README.md` | this review | S224 | `2bb244b` |
 | `chart/templates/servicemonitor.yaml` | — | — | `434134d` |
 | `chart/templates/podmonitor.yaml` | — | — | `434134d` |
-| `chart/values.yaml` | — | — | `5506d78` |
+| `chart/values.yaml` | — | — | `cf25164` |
 | `chart/values-default.yaml` (symlink to `chart/values.yaml`, mode `120000`) | — | — | `db4f237` |
 | `chart/values-lab.yaml` | this review | S107 | `92ebabf` |
 | `chart/values-production.yaml` | `f08b6ac`, IMPLEMENTATION.md §5 §5-D18 | S3 | `434134d` |
 | `chart/templates/prometheusrule.yaml` | — | — | `ca9ef4e` |
-| `Makefile` | — | — | `7a6a13b` |
-| `deploy/plain-yaml/all.yaml` | — | — | `92ebabf` |
-| `deploy/plain-yaml/all-lab.yaml` | — | — | `92ebabf` |
-| `deploy/plain-yaml/all-production.yaml` | — | — | `92ebabf` |
-| `scripts/cardinality-check.py` | — | — | `1be97e2` |
-| `.github/workflows/ci.yml` | — | — | `0de8112` |
-| `internal/metrics/metrics.go` | — | — | `04169bf` |
+| `Makefile` | this review | S161, S219, S242 | `77f3472` |
+| `deploy/plain-yaml/all.yaml` | — | — | `7590405` |
+| `deploy/plain-yaml/all-lab.yaml` | — | — | `7590405` |
+| `deploy/plain-yaml/all-production.yaml` | — | — | `7590405` |
+| `scripts/cardinality-check.py` | this review | S180 | `72b3d8c` |
+| `.github/workflows/ci.yml` | this review | S161, S163, S219, S225, S241, S242 | `aea8aca` |
+| `internal/metrics/metrics.go` | — | — | `dcd5fd3` |
 
 ## Requirement → file → status (R14.8)
 

@@ -35,32 +35,32 @@ Run 2026-11-20 on the reference environment (k3s v1.37.2+k3s1, 5 amd64 nodes, CN
 the arm64 dev machine. Full text at `1b11199:IMPLEMENTATION.md` §3.2; the short
 version:
 
+- **The review record.** A3's review of `db4f237` ("Phase 0: packaging, chart, CI, and the
+  reference-cluster deploy"), run 2026-12-10 — the entry had been A4's self-report with no review
+  named, which is `A3's S255` — filed `A3's S263` (major, `Makefile:208-212`: the `tidy-check`
+  fallback is one machine-global `/tmp/go.mod.before` shared by five worktrees, and `make lint`
+  neither lists `tidy-check` nor creates `dist/`), `A3's S264` (major: the R11.4 row's "85 448 B
+  gzipped" is `14d4df0`'s pre-D12 figure, not the one §3.5 states for `f5a7635`), `A3's S268`.
 - **Build + unit tests (R11.11, R13.10, R11.3)** — `go build ./...` clean; `go test ./... -count=1`
   passes (`internal/api`, `internal/version`); `make build` → `bin/pgsi` → `0.1.0-dev` + commit
-  `a47e149` (the ldflags injection R11.3 asks for, and the pair CI's build job greps for);
-  `make tidy-check` clean, no `replace`, no cgo requires; `make cover` passes the 70% gate.
-  `golangci-lint` was not installed on the machine, so `make lint` ran `gofmt` + `go vet` and
-  printed a skip line — §5-D4, since closed by the pinned v1.64.8 install.
+  `a47e149` (the ldflags injection R11.3 asks for); `make tidy-check` clean, no `replace`, no cgo
+  requires; `make cover` passes the 70% gate. `golangci-lint` was not installed on the machine, so
+  `make lint` ran `gofmt` + `go vet` and printed a skip line — §5-D4, since closed by v1.64.8.
 - **Multi-arch image (R11.2, R11.4, R11.5)** — buildx `linux/amd64,linux/arm64` through the
   `multi-arch` docker-container builder with `FROM --platform=$BUILDPLATFORM` cross-compile, so no
-  QEMU; index `sha256:0bd8fe6a9e86ea50e068353aa09fae2ce787a5211078ffd71e2f72a0f8a34df4`;
-  3.279 MiB amd64 / 3.052 MiB arm64 from the registry's own manifests against a <60 MB target
-  (CI fails >100 MB).
+  QEMU; index `sha256:0bd8fe6a9e86ea50e068353aa09fae2ce787a5211078ffd71e2f72a0f8a34df4`; 3.279 MiB
+  amd64 / 3.052 MiB arm64 from the registry's own manifests against a <60 MB target (CI fails >100 MB).
 - **Chart (R11.6, R11.7, R11.12, R11.13)** — `helm lint` (helm 4.3.1) clean on all three profiles
   via `make helm-lint`; `make render-check` clean against the three `deploy/plain-yaml/` goldens
-  (R11.13); `make kustomize` builds — the bare `kubectl kustomize` needs
-  `--load-restrictor=LoadRestrictionsNone`, which the target carries (A2's `7a6a13b`);
-  `values-default.yaml` is a symlink to `values.yaml`, follows, and renders identically (R11.12).
+  (R11.13); `make kustomize` builds with `--load-restrictor=LoadRestrictionsNone`, which the target
+  carries (A2's `7a6a13b`); `values-default.yaml` is a symlink to `values.yaml` (R11.12).
 - **Deploy-and-observe (R11.14)** — 8 objects applied to namespace `pgsi` (§5-D2 records why
   `kubectl create -f` rather than `helm upgrade --install`); PVC `pgsi-data` Bound, 1Gi RWO
-  `iscsi-ext4` (R11.15); pod `pgsi-5599b95b8-rp6vk` `Running` 1/1 on `k8s-wrk-1` with the amd64
-  image pulled on an amd64 node (the §5-D5/R11.2 guarantee); `/healthz` `ok` 200, `/readyz` `ready`
-  200, `/api/v1/version` `{"version":"0.1.0-dev","commit":"a47e149"}`, `/metrics`
-  `pgsi_build_info{…} 1` (R11.3), all through the Service; the R16.4 helm test pod `Completed`
-  with `ok`.
-- **Not yet observed** — CI has never run green: the branch is not pushed and `ghcr.io` has no
-  usable credentials on this machine (§5-D1, §5-D3). Every step has a local `make` equivalent that
-  does pass.
+  `iscsi-ext4` (R11.15); pod `pgsi-5599b95b8-rp6vk` `Running` 1/1 on `k8s-wrk-1` (§5-D5/R11.2);
+  `/healthz` `ok` 200, `/readyz` `ready` 200, `/api/v1/version` `{"version":"0.1.0-dev","commit":"a47e149"}`, `/metrics` `pgsi_build_info{…} 1` (R11.3).
+- **Not yet observed** — `ghcr.io` has no usable credentials on this machine (§5-D1). The bullet's
+  older half, "CI has never run green: the branch is not pushed", is false on both counts as of
+  this review (`A3's S268`): the branch is pushed, and CI has run green since `aea8aca`.
 
 ## Requirement → file → status (R14.8)
 
