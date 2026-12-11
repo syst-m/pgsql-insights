@@ -147,8 +147,8 @@ func newActivitySource(
 // there are now two of these closures in the package and they must not drift:
 // `cmd/pgsi/main.go`'s extension-presence source gets one built over the same
 // `collectTargets(disc.Inventory(), apiBase, logSource)` call (`cmd/pgsi/main.go:909`), and this one
-// serves the two session routes. Two literals over the same expression is where
-// one gets updated and the other does not.
+// serves the two session routes and R4.3's wait-events route. Two literals over
+// the same expression is where one gets updated and the other does not.
 //
 // It takes *discovery.Discoverer plus the apiBase collectTargets needs for its S11
 // targets, and calls Inventory() per request rather than taking a snapshotted
@@ -208,6 +208,50 @@ func (s *activitySource) ActiveQueries(ctx context.Context, namespace, cluster s
 		return dto.ActiveQueriesResponse{}, err
 	}
 	return projectActiveQueries(sessions), nil
+}
+
+// WaitEvents is R4.3's live wait-event view: the body of
+// GET /api/v1/insights/wait-events, from the same single round ActiveQueries runs.
+//
+// The method exists because both halves of the answer already did and nothing
+// joined them. `collector.WaitEventRollup`
+// (`internal/collector/activity.go:690`) is a pure, tested
+// (`internal/collector/activity_test.go:655`), deterministic function over a
+// `[]collector.Session`, and `cmd/pgsi/activity_source.go:192` is the code that
+// obtains exactly one of those slices per request. The DTO
+// (`internal/api/dto/wait_events.go:140`) is the response shape; this is the
+// producer, and without it the route answers an empty rollup no matter how many
+// backends are waiting — the same failure §5-D20 records for the session route,
+// where the wiring was the bug rather than the query.
+//
+// One round, not two, and not one per key. `cmd/pgsi/activity_source.go:176`
+// states the rule for the sibling route's three keys: the scorecard, the list and
+// the chains "all have to be derived from the same set of rows or the header can
+// contradict the table beneath it". A wait-events response makes the same class of
+// claim in two keys — `buckets` counts sessions and `sessions` lists them — so it
+// inherits the same rule: one `CollectSessions` call, one projection. It does not
+// call ActiveQueries to get them, because that returns a response and not the
+// session set, and the response's rows are the top-50 slice while the rollup
+// counts every session (`internal/api/dto/wait_events.go:94-97`); projecting from
+// the response would apply the cut before the count and shrink every cell.
+//
+// An unknown (namespace, cluster) answers empty rather than erroring, for the
+// reason ActiveQueries's own docblock gives at
+// `cmd/pgsi/activity_source.go:180-186` — a cluster with no backends is a cluster
+// that exists — and a failed round errors for the reason at
+// `cmd/pgsi/activity_source.go:188-191`, which is neither "no sessions" nor "no
+// such cluster".
+func (s *activitySource) WaitEvents(ctx context.Context, namespace, cluster string) (dto.WaitEventsResponse, error) {
+	tgt, ok := s.targets(namespace, cluster)
+	if !ok {
+		return projectWaitEvents(nil), nil
+	}
+
+	sessions, _, err := s.activity.CollectSessions(ctx, tgt)
+	if err != nil {
+		return dto.WaitEventsResponse{}, err
+	}
+	return projectWaitEvents(sessions), nil
 }
 
 // TerminateSession implements api.TerminateSource by issuing
@@ -328,6 +372,75 @@ func projectActiveQueries(sessions []collector.Session) dto.ActiveQueriesRespons
 		Scorecard:      projectScorecard(collector.Summarize(sessions)),
 		BlockingChains: projectChains(collector.BlockingChains(sessions)),
 	}
+}
+
+// projectWaitEvents is the single place a collector session set becomes R4.3's
+// response body, and it is one function over the two payload keys for the reason
+// `cmd/pgsi/activity_source.go:369-375` is one over three: the cells and the rows
+// are two views of one read, and a body assembled from two reads would put a cell
+// beside rows it does not describe.
+//
+// `meta` is left zero here, which is the sibling projection's rule
+// (`internal/api/dto/wait_events.go:135-139`): `generatedAt` is a property of the
+// response and the handler stamps it, not the round that produced the rows.
+func projectWaitEvents(sessions []collector.Session) dto.WaitEventsResponse {
+	return dto.WaitEventsResponse{
+		Buckets:  projectWaitEventBuckets(sessions),
+		Sessions: projectSessions(collector.TopSessions(sessions, 0)),
+	}
+}
+
+// projectWaitEventBuckets fills R4.3's cells from the collector's rollup, plus the
+// one field the rollup does not carry.
+//
+// The cells come from `collector.WaitEventRollup`
+// (`internal/collector/activity.go:690`) rather than from a grouping written here,
+// and that is the function's whole design: the rollup owns which pairs are cells,
+// their counts, their unknown flag and their order, so this projection has no
+// grouping rule of its own to drift. A second grouping rule is exactly what
+// `internal/api/dto/wait_events.go:42-51` names as the chart's mistake — mirroring
+// the Go rollup by hand-copying its algorithm in TypeScript — and a second one
+// inside the same repo, one file away from the first, would be the same defect with
+// no excuse.
+//
+// `sessionPids` is the field WaitEventCount does not have: the collector's cell is
+// `{Type, Event, Count, Unknown}` (`internal/collector/activity.go:624`) and
+// R10.9's drill needs the members, which is why the dto adds the field
+// (`internal/api/dto/wait_events.go:71-73`). The members come from one pass over
+// the same `sessions` slice, keyed by the same pair, so the two halves cannot
+// disagree: a cell's pids are exactly the sessions whose pair equals the cell's,
+// which is the same set its `Count` counts. Every cell the rollup emits has at
+// least one member by construction — it exists because a session was counted — so
+// the field is non-nil without a guard, which is what the dto's never-null rule
+// needs (`internal/api/dto/sessions.go:130-132`).
+func projectWaitEventBuckets(sessions []collector.Session) []dto.WaitEventBucketView {
+	rows := collector.WaitEventRollup(sessions)
+
+	// The (type, event) pair is the key. collector has one (`internal/collector/activity.go:636`)
+	// and it is unexported, so this file needs its own; the alternative is a nested
+	// loop over the sessions once per cell, which is the same lookup written
+	// len(rows) times.
+	type pair struct{ eventType, event string }
+	members := make(map[pair][]int, len(rows))
+	for _, s := range sessions {
+		if s.WaitEventType == "" && s.WaitEvent == "" {
+			continue
+		}
+		k := pair{s.WaitEventType, s.WaitEvent}
+		members[k] = append(members[k], s.Pid)
+	}
+
+	out := make([]dto.WaitEventBucketView, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, dto.WaitEventBucketView{
+			WaitEventType:    r.Type,
+			WaitEvent:        r.Event,
+			Count:            r.Count,
+			UnknownWaitEvent: r.Unknown,
+			SessionPids:      members[pair{r.Type, r.Event}],
+		})
+	}
+	return out
 }
 
 // projectSessions projects the top-N slice into R4.1's table rows.

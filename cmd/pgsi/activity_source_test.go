@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
 	"github.com/frankellis/pgsql-insights/internal/api"
@@ -257,6 +258,90 @@ func TestActivitySourceActiveQueriesReturnsTheCollectorsRows(t *testing.T) {
 	// cmd/pgsi, and the reason the adapter takes a resolver func at all.
 	if len(*opener.calls) != 1 || (*opener.calls)[0] != testPrimary {
 		t.Errorf("the opener was asked for %v, want [%s]", *opener.calls, testPrimary.Key())
+	}
+}
+
+// TestActivitySourceWaitEventsRollsUpTheRowsItRead is the join test for the
+// method: it asserts the two payload keys of one response describe one round.
+//
+// The rows are chosen so the assertion cannot be passed by a degenerate
+// projection. Two of the four share a (type, event) pair, so a cell with two
+// members proves the grouping happened over the set rather than per row; the
+// fourth row has an empty pair, which the rollup skips and the row list keeps —
+// the divergence `internal/api/dto/wait_events.go:53-62` settles between the Go
+// rule (`internal/collector/activity.go:697`) and the chart's, enforced here in
+// the only place both keys are built. And the opener call count is asserted
+// because the method's whole claim is one read
+// (`cmd/pgsi/activity_source.go:176`): a WaitEvents that queried once per key
+// would return a body whose cells and rows came from two different snapshots,
+// which is the failure the sibling projection exists to prevent.
+func TestActivitySourceWaitEventsRollsUpTheRowsItRead(t *testing.T) {
+	sql := captureStatement(t, 16)
+
+	// A copy of the package's one row with the pid and the pair overridden, so the
+	// extra rows carry every column activity.go's sessionFromRow reads. Handing the
+	// collector a row missing a column it parses would fail the round for a reason
+	// this test is not about.
+	row := func(pid, eventType, event string) collector.Row {
+		r := collector.Row{}
+		for k, v := range testSessionRow {
+			r[k] = v
+		}
+		r["pid"] = pid
+		r["wait_event_type"] = eventType
+		r["wait_event"] = event
+		return r
+	}
+	opener := activityOpener{
+		rounds: activityRounds{rows: map[string][]collector.Row{sql: {
+			row("4321", "Timeout", "pg_sleep"),
+			row("4322", "Lock", "transactionid"),
+			row("4323", "Lock", "transactionid"),
+			row("4324", "", ""),
+		}}},
+		calls:      new([]collector.Target),
+		statements: new([]string),
+		ends:       new([]string),
+	}
+	src := newActivitySource(
+		collector.NewActivityCollector(opener, collector.SQLConfig{}),
+		opener, collector.SQLConfig{}, staticTargets(testPrimary),
+	)
+
+	got, err := src.WaitEvents(context.Background(), testPrimary.Namespace, testPrimary.Cluster)
+	if err != nil {
+		t.Fatalf("WaitEvents: %v", err)
+	}
+
+	if len(*opener.calls) != 1 {
+		t.Fatalf("the opener was opened %d times, want 1 (one round feeds both payload keys)", len(*opener.calls))
+	}
+	if (*opener.calls)[0] != testPrimary {
+		t.Errorf("the collector read %s, want %s", (*opener.calls)[0].Key(), testPrimary.Key())
+	}
+
+	// count desc, then type, then event (`internal/collector/activity.go:713`): the
+	// two-member Lock cell before the one-member Timeout cell.
+	want := []dto.WaitEventBucketView{
+		{WaitEventType: "Lock", WaitEvent: "transactionid", Count: 2, SessionPids: []int{4322, 4323}},
+		{WaitEventType: "Timeout", WaitEvent: "pg_sleep", Count: 1, SessionPids: []int{4321}},
+	}
+	if !reflect.DeepEqual(got.Buckets, want) {
+		t.Errorf("buckets:\n got %+v\nwant %+v", got.Buckets, want)
+	}
+	if len(got.Sessions) != 4 {
+		t.Errorf("sessions has %d rows, want 4: the three waiting sessions the cells name plus the idle one they do not", len(got.Sessions))
+	}
+
+	// Every cell reports unknownWaitEvent false because the target is PG16, where
+	// there is no pg_wait_events catalogue to validate against
+	// (`internal/collector/activity.go:628-631`). The true branch is the
+	// collector's own TestValidateWaitEvents (`internal/collector/activity_test.go:689`);
+	// asserting it here would test the collector's parse, not this projection.
+	for _, b := range got.Buckets {
+		if b.UnknownWaitEvent {
+			t.Errorf("bucket %s/%s unknownWaitEvent = true on a PG16 target, want false", b.WaitEventType, b.WaitEvent)
+		}
 	}
 }
 
