@@ -205,7 +205,7 @@ base.css has no inbound `path:N` cites, so nothing had to be retargeted.
 
 **R11.9's quickstart executed from the packaged tarball.** `eeeaf17` (2026-11-28) landed the
 `helm-package:` target and the CI step that calls it (`Makefile:377`,
-`.github/workflows/ci.yml:277-278`) — the artifact `phase-9.md:51` still named as the row's
+`.github/workflows/ci.yml:277-278`) — the artifact `phase-9.md:56` still named as the row's
 remaining blocker, two days after it landed and described as "in flight as of today". The interim
 form R11.9 specifies was then run on the reference cluster: `helm install pgsi
 ./dist/pgsi-0.1.0.tgz -n pgsi-r119 --create-namespace` returned rc 0 and rolled out in 40 s, and

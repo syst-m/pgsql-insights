@@ -35,8 +35,13 @@ since that row's own cell is the only record of it:
   Two findings from that run are recorded in the files they belong to: `featureGates:
   {MetricsServer: true}` broke cluster creation (the log excerpt is in `deploy/kind.yaml`), and a
   CRD-less cluster answers `/readyz` 503 and makes `make deploy`'s rollout wait exit 2, which
-  CONTRIBUTING.md now states along with the `--server-side` CNPG-CRD prerequisite. **minikube, the
-  other half of R13.6's sentence, stays open**: no config, no run.
+  CONTRIBUTING.md now states along with the `--server-side` CNPG-CRD prerequisite. **the k3s half
+  closed 2026-12-10** — D25 (`docs/implementation/decisions.md:7`) dropped the minikube half of the
+  sentence and made k3s the second substrate; the lab profile deployed from this rev's chart to the
+  k3s reference cluster as release `pgsi-r136` in a fresh `pgsi-r136` namespace, all five endpoints
+  200, `crictl stats` read 67.62 MB against the same ceiling (the higher figure than kind's 9.683 MB
+  is the same binary with four real CNPG clusters discovered populating the store, where kind had
+  none).
 - **Open** — R15.2's release automation. `.github/workflows/release.yml` was added 2026-11-26 and is
   the artifact the WBS cell named missing; its SBOM step is provisional until A3 rules whether the
   release's SBOM is syft-on-the-built-image or R15.3's committed `docs/licenses/` audit, and the
@@ -49,7 +54,7 @@ since that row's own cell is the only record of it:
 |---|---|---|---|
 | R11.6 | One Helm chart as the primary artifact, with documented profiles plus `deploy/plain-yaml/` and `deploy/kustomize/` | `chart/values.yaml`, `chart/values-lab.yaml`, `deploy/plain-yaml/`, `deploy/kustomize/`, `f184fb7:docs/implementation/phases/phase-0.md:74` | **implemented** — Phase 0's requirement, validated there (`make helm-lint` lints all three named profiles). What Phase 9 claims on it is the lab profile, and that is the profile the kind run below deployed with `make deploy DEPLOY_ARGS="-f chart/values-lab.yaml"`; the chart itself is unchanged by this phase. |
 | R11.9 | Two-command quickstart under five minutes, blocked on Q6; the packaged tarball is the interim form | `README.md` § "Image registry (Q6)" (:120), `docs/implementation/phases/phase-0.md:76`, `docs/implementation/phases/record-r11-9-r11-16.md:1` | **in-progress** — Q6 is answered (`e13d120`, 2026-11-30: `10.10.111.134:5000/frankellis/pgsql-insights`), and the `helm-package:` target this row named as its remaining blocker landed two days before the row was last read (`eeeaf17`, `Makefile:377`, wired at `.github/workflows/ci.yml:277-278`), so the interim form has now been executed rather than only measured: `helm install pgsi ./dist/pgsi-0.1.0.tgz -n pgsi-r119 --create-namespace` on the reference cluster returned rc 0 and rolled out in 40 s, and `make verify NS=pgsi-r119` returned rc 0 with `/healthz`, `/api/v1/version` and `/metrics` all answering through the Service; the pod's image digest is `ab3e144:chart/values.yaml:41`'s pin, so what answered is the artifact the chart names. The same run's `helm uninstall` left zero chart residue — R11.10's check, which the phase-0 row had previously evidenced only by rendering no cluster-scoped object; the two objects still in the namespace are the ConfigMap and ServiceAccount Kubernetes creates with every namespace. The tarball's byte size is not a stable identifier: the same HEAD content packages to 36340 B from the worktree and 36220 B from a `git archive HEAD chart` extract, because tar stores file mtimes, so the 36262 B and pre-`e13d120` 36138 B figures this row carried are two measurements of one chart (`helm lint` rc 0 and renders byte-identical to `./chart` in all three profiles, re-measured). What keeps the row open is now only the `helm repo add` half of R11.9's sentence — the packaged-chart publishing path, which is R15.2's release automation and still gated on A3's SBOM ruling. |
-| R13.6 | Lab mode under 100 MB of memory, on kind and on minikube | `deploy/kind.yaml:1`, `chart/values-lab.yaml` | **in-progress** — the kind half closed 2026-11-25 (kind v0.33.0 / kindest/node v1.37.0, the lab profile deployed, `crictl stats` read 9.683 MB against the "< 100 MB" ceiling). D25 (`docs/implementation/decisions.md:7`) drops the minikube half of the requirement — the second substrate is now the real k3s reference cluster, validated via `kubectl` — so the row no longer waits on `brew install minikube`; the lab-mode profile itself still needs validating on k3s, which is the remaining work. |
+| R13.6 | Lab mode under 100 MB of memory, on kind and on minikube | `deploy/kind.yaml:1`, `chart/values-lab.yaml` | **implemented** — the kind half closed 2026-11-25 (kind v0.33.0 / kindest/node v1.37.0, the lab profile deployed, `crictl stats` read 9.683 MB against the "< 100 MB" ceiling). D25 (`docs/implementation/decisions.md:7`) drops the minikube half of the requirement — the second substrate is now the real k3s reference cluster, validated via `kubectl`. The k3s half closed 2026-12-10: the lab profile deployed from this rev's chart to the k3s reference cluster (helm release `pgsi-r136` in a fresh `pgsi-r136` namespace, image digest `4b0dcb4`), `make verify`'s five endpoints all answered 200, and `crictl stats` read 67.62 MB against the same ceiling — the higher figure than kind's 9.683 MB is the same binary with four real CNPG clusters discovered (the reference env's Postgres namespaces) populating the in-memory store, where the kind cluster had none. |
 | R14.3 | README: what it is, a screenshot, a quickstart, the capability matrix, the metrics catalogue, and a link to IMPLEMENTATION.md | `README.md` § "Quickstart — two commands" (:39), § "Capability matrix vs Cloud SQL" (:136), `README.md:29` | **implemented** — refreshed at `0b440df`. The image is the R16.7 Playwright baseline itself (`web/e2e/__snapshots__/chromium/fleet-fleet.png`, embedded at `README.md:29`) rather than a separate GIF; the quickstart section is the two-command form R11.9 specifies. |
 | R14.4 | The `docs/` inventory (A3's ruling: the normative content is the inventory of artifacts, not the directory layout) | `docs/README.md` § "The seven artifacts R14.4 names" (:22) | **implemented** — closed at `2a645e8`, corrected at `76fe953`. It shipped before the WBS row was written and the row still read it as open, which is the finding recorded in the Task breakdown above. |
 | R14.5 | CONTRIBUTING.md: the dev loop, a code-layout map, and the release process | `CONTRIBUTING.md` § "The dev loop" (:8), § "Code layout" (:106), § "Releasing" (:148) | **implemented** — all three sections exist. The dev-loop half was brought in line with the Makefile's four lint deps and the `make openapi` target at `0b440df`; the release section restates R15.2's scheme and names the one thing still missing, which is the automated GitHub Release. |
@@ -70,7 +75,7 @@ findings. That ordering — review, then entry, then the commit carrying both �
 phase is the first of A4's three where the entry and the review are not the same artifact.
 
 **Scope, as a file list rather than as "Phase 9 reviewed."** The docs artifacts the phase's own
-R14.8 table at `docs/implementation/phases/phase-9.md:46` names, plus the two cells that mirror it:
+R14.8 table at `docs/implementation/phases/phase-9.md:51` names, plus the two cells that mirror it:
 `README.md`, `docs/README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `docs/licenses/`,
 `chart/values-lab.yaml`, `deploy/kind.yaml`, `.github/workflows/release.yml`, and
 `IMPLEMENTATION.md:74` / `docs/implementation/README.md:29`. Reviewed as spec-and-docs, not as
@@ -78,10 +83,10 @@ frontend code: the `web/` artifacts in this phase's set are A4's and A6's, and w
 reviewed in them is the R16.7 baseline set and the two `web/` copies of the EventClass vocabulary
 (A3's S250, below) — not the components.
 
-**Can the row read ✅ while R11.9, R13.6 and R15.2 are open.** No, and the phase's own table answers
-it rather than this prose: eleven ids rowed at `docs/implementation/phases/phase-9.md:46`, eight
-`implemented`, three `in-progress`. `implemented` is the highest word available to the phase and
-`validated` appears nowhere in it. The three open rows are open for three different reasons and only
+**Can the row read ✅ while R11.9 and R15.2 are open.** No, and the phase's own table answers
+it rather than this prose: eleven ids rowed at `docs/implementation/phases/phase-9.md:51`, nine
+`implemented`, two `in-progress`. `implemented` is the highest word available to the phase and
+`validated` appears nowhere in it. The two open rows are open for two different reasons and only
 one of them is work this phase can finish:
 
 - **R11.9** — the two-command quickstart itself has been executed (the packaged-chart install at
@@ -89,14 +94,16 @@ one of them is work this phase can finish:
   keeps the row open is the `helm repo add` half of the sentence, which is R15.2's publishing path.
   It closes when R15.2 does, not before.
 - **R13.6** — `docs/implementation/decisions.md:7` (D25) dropped the minikube half of the
-  requirement, so the substrate question is settled; what remains is validating the lab profile on
-  the k3s reference cluster. The kind half is measured (9.683 MB against the 100 MB ceiling) and the
-  k3s measurement is not on the table.
+  requirement, so the substrate question is settled; both remaining substrates are now measured. The
+  kind half read 9.683 MB against the 100 MB ceiling, and the k3s half closed 2026-12-10 at 67.62 MB
+  (the lab profile deployed from this rev's chart as release `pgsi-r136` in a fresh `pgsi-r136`
+  namespace, all five endpoints 200, `crictl stats` on the k3s node) — the higher figure than kind is
+  the same binary with four real CNPG clusters discovered populating the store, where kind had none.
 - **R15.2** — four of the five things the cell names are done and the fifth is the GitHub Release
   object. That gap has a cause, and it is now ruled on; see the next section.
 
-So the cell reads 🔄 and the phase stays open on one requirement (R15.2) with two dependents
-(R11.9's repo half, R13.6's k3s half), not on three independent ones.
+So the cell reads 🔄 and the phase stays open on one requirement (R15.2) with one dependent
+(R11.9's repo half), not on two independent ones.
 
 **The release-workflow trigger, ruled.** `requirements.md:298` carries the ruling in full; it is
 summarised here because it is the artifact this phase's R15.2 row was gated on. Both existing tags —
