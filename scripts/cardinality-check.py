@@ -39,14 +39,14 @@ The number dispute this settles, and its verdict:
 |---|---|---|
 | 23 700 | requirements.md R13.4's headline ("~23.7 k series / ~1.5 GB") | oldest |
 | 24 300 | requirements.md §5's prose ("four clusters ≈ **24.3 k series**"; amended 2026-11-24 to **24.08 k**, superseded 2026-11-30 by **24.28 k**, this script's own figure — the 24 300 stands here as the published figure that amendment replaced) | |
-| 24 480 | chart/README.md ("4 × 6 070 + 200 = 24 480 series") | |
+| 24 480 | chart/README.md ("4 × 6 070 + 200 = 24 480 series"), the README's earlier figure; it now carries 24 280 (chart/README.md:282), this script's own number | |
 | 24 280 | this script — the table x the fixture, printed above | **current** |
 
 The script's answer is **24 280**: 4 fixture clusters x 6 020 unconditional series
 per cluster + 200 for the one cluster that has a Pooler. It was **24 480** until
 the per-query row moved 300 → 200 — docs/requirements/cardinality.md:16, A3's S25 ruling closing
 R9.5's member list at four metrics instead of inheriting R9.4's six — and the
-whole 400-series gap to chart/README.md's figure is that one row, 100 per cluster
+whole 400-series gap to chart/README.md's earlier figure is that one row, 100 per cluster
 x 4.
 
 Two published figures disagreed with that, and the script treats them differently —
@@ -61,7 +61,7 @@ does: the prose was amended to this script's figure, and check 1 passes.
   2026-11-24 to `1 200 + 200 + 450 + 4 000 + 120 = **5 970**` and again on
   2026-11-30 to `1 200 + 200 + 500 + 4 000 + 120 = **6 020**` (R9.13's 450 → 500,
   A3's S179), the table's own sum, and the check passes. The table is the row-level source and the prose is a
-  summary of it; chart/README.md:290 records the same defect class ("§5's
+  summary of it; chart/README.md:290-291 records the same defect class ("§5's
   prose 'claims to have corrected R13.4 while R13.4 still carries the older
   figure'").
 * R13.4's **headline** (23 700) is check 2, and a merely-older published figure
