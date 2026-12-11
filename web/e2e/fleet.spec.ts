@@ -11,7 +11,7 @@
  * the theme toggle writes the attribute the CSS keys off (R10.13).
  */
 
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 // `import type` so this import is erased: a value import of `client.ts` would
 // pull `fixtures.ts` into the spec's runtime, and `fixtures.ts`'s JSON imports
@@ -103,11 +103,39 @@ const SCREENS: readonly Screen[] = [
  *  (a missing column, a wrong colour) slip under it. */
 const SHOT = { fullPage: true, maxDiffPixelRatio: 0.01 } as const;
 
+/** Navigate to `url`, wait until the page has actually painted, then screenshot
+ *  it to `<name>.png`.
+ *
+ *  The paint gate is the fix for the webkit flake, not decoration. `main` is
+ *  visible the instant the HTML parses, and on webkit the linked stylesheet can
+ *  still be applying when `toHaveScreenshot` fires -- the capture then shows
+ *  the unstyled document: grayscale, and taller than the styled shell because
+ *  nothing constrains it to the viewport. That is a different image from the
+ *  styled baseline in colour and size at once, so the assertion fails on both
+ *  axes. Chromium applies the sheet before first paint and never loses the
+ *  race; webkit does, which is why only the webkit project ever flaked. The
+ *  `length > 0` guard is not redundant -- `[].every()` is vacuously true, so an
+ *  empty `styleSheets` (the `<link>` not yet parsed) must not pass the gate.
+ */
+const renderPage = async (page: Page, url: string, name: string): Promise<void> => {
+  await page.goto(url);
+  await expect(page.locator("main")).toBeVisible();
+  await page.waitForFunction(() =>
+    document.styleSheets.length > 0 &&
+    [...document.styleSheets].every((s) => {
+      try {
+        return s.cssRules.length > 0;
+      } catch {
+        return false;
+      }
+    }),
+  );
+  await expect(page).toHaveScreenshot(`${name}.png`, SHOT);
+};
+
 for (const entry of SCREENS) {
   test(`renders the ${entry.name} state`, async ({ page }) => {
-    await page.goto(entry.url);
-    await expect(page.locator("main")).toBeVisible();
-    await expect(page).toHaveScreenshot(`fleet-${entry.name}.png`, SHOT);
+    await renderPage(page, entry.url, `fleet-${entry.name}`);
   });
 }
 
@@ -116,9 +144,7 @@ test("renders the fleet in dark mode (R10.13)", async ({ page }) => {
   // with a dark OS gets without touching the toggle, and it is the half of
   // R10.13 that a light-only screenshot cannot prove.
   await page.emulateMedia({ colorScheme: "dark" });
-  await page.goto("/?fixture=fleet");
-  await expect(page.locator("main")).toBeVisible();
-  await expect(page).toHaveScreenshot("fleet-dark.png", SHOT);
+  await renderPage(page, "/?fixture=fleet", "fleet-dark");
 });
 
 test.describe("interactions", () => {
