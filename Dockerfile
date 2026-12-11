@@ -51,7 +51,7 @@ FROM gcr.io/distroless/static:nonroot@sha256:aafe993665bf6200db38a02c11a9351e782
 ARG TARGETARCH
 LABEL org.opencontainers.image.title="pgsi" \
       org.opencontainers.image.description="Postgres insights for Kubernetes clusters (see requirements.md)" \
-      org.opencontainers.image.source="https://github.com/frankellis/pgsql-insights" \
+      org.opencontainers.image.source="https://github.com/syst-m/pgsql-insights" \
       org.opencontainers.image.revision="${COMMIT}" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.licenses="Apache-2.0"

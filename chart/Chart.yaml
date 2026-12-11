@@ -14,9 +14,9 @@ appVersion: "0.1.1"
 
 kubeVersion: ">=1.24.0-0"
 
-home: https://github.com/frankellis/pgsql-insights
+home: https://github.com/syst-m/pgsql-insights
 sources:
-  - https://github.com/frankellis/pgsql-insights
+  - https://github.com/syst-m/pgsql-insights
 maintainers:
   - name: Frank Ellis
 annotations:
