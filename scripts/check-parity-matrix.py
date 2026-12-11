@@ -570,7 +570,10 @@ def cites_in_line(line, row_rev=None):
     return out
 
 def path_citations(root, tracked):
-    """(file, lineno, kind, cited_path, start, end, heading, rev) for every citation in scope.
+    """(file, lineno, kind, cited_path, start, end, heading, rev, offset) for every citation
+    in scope. The trailing offset (A3's S257) is the character index the cite starts at in its
+    line, so the content tier can bind a claim to the one cite being graded instead of to
+    every cite on the line.
 
     `rev` is the commit a cite pins its line numbers to, or None when it means "the current
     file". A3's S132: CITE_C used to inherit only the *path* from the line's first anchored cite,
@@ -590,17 +593,17 @@ def path_citations(root, tracked):
         for n, line in enumerate(lines_of(root, rel), 1):
             for off, k, p, s, e, h, rv in cites_in_line(
                     line, row_revs.get(n) if rel == FINDING_DOC else None):
-                out.append((rel, n, k, p, s, e, h, rv))
+                out.append((rel, n, k, p, s, e, h, rv, off))
     return out
 
 # The content checks, factored out of check_paths by A3's S51 so a cite in a commit message is
 # graded by the same code as a cite in a markdown file. `target` is the resolved path (or
 # `rev:path` for a rev-pinned cite) named in the failure string; `vs` is every readable version of
 # it, which is one version for a rev-pinned cite and up to three for an unrevved one.
-def grade_cite(kind, path, s, e, head, target, vs):
+def grade_cite(kind, path, s, e, head, target, vs, claims=()):
     """Why this cite is wrong, or "" when it is right.
 
-    Three checks, in this order: a range whose end precedes its start (A3's S133 -- the two
+    Three offset checks, in this order: a range whose end precedes its start (A3's S133 -- the two
     content checks were `e > len(v)` and `v[s-1]` non-blank, so cmd/pgsi/main.go:790-756
     (de-backticked per S120: a backticked path:N in a checked file is itself a live cite, and this
     one is the exhibit, not a reference) passed on both numbers existing and nothing
@@ -610,6 +613,15 @@ def grade_cite(kind, path, s, e, head, target, vs):
     additionally asserts the target line's heading text, which is the whole point of the durable
     form; a B cite that matches the grammar but quotes the wrong heading is a wrong cite, not a
     formatting nit.
+
+    A3's S257 adds the fourth check, for form A only: `claims` is the set of strings the citing
+    text asserts live at `path:s`, and the cited lines have to contain one of them. Until now form
+    A -- 3164 of the repo's 3091-ish path cites -- was graded on offsets alone, so a number that
+    pointed at a real, non-blank, unrelated line was a pass; that is the class S254 rows are made
+    of, and `Makefile:372` citing `release.yml:190` for a step at :207 stayed green on every tree
+    that carried it. `claims` is empty for a cite the grammar binds to no claim (see `claims_for`),
+    which is what stops the tier over-rejecting prose cites: the tiering is what lets the check be
+    strict without being wrong.
     """
     if s > e:
         return f"{path}:{s}-{e} — end precedes start"
@@ -629,15 +641,148 @@ def grade_cite(kind, path, s, e, head, target, vs):
             else:
                 why = ""; break
         else:
-            why = ""; break
+            why = ""
+            # A3's S257: the offsets are right, so grade what the citing text claims is there.
+            if claims and not any(tok in "\n".join(v[s - 1:e]) for tok in claims):
+                why = (f"{path}:{s}-{e} — cited lines hold none of "
+                       f"{', '.join(claims[:3])} (S257 content tier)")
+            break
     return why
+
+# A3's S257: which strings a citing line asserts live at the cite it just wrote.
+#
+# The grammar binds a claim to a *specific* cite in exactly two shapes, and both are the shapes
+# the repo already uses to name a symbol: a backticked parenthetical after it (`client.ts:88`
+# (`FixtureName`)) and a backticked span immediately before it (`dto.QueriesResponse` at
+# `queries.go:235`). Everything else on a line -- a sha, an R-id, a finding id, a slot name, a
+# bare path, prose -- is graded by its own tier (check_id_cites, FINDING_CITE_RE, check_links),
+# so re-grading it here would duplicate coverage, not add it. A cite with no bound claim abstains
+# and keeps offset-only grading: 2388 of the 3164 form-A cites, measured over the whole tree. The
+# header route's own ruling is why the parenthetical is worth checking at all -- `docs/agents.md`
+# records that the annotation "adds a claim the checker never verifies", and this is the checker
+# starting to verify it.
+CLAIM_PAREN = re.compile(r"^\s*\(([^()\n]{2,80})\)")
+CLAIM_ADJ = re.compile(r"(?:`([^`\n]{3,})`|\"([^\"\n]{3,})\")[ ,()]*$")
+IDENT_SHAPE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*(?:\(\))?$")
+SHA_ONLY = re.compile(r"^[0-9a-f]{7,40}$")
+RID_ONLY = re.compile(r"^R\d+(?:\.\d+)?$")
+FID_ONLY = re.compile(r"^(?:A[1-6]'s\s+)?S\d+$|^A[1-6]$")
+PATH_ONLY = re.compile(rf"^(?:{P})$")
+
+# A3's S257: cites whose offsets are right but whose bound claim the cited lines cannot satisfy.
+# PATH_EXEMPT cannot hold these -- it is keyed (citing file, cited path) and exempts a cite
+# wholesale, so a key there would also stop grading the *offsets* of every other cite between the
+# same pair. This table is keyed (citing file, cited path, "start-end"): one row per cite, and a
+# row silences the content check only (check_paths passes claims=() for it and grades the offsets
+# as usual). Generated from the tier's own measurement rather than hand-written, the way
+# MSG_CITE_EXEMPT was (S155's rule), each row naming why the claim cannot be met at the line the
+# cite names; correcting the cite means deleting its row.
+CONTENT_EXEMPT = {
+    ("docs/reviews/finding-index.md", "chart/values.yaml", "31-31"):
+        "the row's `REPO` is the env var the finding discusses, not a key in the chart: the string "
+        "is nowhere in chart/values.yaml at 2fbe806, whose :31 is `# Empty → Chart.AppVersion. CI "
+        "sets this to the git SHA tag (R11.16).`",
+    ("requirements.md", "internal/api/promql_catalogue.go", "60-60"):
+        "the spec's metric-name template `system.<metric>` has no single site in the catalogue: :60 "
+        "declares `FamilySystem = \"system\"`, the family half of the template, and the metric names "
+        "are assembled per metric from it",
+    # The nine rows below are cites in files this slot does not own -- the roster doc, the phase
+    # records, the deviations mirror -- so they are exempted here rather than retargeted, and each
+    # reason names the line the cite should carry so the owner's fix deletes the row.
+    ("IMPLEMENTATION.md", "internal/api/dto/queries.go", "235-235"):
+        ":235 is the quoted alias line `// `QueriesEnvelope = Envelope[QueryView]` up to the commit "
+        "that adopted this`; the type the row names, `dto.QueriesResponse`, is declared at :219",
+    ("docs/implementation/deviations.md", "internal/api/dto/queries.go", "235-235"):
+        "the same cite as IMPLEMENTATION.md:259's row and the same reason: the alias line at :235, "
+        "the type at :219",
+    ("docs/agents.md", "scripts/check-parity-matrix.py", "271-277"):
+        "the roster doc cites `tracked_files()` at a range that is now the body of another function "
+        "(`:271` is `try:`); the declaration is `def tracked_files(root):` at :262",
+    ("docs/implementation/phases/phase-2.md", "cmd/pgsi/main.go", "1313-1313"):
+        ":1313 is `// SQLConfig.withDefaults: correct defaults, unreachable by config, which is`; the "
+        "cited `newRegistry` is declared at :1324",
+    ("docs/implementation/phases/phase-2.md", "internal/collector/events_test.go", "164-164"):
+        ":164 is `// the old one silently passed.`; the cited `SourceK8sEvents` is at :113 "
+        "(`Source:    SourceK8sEvents,`) and nowhere near :164",
+    ("docs/implementation/phases/phase-3.md", "internal/store/store.go", "151-208"):
+        "the range opens on `// ApplicationTagSource is R3.13's `--application-tag-source`` while the "
+        "claim is `RecordClientAddress`, declared at :145 and :149 -- the range is six lines late",
+    ("docs/implementation/phases/phase-4.md", "internal/api/dto/queries.go", "624-624"):
+        "the string `TagsSource` exists nowhere in internal/api/dto/queries.go at the worktree (grep "
+        "count 0), so no line of that file can satisfy the claim; :624 is `type TagView struct {`",
+    ("docs/implementation/phases/phase-6-record-r3.10.md", "internal/collector/statements.go", "511-511"):
+        "the record's `COMMIT` is SQL uppercase and the file has no uppercase COMMIT token (grep count "
+        "0); :511 is `// R3.10: plans are captured here, on this transaction and before the commit`, "
+        "which says the word in prose and in lowercase",
+    ("docs/implementation/phases/phase-8.md", "internal/collector/bloat.go", "258-258"):
+        ":258 is `Cost:      CostStandard,`; the claim is the lowercase string `standard`, which the "
+        "identifier does not contain (capital S) and the file writes only in comments (:23)",
+}
+
+def _claim_forms(sp):
+    """Every spelling the same claim takes at its target.
+
+    `dto.QueriesResponse` written at a call site is declared `QueriesResponse` (the `dto.` is the
+    caller's package qualifier, absent from the declaration), `Envelope<UserView>` contains the
+    two names it composes, and `tracked_files()` is the call form of a declaration written
+    `tracked_files(root)`. Without the expansion the tier rejects correct cites for the shape of
+    how they were written, which is the over-rejection half of S257's failure scenario.
+    """
+    forms = {sp}
+    if "<" in sp:
+        forms |= {g.strip() for g in re.split(r"[<>]", sp) if g.strip()}
+    for g in list(forms):
+        if g.endswith("()"):
+            forms |= {g[:-2] + "(", g[:-2]}
+        if IDENT_SHAPE.match(g) and "." in g:
+            forms.add(g.rsplit(".", 1)[-1])
+    return sorted(forms)
+
+def claims_for(line, off, kind, path, s):
+    """The claim the text at `line[off:]` makes about the cite it starts there -- () for none."""
+    if kind != "A":
+        return ()                        # B asserts a heading, C inherits B's; both are graded above
+    m = CITE_A.match(line, off)
+    if m is None or m.group(1) != path or int(m.group(2)) != s:
+        return ()                        # the offset no longer addresses this cite: nothing to bind
+    out = []
+    g = CLAIM_PAREN.match(line[m.end():])
+    if g:
+        sp = g.group(1).strip().strip("`").strip()
+        if (IDENT_SHAPE.match(sp) and not SHA_ONLY.match(sp)
+                and not RID_ONLY.match(sp) and not FID_ONLY.match(sp)):
+            out = _claim_forms(sp)
+    if not out:
+        g = CLAIM_ADJ.search(line[:m.start()])
+        if g:
+            sp = (g.group(1) or g.group(2)).strip()
+            # A slash makes the string a directory, not a symbol: PATH_ONLY cannot catch it (the
+            # pattern requires an extension) and this tier cannot grade it (a directory's contents
+            # are not lines of the cited file), so `requirements.md:78`'s `internal/collector/`
+            # ahead of `activity.go:272` was an over-rejection -- the cite is right and the string
+            # names a package. check_links owns link targets; this tier owns symbol names.
+            if (":" not in sp and "/" not in sp and not SHA_ONLY.match(sp)
+                    and not RID_ONLY.match(sp) and not PATH_ONLY.match(sp)
+                    and " " not in sp):
+                out = _claim_forms(sp)
+    return tuple(out)
 
 def check_paths(root, tracked):
     checked, code_checked, bad, unresolved, ambiguous, exempt = 0, 0, [], [], [], 0
     pairs = set()                                  # every (citing file, cited path) it found
+    # S257's orphan rule for the content table: a key that matches no citation is a dead exemption.
+    # Collected from the cite itself, before the resolution branches, so a cite that fails to
+    # resolve still keeps its content key alive.
+    content_pairs = set()
     tset = set(tracked)
-    for rel, n, kind, path, s, e, head, rev in path_citations(root, tracked):
+    for rel, n, kind, path, s, e, head, rev, off in path_citations(root, tracked):
         pairs.add((rel, path))
+        ck = (rel, path, f"{s}-{e}")               # per-cite key of CONTENT_EXEMPT
+        if ck in CONTENT_EXEMPT:
+            content_pairs.add(ck)
+        # A3's S257: the citing line, which path_citations read to find this cite in the first
+        # place (lines_of is memoized, so this is a dict hit, not a second read).
+        citing = lines_of(root, rel)[n - 1]
         if rev is not None:
             # A3's S132: a rev-prefixed cite names its own version, so the tracked-set resolution
             # and the worktree/index/HEAD disjunction both do not apply -- the path is taken
@@ -666,10 +811,13 @@ def check_paths(root, tracked):
             # A3's S121: resolve the target across every shippable version, not just the worktree.
             vs = target_versions(root, r[0])
         checked += rel.endswith(".md"); code_checked += not rel.endswith(".md")
-        why = grade_cite(kind, path, s, e, head, target, vs)
+        # A CONTENT_EXEMPT cite loses its claim and nothing else: the offsets still get graded, so
+        # an exemption can never hide a wrong line number (S257).
+        why = grade_cite(kind, path, s, e, head, target, vs,
+                         () if ck in CONTENT_EXEMPT else claims_for(citing, off, kind, path, s))
         if why:
             bad.append((rel, n, kind, why))
-    return checked, code_checked, bad, unresolved, ambiguous, exempt, pairs
+    return checked, code_checked, bad, unresolved, ambiguous, exempt, pairs, content_pairs
 
 # A4's L1, applied to this half too: gate on the file set, not on the per-half count. A repo
 # with markdown but zero path citations is legal, and "file discovery broke" is false when
@@ -679,7 +827,7 @@ scanned_md = sum(1 for rel in files_all
 if not scanned_md:
     print("GUARD: no scannable markdown — file discovery broke, not a pass")
     sys.exit(2)
-_c, _cc, _bad, _unres, _amb, _ex, cited_pairs = check_paths(root, files_all)
+_c, _cc, _bad, _unres, _amb, _ex, cited_pairs, content_pairs = check_paths(root, files_all)
 # A6's ask, ruled report-only first: .md cites gate the build exactly as before; .go/.ts/
 # .tsx/.py/.yaml/.json cites are parsed, counted and printed but kept out of the exit tuple
 # -- the shape `unresolved` had before `ambiguous` was promoted (S117's fix), which is how a
@@ -702,9 +850,13 @@ exempt_path = _ex
 # Unlike an external path (reported, not failed: external/deleted/typo aren't separable), an
 # orphan key is unambiguous, so it fails.
 path_orphans = sorted(set(PATH_EXEMPT) - cited_pairs)
+# S257's table gets the same rule: a (file, path, "s-e") key that matches no citation is dead, and
+# in a table generated from a measurement that means the cite was corrected without deleting row.
+content_orphans = sorted(set(CONTENT_EXEMPT) - content_pairs)
 print(f"path citations: {checked_path} resolved · {len(path_bad)} wrong · "
       f"{len(unresolved)} unresolvable (reported, not failed) · "
       f"{len(ambiguous)} ambiguous (failed) · {exempt_path} exempt · "
+      f"{len(content_pairs)} content-exempt · "
       f"{len(path_orphans)} orphan exemptions")
 dump(path_bad, lambda f, n, kind, msg: f"  {f}:{n} [{kind}] {msg}")
 # A3's S196: the unresolvable column is new here. Before it, a non-md cite that failed to
@@ -719,6 +871,8 @@ dump(ambiguous, lambda f, n, kind, path, n_alt: f"  {f}:{n} [{kind}] ambiguous: 
 dump(code_amb, lambda f, n, kind, path, n_alt: f"  {f}:{n} [{kind}] ambiguous: {path} ({n_alt} matches)", cap=10)
 dump(code_unres, lambda f, n, kind, path, n_alt: f"  {f}:{n} [{kind}] unresolved: {path} ({n_alt} match{'es' if n_alt != 1 else ''})", cap=10)
 dump(path_orphans, lambda k: f"  orphan path exemption: {k[0]} -> {k[1]} — {PATH_EXEMPT[k]}")
+dump(content_orphans,
+     lambda k: f"  orphan content exemption: {k[0]}:{k[2]} -> {k[1]} — {CONTENT_EXEMPT[k]}")
 
 # --- commit-message citations (A3's S51) ---
 # Every tier above checks cites that live in a file. A commit message is the last place a
@@ -759,8 +913,24 @@ MSG_CITE_EXEMPT = {
     ("27e1a45dc3e2edaedfbf03b87235869c9aa56d0d", "scripts/check-parity-matrix.py"): "start line blank at the commit that wrote it",
     ("28faaf884786a655bab47f28217b66ad713b9487", "sink.go"): "under-specified path (S116's class)",
     ("3c077573479d6cb8824b17b65fc4e9b8f0cc6744", "cmd/pgsi/main.go"): "collapsed range (S133's class)",
+    # A3's S257 content tier, three keys from its own measurement. The class each one is: the
+    # message's cite is real and its offsets are right, but the claim the grammar binds to it is an
+    # annotation -- a theme name, a job name, a lint tool name -- not a symbol the cited file
+    # declares. `light` is the theme selector at tokens.css:11, fifteen lines above the series-6
+    # colour the message's `:44` actually names (its `:126`/`:175` dark cites are right); `lint-go`
+    # is the job the sentence names next to `ci.yml:20`, whose line is `GOLANGCI_LINT_VERSION:
+    # "v1.64.8"` and which contains the string `lint-go` nowhere; `errcheck` is the linter named in
+    # the parenthetical at `client_test.go:474`, a line that reads `defer func() { _ =
+    # resp.Body.Close() }()`. None of the three messages is amendable -- all are ancestors of the
+    # commit the checker runs at -- so the table is the only place to record them.
+    ("5ab4444588e4d7546256091992bad787d2212765", "web/src/styles/tokens.css"):
+        "the `(light)` annotation belongs to the theme selector at :11; :44 is `--series-6: #008300`",
     ("7dfd6e2bc5c578038dbb7043d61aabd6e6bccddf", "docs/reviews/finding-index.md"): "start line blank at the commit that wrote it",
     ("83d0c33b8c76a0a19ea8f65c681400a4601ccb01", "references/components.md"): "the dataviz bundle's own file, named in the message that added its PATH_EXEMPT twin; outside this repo, so it resolves to 0 by design",
+    ("f2fc83fca1bca5f1cec43bf18219dd92e504ee60", "ci.yml"):
+        "the message names the `lint-go` job beside `ci.yml:20`, whose line is `GOLANGCI_LINT_VERSION: \"v1.64.8\"`; the string `lint-go` is nowhere in the file at that rev",
+    ("f2fc83fca1bca5f1cec43bf18219dd92e504ee60", "internal/kube/client_test.go"):
+        "the `(errcheck)` parenthetical names the linter, not a symbol: :474 is `defer func() { _ = resp.Body.Close() }()` and `errcheck` appears nowhere in the file at that rev",
 }
 
 # Directory-prefix form of the table above: a (sha, "docs/implementation/") key exempts every cite in that
@@ -832,8 +1002,11 @@ def check_commit_citations(root, n=MSG_CITE_WINDOW, exempt=None):
         own_set = set(own)
         cites = []
         for line in (_git_run(root, "log", "-1", "--format=%B", sha) or "").split("\n"):
-            cites += cites_in_line(line)
-        for _, kind, path, s, e, head, rev in cites:
+            # A3's S257: the line travels with the cite. The offset alone used to be discarded
+            # here, so a message cite had no text to bind its claim to and the content tier could
+            # not run on messages -- which is where S184's four paragraphs went missing.
+            cites += [(c, line) for c in cites_in_line(line)]
+        for (off, kind, path, s, e, head, rev), line in cites:
             key = (sha, path)
             seen.add(key)
             hit = msg_exempt_lookup(exempt, sha, path)
@@ -853,7 +1026,8 @@ def check_commit_citations(root, n=MSG_CITE_WINDOW, exempt=None):
                 ambiguous.append((sha[:7], kind, path, len(r))); continue
             v = _git_show(root, f"{at}:{r[0]}")
             checked += 1
-            why = grade_cite(kind, path, s, e, head, f"{at[:7]}:{r[0]}", [] if v is None else [v])
+            why = grade_cite(kind, path, s, e, head, f"{at[:7]}:{r[0]}",
+                             [] if v is None else [v], claims_for(line, off, kind, path, s))
             if why:
                 bad.append((sha[:7], kind, path, why))
     in_window = set(shas)
@@ -2003,7 +2177,7 @@ print(f"checker self-lint: {len(self_bad)} bare capped loops "
 dump(self_bad, lambda n: f"  {__file__}:{n}: {SELF[n - 1]}", cap=5)
 
 sys.exit(1 if (bad or missing or cite_bad or path_bad or ambiguous or links_bad or header_bad
-              or id_orphans or path_orphans or labels_bad or status_bad
+              or id_orphans or path_orphans or content_orphans or labels_bad or status_bad
               or phase_bad or ms_bad or finding_bad or unbound_notes
               or width_bad or idc_bad or ve_dangling or ve_orphans or ve_misaddressed
               or h2_gaps or self_bad or msg_bad or msg_amb or msg_orphans

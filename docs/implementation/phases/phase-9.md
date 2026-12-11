@@ -122,7 +122,7 @@ job that would catch a bad `chart/Chart.yaml` edit.
   `2 ambiguous (failed)` and the gate was red at `main` before this commit touched anything. The two
   strings are written here unbackticked on purpose — backticked, a quoted cite-string becomes a
   live cite, which is A3's S253 one file over. The message means the collector's; the fix is the
-  sanctioned one for a pushed message: `scripts/check-parity-matrix.py:760` now carries the
+  sanctioned one for a pushed message: `scripts/check-parity-matrix.py:843` now carries the
   S116-class exemption, because amending is not available (a pushed commit amended locally breaks
   the next push).
 - **A3's S252** — S250's row at `docs/reviews/finding-index.md:370` still read `fixed by` =
