@@ -2249,11 +2249,31 @@ print(f"checker self-lint: {len(self_bad)} bare capped loops "
       f"(dump() is the only sanctioned form)")
 dump(self_bad, lambda n: f"  {__file__}:{n}: {SELF[n - 1]}", cap=5)
 
-sys.exit(1 if (bad or missing or cite_bad or path_bad or ambiguous or links_bad or header_bad
+# A3's S281, round four: the commit-message gates line used to be hand-assembled from five
+# printed lines, which let a message claim it matched the output while omitting the one line
+# with nonzero failures -- the report-only non-md tier, 47 wrong at `5a36083`. The line is now
+# emitted here from the same variables the tiers print, and the rc is computed once and shared
+# with sys.exit so the line and the exit code cannot disagree.
+rc = 1 if (1 if (bad or missing or cite_bad or path_bad or ambiguous or links_bad or header_bad
               or id_orphans or path_orphans or content_orphans or labels_bad or status_bad
               or phase_bad or ms_bad or finding_bad or unbound_notes
               or width_bad or idc_bad or ve_dangling or ve_orphans or ve_misaddressed
               or h2_gaps or self_bad or msg_bad or msg_amb or msg_orphans
               or d_ns_bad or d_bad or d_orphans
-              or blast_bad or msg_fid_bad or uncited_bad) else 0)
+              or blast_bad or msg_fid_bad or uncited_bad) else 0) else 0
+print(f"gates: rc={rc} (path citations {checked_path} resolved, {len(path_bad)} wrong, "
+      f"{len(unresolved)} unresolvable, {len(ambiguous)} ambiguous, {exempt_path} exempt, "
+      f"{len(content_pairs)} content-exempt, {len(path_orphans)} orphan exemptions; "
+      f"non-md path citations (report-only) {code_checked} checked, {len(code_bad)} wrong, "
+      f"{len(code_amb)} ambiguous, {len(code_unres)} unresolvable; "
+      f"message tier {msg_scanned} messages, {msg_checked} cites, {len(msg_bad)} wrong, "
+      f"{len(msg_unres)} unresolvable, {len(msg_amb)} ambiguous, {msg_ex} exempt, "
+      f"{len(msg_orphans)} orphan exemptions; "
+      f"finding ids {len(ledger_ids)}, {len(finding_bad)} cites with no row, "
+      f"{len(uncited_f)} rows never cited; "
+      f"finding header {len(header_bad)} declared counts disagreeing; "
+      f"blast radius {1 if blast_sha else 0} scanned, {1 if blast_present else 0} present, "
+      f"{len(blast_bad)} missing)")
+
+sys.exit(rc)
 
