@@ -1,7 +1,7 @@
 package main
 
 // R3.15 — pg_stat_statements enablement as a product flow. This file is the
-// `pgsi enable` command: the CLI half of the four steps `requirements.md:322`
+// `pgsi enable` command: the CLI half of the four steps `994a17a:requirements.md:322`
 // orders as detect → offer → patch → verify.
 //
 // The requirement states why a command exists at all: "CREATE EXTENSION alone
@@ -27,7 +27,7 @@ package main
 // match, so verify could never return done. The command now refuses the hyphen
 // spelling at argv time via knownExtensions below rather than patching it.
 //
-// R12.8 (`requirements.md:475`) is the gate that makes the patch safe: the flag's
+// R12.8 (`994a17a:requirements.md:475`) is the gate that makes the patch safe: the flag's
 // value names each mutation individually, and this command's action is
 // api.ActionNameEnableExtension. Gate closed → print the offer and refuse with exit 1.
 // Gate open → print the offer, patch, verify. --dry-run prints the offer and exits
@@ -548,7 +548,13 @@ func runEnable(args []string) int {
 		return 2
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), *sf.reqTimeout+30*time.Second)
+	// S181: this ctx bounds the whole operation, so it carries the verify
+	// budget (defaultVerifyTimeout, the one pollUntil uses) instead of
+	// --request-timeout+30s. reqTimeout is the per-request bound — already
+	// applied inside kube.New through kubeConfig()'s Timeout field — and its
+	// documented default of 0 made this ctx live 30s, killing a 10-minute poll
+	// 9.5 minutes early on any cluster mid-restart.
+	ctx, cancel := context.WithTimeout(context.Background(), defaultVerifyTimeout)
 	defer cancel()
 
 	// --- detect + offer -------------------------------------------------
@@ -603,7 +609,11 @@ func runEnable(args []string) int {
 			return progress.Summary, false, nil
 		}
 		pod, ok := primaryPod(fresh)
-		if !ok || opener == nil || major == 0 {
+		// S183: no opener check here. probeExtension's own nil check returns
+		// the error naming --credential-secret/--credential-username; a
+		// caller-side check pre-empted it and turned the condition into a poll
+		// that ends in "timed out after ...".
+		if !ok || major == 0 {
 			return progress.Summary, false, nil
 		}
 		tgt, err := targetForPod(ctx, kc, ns, name, pod, major)
@@ -617,7 +627,7 @@ func runEnable(args []string) int {
 		return progress.Summary, ok, nil
 	}
 
-	line, err := pollUntil(0, 0, func(d time.Duration) { time.Sleep(d) }, verify)
+	line, err := pollUntil(defaultVerifyTimeout, defaultVerifyInterval, func(d time.Duration) { time.Sleep(d) }, verify)
 	if err != nil {
 		log.Error("verify", "error", err.Error(), "cluster", ns+"/"+name, "progress", line)
 		return 1
