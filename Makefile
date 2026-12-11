@@ -206,8 +206,8 @@ sha-check:
 
 ## tidy-check: fail if go.mod is not tidy (R13.10: no replace, tidy in CI)
 tidy-check:
-	@cp go.mod dist/go.mod.before 2>/dev/null || cp go.mod /tmp/go.mod.before
-	@before=$$(cat dist/go.mod.before 2>/dev/null || cat /tmp/go.mod.before); \
+	@mkdir -p dist && cp go.mod dist/go.mod.before
+	@before=$$(cat dist/go.mod.before); \
 	go mod tidy; \
 	if [ "$$(cat go.mod)" != "$$before" ]; then echo "FAIL: go.mod changed after go mod tidy (R13.10)"; exit 1; fi
 
@@ -369,7 +369,7 @@ clean:
 ## helm-package: R11.9 — package the chart into dist/ for the two-command quickstart.
 # Q6's org is still unnamed, so until the registry exists the packaged tgz is the
 # artifact the quickstart installs from (README's interim form, §5-D1). The release
-# job (.github/workflows/release.yml:190, since 6e220b4) runs this target rather
+# job (.github/workflows/release.yml:207, since 6e220b4) runs this target rather
 # than repeating it, as ci.yml:278 does (R11.11); `make clean` deletes the tgz.
 # Appended at EOF on purpose: every cited Makefile line (:21, :30, :58, :79, :81, :88,
 # :98, :99, :112, :117, :136, :215, :221, :247, :271, :300, :317) sits above this point,
