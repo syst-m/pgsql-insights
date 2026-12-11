@@ -81,6 +81,21 @@ const logsFixtureWantErrors = 3
 // a round over it must report.
 var logsFixtureNewest = time.Date(2026, 12, 10, 9, 0, 8, 0, time.UTC)
 
+// logsFixtureWantEvents is the timeline the fixture's three error lines produce,
+// in line order. It is spelled out rather than derived from logsFixtureBody for
+// the reason logsFixtureWantErrors is: a table the test computed from the parser
+// cannot fail when the parser is wrong. The class is the same on all three —
+// EventLogError, the sixth — so the test asserts it once, not per row.
+var logsFixtureWantEvents = []struct {
+	at     time.Time
+	reason string
+	detail string
+}{
+	{time.Date(2026, 12, 10, 9, 0, 1, 17000000, time.UTC), "ERROR", `duplicate key value violates unique constraint "users_pkey"`},
+	{time.Date(2026, 12, 10, 9, 0, 2, 431000000, time.UTC), "FATAL", `password authentication failed for user "postgres"`},
+	{time.Date(2026, 12, 10, 9, 0, 7, 250000000, time.UTC), "ERROR", "permission denied for table secrets"},
+}
+
 // stubLogsFetch is the test double for PodLogsFetch. It records the arguments it
 // was called with so the tests can assert the collector passed its own config
 // through, and returns a canned body or error.
@@ -663,9 +678,11 @@ func TestParseLogs(t *testing.T) {
 func TestLogsCollectFixture(t *testing.T) {
 	// The end-to-end shape of a round over the fixture: one Sample, the registered
 	// name, the fixture's error count, the fixture's newest timestamp, the
-	// injected clock, no labels, no round-trips, no events.
+	// injected clock, no labels, no round-trips, and the three events the timeline
+	// half emits.
 	c := mustLogsCollector(t, &stubLogsFetch{body: logsFixtureBody}, logsCfg)
-	res, err := c.Collect(context.Background(), logsTarget())
+	tgt := logsTarget()
+	res, err := c.Collect(context.Background(), tgt)
 	if err != nil {
 		t.Fatalf("Collect: %v", err)
 	}
@@ -696,11 +713,32 @@ func TestLogsCollectFixture(t *testing.T) {
 	if res.RoundTrips != 0 {
 		t.Errorf("RoundTrips = %d, want 0 (a pods/log read is not a SQL round-trip)", res.RoundTrips)
 	}
-	// The R5.9 timeline half is gated on an EventClass ruling (logs.go:522-530),
-	// so a round emits no events. Asserting nil here is what stops the field being
-	// populated by an Event whose class the spec has not minted.
-	if len(res.Events) != 0 {
-		t.Errorf("Events = %d, want 0 (EventClass is closed at five; the timeline half is gated on A3's ruling)", len(res.Events))
+	// The R5.9 timeline half: one EventLogError per error-severity line, in line
+	// order, each carrying its own line's timestamp, severity and message. The
+	// count is the same const the card's value is asserted against two lines up,
+	// so the two halves of R5.10 are checked against each other rather than one of
+	// them trusted: a collector that emitted an event per line, or that counted a
+	// line it never emitted, fails here.
+	if len(res.Events) != logsFixtureWantErrors {
+		t.Fatalf("Events = %d, want %d (one EventLogError per error-severity line)", len(res.Events), logsFixtureWantErrors)
+	}
+	for i, want := range logsFixtureWantEvents {
+		got := res.Events[i]
+		if got.Class != EventLogError {
+			t.Errorf("Events[%d].Class = %q, want %q (the sixth class, requirements.md:133's ruling)", i, got.Class, EventLogError)
+		}
+		if !got.At.Equal(want.at) {
+			t.Errorf("Events[%d].At = %s, want %s (the line's own timestamp, not the ingest clock)", i, got.At, want.at)
+		}
+		if got.Reason != want.reason {
+			t.Errorf("Events[%d].Reason = %q, want %q (the line's severity token)", i, got.Reason, want.reason)
+		}
+		if got.Subject != tgt.Pod {
+			t.Errorf("Events[%d].Subject = %q, want %q (the pod the tail was read from)", i, got.Subject, tgt.Pod)
+		}
+		if got.Detail != want.detail {
+			t.Errorf("Events[%d].Detail = %q, want %q (the line's message)", i, got.Detail, want.detail)
+		}
 	}
 }
 

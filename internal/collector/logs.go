@@ -488,12 +488,16 @@ func (c *LogsCollector) Collect(ctx context.Context, tgt Target) (Result, error)
 	lines := parseLogs(body)
 	var errs int
 	var newest time.Time
+	events := make([]Event, 0, len(lines))
 	for _, l := range lines {
 		if l.At.After(newest) {
 			newest = l.At
 		}
 		if IsErrorSeverity(l.Severity) {
 			errs++
+			if !l.At.IsZero() {
+				events = append(events, Event{Class: EventLogError, At: l.At, Reason: string(l.Severity), Subject: tgt.Pod, Detail: l.Message})
+			}
 		}
 	}
 
@@ -520,14 +524,10 @@ func (c *LogsCollector) Collect(ctx context.Context, tgt Target) (Result, error)
 			IngestTime: c.cfg.Now(),
 		}},
 		RoundTrips: 0,
-		// Events nil. R5.10's sentence ends "and the R5.9 timeline", but
-		// Result.Events is typed []Event and Event.Class is typed EventClass, a
-		// closed five-member enum pinned at sink.go:160-178 with a test that
-		// exists "so a sixth added without a matching change to the ruling is
-		// caught here". The ruling lives in requirements.md, which is A3's file.
-		// Minting EventLogError here would be inventing a spec value in a Go
-		// const block, so the timeline half stays gated on that ruling and this
-		// commit ships the card half only.
-		Events: nil,
+		// Events: R5.9's timeline half — one EventLogError per error-severity line
+		// with a timestamp, the sixth class requirements.md:133 rules for
+		// sink.go:160-178's enum. The card counts every error line and the timeline
+		// only those with a timestamp: sink.go's rule for a time it cannot read.
+		Events: events,
 	}, nil
 }

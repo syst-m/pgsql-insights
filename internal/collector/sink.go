@@ -208,7 +208,7 @@ func ValidEventClass(class EventClass) bool {
 // human text into Reason is the bug that makes a filter unwriteable; folding the
 // machine name into Detail is the bug that leaves a UI rendering an empty cell.
 type Event struct {
-	// Class is which of the five R5.9 signal classes this is.
+	// Class is which of the six R5.9 signal classes this is.
 	Class EventClass
 	// At is when the thing happened, not when it was observed: a Kubernetes
 	// event's eventTime/lastTimestamp, a CR's transition timestamp, a promotion's
