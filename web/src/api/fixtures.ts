@@ -259,12 +259,12 @@ export const FIXTURE_CLUSTERS: readonly FleetRow[] = toFleetResponse(FIXTURE_ENV
 
 /** The plain fleet: all four reference clusters, no partial render.
  *
- *  With Phase 1a shipping discovery only, this is also R10.12's *unavailable*
- *  state — no cluster has a metrics source that can answer — which is why
- *  `?fixture=fleet` and `?fixture=unavailable` render the same banner. That is
- *  not a fixture bug: it is the reference environment's real condition (R10.12
- *  names it, live-probe Finding 1 causes it), and it stops being true the
- *  moment Phase 5 populates `metrics`. */
+ *  Every cluster in this envelope has a metrics source that cannot answer
+ *  (unconfigured or failed), so the fleet derives as R10.12's *unavailable*
+ *  state — which is what Fleet.test.tsx pins at the `FIXTURE_FLEET` case. It is
+ *  no longer the same render as `?fixture=unavailable`: S266 gave that state its
+ *  own envelope (UNAVAILABLE_ENV) so the two named states have distinct
+ *  baselines instead of one blob shared under two filenames. */
 export const FIXTURE_FLEET: FleetResponse = toFleetResponse(FIXTURE_ENVELOPE, PRESENTATION);
 
 /** R10.12's empty state: a valid envelope that served zero clusters. */
@@ -315,10 +315,37 @@ const TRUNCATED_PARTIAL_ENV: Envelope<ClusterView> = {
 export const FIXTURE_TRUNCATED_PARTIAL: FleetResponse =
   toFleetResponse(TRUNCATED_PARTIAL_ENV, PRESENTATION);
 
-/** R10.12's "unavailable (source not configured)". A separate object from
- *  FIXTURE_FLEET so the two stay addressable individually even while their
- *  content is the same — see the note on FIXTURE_FLEET. */
-export const FIXTURE_UNAVAILABLE: FleetResponse = toFleetResponse(FIXTURE_ENVELOPE, PRESENTATION);
+/** R10.12's "unavailable (source not configured)".
+ *
+ *  S266: this used to be `toFleetResponse(FIXTURE_ENVELOPE, PRESENTATION)` —
+ *  byte-for-byte the FIXTURE_FLEET call — so the two named states rendered one
+ *  image under two filenames and the visual-regression suite screened the fleet
+ *  twice. It now has its own envelope (UNAVAILABLE_ENV) and its own presentation
+ *  (UNAVAILABLE_PRESENTATION). The cluster set is the full fleet — the test pins
+ *  four rows, and the reference environment has exactly four clusters — but the
+ *  presentation marks every one of them `unconfigured` with no findings, which is
+ *  what "source not configured" means. The shared PRESENTATION gives freeidp a
+ *  `failed` source and a disk-pressure finding (live-probe Finding 3), and a
+ *  fleet with no metrics source has neither; that is the cell that makes the two
+ *  baselines diverge while both still derive as unavailable. */
+const UNAVAILABLE_PRESENTATION: Record<string, RowExtras> = {
+  "ai-api-gateway/rev-proxy-pg": { metrics: UNCONFIGURED },
+  "cookbook/cookbook-pg": { metrics: UNCONFIGURED },
+  "freeidp/freeidp-pg": { metrics: UNCONFIGURED },
+  "open-webui/open-webui-pg": { metrics: UNCONFIGURED },
+};
+
+const UNAVAILABLE_ENV: Envelope<ClusterView> = {
+  data: FIXTURE_ENVELOPE.data,
+  meta: {
+    total: FIXTURE_ENVELOPE.data.length,
+    truncated: false,
+    generatedAt: FIXTURE_GENERATED_AT,
+  },
+};
+
+export const FIXTURE_UNAVAILABLE: FleetResponse =
+  toFleetResponse(UNAVAILABLE_ENV, UNAVAILABLE_PRESENTATION);
 
 /* ── the PromQL pair (R8.3) ─────────────────────────────────────────────────── */
 
