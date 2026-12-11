@@ -5673,7 +5673,7 @@ components:
         active-queries route: `generatedAt` is a property of the response, not
         of the round that produced the rows, and a source that stamped it would
         be answering "when was this page served" from inside the data.
-      required: [buckets, sessions, meta]
+      required: [buckets, sessions, meta, preCutSessions]
       properties:
         buckets:
           type: array
@@ -5701,6 +5701,14 @@ components:
             $ref: '#/components/schemas/SessionView'
         meta:
           $ref: '#/components/schemas/Meta'
+        preCutSessions:
+          type: integer
+          description: |
+            PreCutSessions is the session count the rollup in `buckets` was
+            computed over. R4.1's top-50 cut caps `sessions` at 50 rows while the
+            buckets count every backend, so above 50 backends `meta.total` is not
+            that number and this is; the analogue on ActiveQueriesResponse is
+            `scorecard.total`.
 
     # ---- Wait events (R4.3, R10.9) ---------------------------------------------
 

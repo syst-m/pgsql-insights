@@ -45,12 +45,18 @@ func TestWaitEventsFixtureIsCanonical(t *testing.T) {
 // ActiveQueriesResponse's field types rather than only its keys because a key
 // survives a type change and a client reading `data` off one list route and
 // `data` off another gets two different shapes; the same argument applies to the
-// three keys here, and `sessions.go:50` is the reason `sessions` is
+// four keys here, and `sessions.go:50` is the reason `sessions` is
 // `[]dto.SessionView` and not a wait-events-shaped row — a second projection of
 // one session in one package is the mistake the package docblock exists to stop.
+//
+// The fourth key is `preCutSessions`, added when the count the docblock promised
+// `meta.total` carried turned out to be the top-50 cut rather than the rollup's
+// input. It is a field on this struct rather than on dto.Meta because Meta is the
+// envelope every list route shares and only this route's rollup is computed over
+// more sessions than it serves.
 func TestWaitEventsWireKeys(t *testing.T) {
 	got := jsonKeys(reflect.TypeOf(WaitEventsResponse{}))
-	want := []string{"buckets", "meta", "sessions"}
+	want := []string{"buckets", "meta", "preCutSessions", "sessions"}
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(want, got) {
@@ -70,6 +76,7 @@ func TestWaitEventsWireKeys(t *testing.T) {
 		{"Buckets", "[]dto.WaitEventBucketView"},
 		{"Sessions", "[]dto.SessionView"},
 		{"Meta", "dto.Meta"},
+		{"PreCutSessions", "int"},
 	} {
 		f, ok := rt.FieldByName(tc.field)
 		if !ok {

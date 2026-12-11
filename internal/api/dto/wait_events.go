@@ -156,7 +156,17 @@ type WaitEventsResponse struct {
 	Sessions []SessionView `json:"sessions"`
 
 	// Meta is R8.4's envelope metadata, identical in shape to every other list
-	// route's. `total` is the session count the rollup was computed over, which is
-	// what lets the page state the waiting share instead of implying it.
+	// route's. `total` is `len(sessions)` — the rows served, not the count the
+	// rollup was computed over; that count is PreCutSessions, the field below.
 	Meta Meta `json:"meta"`
+
+	// PreCutSessions is the session count the rollup in `buckets` was computed
+	// over. R4.1's top-50 cut (collector.TopSessions, activity.go:801) caps
+	// `sessions` at 50 rows while the buckets count every backend, so above 50
+	// backends `meta.total` is not that number and this is. ActiveQueriesResponse
+	// answers the same question with `scorecard.total` (active_queries.go:218-221);
+	// this route has no scorecard, so the count gets its own field. The projection
+	// sets it and the handler passes it through — unlike `meta`, which the source
+	// leaves zero for the handler to stamp (the docblock above).
+	PreCutSessions int `json:"preCutSessions"`
 }

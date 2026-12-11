@@ -383,10 +383,17 @@ func projectActiveQueries(sessions []collector.Session) dto.ActiveQueriesRespons
 // `meta` is left zero here, which is the sibling projection's rule
 // (`internal/api/dto/wait_events.go:135-139`): `generatedAt` is a property of the
 // response and the handler stamps it, not the round that produced the rows.
+//
+// `preCutSessions` is the one number this projection knows that the other two keys
+// cannot tell the page: `sessions` is R4.1's top-50 cut (`collector.TopSessions`,
+// activity.go:801) while `buckets` counts every backend, so the count the rollup
+// was computed over is `len(sessions)` and the count `meta.total` carries is the
+// length of the cut. The handler overwrites `meta` and passes this through.
 func projectWaitEvents(sessions []collector.Session) dto.WaitEventsResponse {
 	return dto.WaitEventsResponse{
-		Buckets:  projectWaitEventBuckets(sessions),
-		Sessions: projectSessions(collector.TopSessions(sessions, 0)),
+		Buckets:        projectWaitEventBuckets(sessions),
+		Sessions:       projectSessions(collector.TopSessions(sessions, 0)),
+		PreCutSessions: len(sessions),
 	}
 }
 

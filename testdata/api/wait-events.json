@@ -126,5 +126,6 @@
     "total": 4,
     "truncated": false,
     "generatedAt": "2026-11-24T09:14:33Z"
-  }
+  },
+  "preCutSessions": 4
 }
