@@ -84,7 +84,7 @@ type Config struct {
 	// same role whose sink-less StoreSize is documented below.
 	//
 	// A2's annotation for this route
-	// (internal/api/openapi_annotations.go:1978) records this field and the gate
+	// (internal/api/openapi_annotations.go:2111) records this field and the gate
 	// in Handler as R8.6's implementation. It cites the file by line and does not
 	// quote it: a quoted sentence in a sibling's file is a second contract with no
 	// checker, so it rots the day they rewrite the sentence, whereas a line cite
@@ -160,7 +160,7 @@ type Config struct {
 	// producers: R3.2's rows come from the Phase 3 query store, R3.1's rows from
 	// the collector's per-database `pg_extension` probe (A1's `6e88618` fan-out,
 	// which is what finally fills the `database` half that
-	// openapi_annotations.go:4021's `required: [namespace, cluster, database]`
+	// openapi_annotations.go:4154's `required: [namespace, cluster, database]`
 	// asked for). A process can run one producer and not the other, and one field
 	// per interface is what lets it — the reason QueryDetail and QueryPlans are
 	// separate fields too.
@@ -242,6 +242,22 @@ type Config struct {
 	// answering for the wrong reason-free R14.7 reason on a process that serves
 	// the API without collecting.
 	Terminate TerminateSource
+
+	// WaitEvents is R4.3's wait-event rollup (GET /api/v1/insights/wait-events,
+	// implemented in wait_events.go). It sits next to ActiveQueries and Terminate
+	// because the three are one requirement group's routes and, in cmd/pgsi, one
+	// value: activity_source.go's activitySource answers all three from the
+	// collector and main.go assigns all three from one `src`. Nil selects the empty
+	// source — an empty rollup over an empty session set — which is the list-route
+	// rule the two above it follow and not the keyed routes' rule, for the reason
+	// they give: a cluster with nothing waiting has an answer, and only a route that
+	// names a row can be told the row is missing.
+	//
+	// It is a separate field from ActiveQueries because WaitEventsSource is a
+	// separate interface, and the two routes answer different questions from the
+	// same read: R4.1's is the list of backends, R4.3's is the rollup over them.
+	// dto/wait_events.go:127-133 gives the reason one body cannot serve both.
+	WaitEvents WaitEventsSource
 
 	// Tags is R3.12's tag rollups (GET /api/v1/insights/tags, implemented in
 	// tags.go). Nil selects the empty source, so the route answers 200 with an
@@ -549,6 +565,16 @@ func (s *Server) Handler() http.Handler {
 	// SessionsTerminatePath so this line, the annotation entry and
 	// sessions_test.go's pairing test cannot drift apart.
 	mux.HandleFunc("POST "+SessionsTerminatePath, s.handleTerminateSession)
+	// R4.3's wait-event rollup (wait_events.go), registered beside the two R4
+	// routes it shares a source with rather than in path order among the
+	// /insights/* family: the three are one requirement group's routes and one
+	// activitySource value in cmd/pgsi, and the block's own rule (the R3.7 comment
+	// below states it) is that a requirement group stays together when path order
+	// would split its work across the file. The path comes from WaitEventsPath so
+	// this line, the annotation entry, api/openapi.yaml and
+	// web/src/routes.ts:249 cannot spell it four ways (R14.7), and the
+	// api/x-planned-paths.yaml line it occupied is deleted in this same commit.
+	mux.HandleFunc("GET "+WaitEventsPath, s.handleWaitEvents)
 	mux.HandleFunc("GET /api/v1/clusters", s.handleClusters)
 	// R8.2's `/clusters/{ns}/{name}` (cluster_detail.go) — Phase 5's first new
 	// route. Same inline-listing reason as the series route below, and the path

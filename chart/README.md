@@ -329,7 +329,7 @@ Two things an adopter should be able to read off this table:
 
 ### 3. Measured for our own `/metrics`
 
-**One series, today.** `internal/api/server.go:579` mounts `GET /metrics` and its
+**One series, today.** `internal/api/server.go:605` mounts `GET /metrics` and its
 handler writes exactly one line — `pgsi_build_info{version,commit}` (R11.3) — which
 is what the file's own header comment scopes it to: *"pgsi_build_info only (R11.3;
 the full R9.2 catalogue lands in Phase 2)"*. This section previously answered "not

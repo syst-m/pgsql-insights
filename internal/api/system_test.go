@@ -324,7 +324,7 @@ func TestSystemSourceErrorIsUnavailable(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // TestSystemQueryValidation is R8.4's parameter set for this route. The messages are the
-// ones api/openapi.yaml:2380 documents, so the documented and the emitted bodies agree, and
+// ones api/openapi.yaml:2507 documents, so the documented and the emitted bodies agree, and
 // the supported-sort list in the message is generated from the route's real vocabulary
 // (paging.go:166's parseListQuery joins spec.Sorts) — which makes this the test that fails
 // if a sort key is added to systemListQuerySpec (system.go:103) without being added to the

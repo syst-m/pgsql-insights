@@ -4,7 +4,7 @@
 //
 // requirements.md:314 (R3.7) names four per-dimension rollups and requirements.md:380
 // (R8.2) names the route that serves this one, `/insights/users`. Until this commit the
-// path's only home was api/x-planned-paths.yaml:148, under `r8.2-catalogue:`, with the
+// path's only home was api/x-planned-paths.yaml:167, under `r8.2-catalogue:`, with the
 // comment `# R3.7, R10.3 (was: R10.9)`; this commit deletes that line and the route
 // appears under `paths` in api/openapi.yaml (the delete-rather-than-mark rule,
 // api/x-planned-paths.yaml:120-124).

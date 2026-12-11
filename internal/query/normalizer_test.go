@@ -203,7 +203,7 @@ func TestOptionsDefaultLength(t *testing.T) {
 
 // TestFingerprintIsStableAndURLSafe pins the two properties R8.2 and R9.5b
 // depend on: the value is 64 lowercase hex characters (the shape
-// api/openapi.yaml:537 already publishes) and it is a pure function of the
+// api/openapi.yaml:664 already publishes) and it is a pure function of the
 // template.
 func TestFingerprintIsStableAndURLSafe(t *testing.T) {
 	const empty = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"

@@ -758,17 +758,28 @@ func runServe(args []string) int {
 		// assigning a source that cannot answer, which is the typed-nil class
 		// 2b63f1e documents for these fields.
 		//
-		// One value fills both fields. server.go:214-226 argues at length for
-		// separating the two *fields* — the routes "answer different questions from
-		// different data" and a deployment can serve one without the other — and that
-		// argument does not require two implementations. §5-D20's resolution names
+		// One value fills three fields. server.go:214-226 argues at length for
+		// separating the two *fields* it names — the routes "answer different questions
+		// from different data" and a deployment can serve one without the other — and
+		// that argument does not require two implementations. §5-D20's resolution names
 		// one source for both, and one value is what stops the list route and the
 		// action route disagreeing about which instance a pid lives on.
+		//
+		// R4.3's wait-events route is the third field that value now fills, and it
+		// joins for the same reason rather than a new one: activity_source.go's
+		// WaitEvents method derives its two payload keys from the same
+		// CollectSessions round ActiveQueries does, so a second source would be a
+		// second read of pg_stat_activity answering the same instant twice and letting
+		// the page's buckets and the list's rows disagree. "Both" in the paragraph
+		// above was written when there were two; the field list is now ActiveQueries,
+		// Terminate and WaitEvents, and the comment says so rather than keeping a
+		// count the block below contradicts.
 		if e, ok := reg.Get(collector.CollectorActivity); ok {
 			if ac, ok := e.Col.(*collector.ActivityCollector); ok {
 				src := newActivitySource(ac, opener, sqlCfg, targetResolver(disc, kc.RestConfig().Host, logSource))
 				cfg.ActiveQueries = src
 				cfg.Terminate = src
+				cfg.WaitEvents = src
 			}
 		}
 		// The sink comes from --store. The comment that used to sit here called
@@ -880,12 +891,12 @@ func runServe(args []string) int {
 		cfg.QueryDetail = bundle.detail
 		cfg.Tags = bundle.tags
 		// R3.7's other three rollups, same handle, same defect one field over:
-		// `internal/api/server.go:282-284` declares the three fields and
+		// `internal/api/server.go:298-300` declares the three fields and
 		// `internal/store/rollups.go:570-572` proves *Store answers all three, but
 		// nothing assigned them, so a SQLite-backed pgsi served emptyDatabasesSource,
 		// emptyUsersSource and emptyClientAddressesSource on
-		// `api/openapi.yaml:2012`, `api/openapi.yaml:2149` and
-		// `api/openapi.yaml:2273` while holding the rows. The memory profile leaves
+		// `api/openapi.yaml:2139`, `api/openapi.yaml:2276` and
+		// `api/openapi.yaml:2400` while holding the rows. The memory profile leaves
 		// all three nil and each accessor applies its documented empty source,
 		// exactly as the four lines above do for theirs.
 		cfg.Databases = bundle.databases
@@ -1148,7 +1159,7 @@ type sinkBundle struct {
 	tags    api.TagsSource
 
 	// R3.7's other three per-dimension rollups — the databases, users and
-	// client-addresses views. `internal/api/server.go:282-284` declares them and
+	// client-addresses views. `internal/api/server.go:298-300` declares them and
 	// `internal/store/rollups.go:570-572` asserts all three on *Store; the four
 	// fields above got their assigning lines first and these three did not, so a
 	// SQLite-backed process answered three documented routes with their empty
@@ -1406,8 +1417,8 @@ func splitList(s string) []string {
 // sourcedSystem is R5.3's metrics source, mounted on both system routes (A3's S236).
 //
 // 50e25ac added `internal/api/system_source.go:189`'s NewSourcedSystem and never
-// mounted it, so `internal/api/server.go:292`'s System and
-// `internal/api/server.go:303`'s SystemMetric stayed nil and the two routes answered
+// mounted it, so `internal/api/server.go:308`'s System and
+// `internal/api/server.go:319`'s SystemMetric stayed nil and the two routes answered
 // through `internal/api/system.go:187`'s emptySystemSource and
 // `internal/api/system_metric.go:159`'s emptySystemMetricSource — `data: []` on both.
 //
@@ -1424,8 +1435,8 @@ func splitList(s string) []string {
 // (metrics-server is optional on every distribution), so deriving
 // `https://<api-server>/apis/metrics.k8s.io/v1beta1` from the kube host would claim a
 // source the deployment may not have; the flag is what makes tier 2 reachable without
-// that guess, and it is the pair's own upstream — `internal/api/server.go:303`'s
-// SystemMetric resolves the same way `internal/api/server.go:292`'s System does.
+// that guess, and it is the pair's own upstream — `internal/api/server.go:319`'s
+// SystemMetric resolves the same way `internal/api/server.go:308`'s System does.
 //
 // Called twice, once per field, because api.Config declares two fields and
 // NewSourcedSystem returns one value. The alternative — one local on a line of its own —

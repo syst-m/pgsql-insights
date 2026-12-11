@@ -359,6 +359,133 @@ paths:
         # One 503 body in code, as on every other authenticated route: the
         # readiness gate's NotReady. The default source cannot error, so
         # Unavailable is unreachable here for the same reason it is elsewhere.
+
+  /api/v1/insights/wait-events:
+    get:
+      tags: [insights]
+      operationId: listWaitEvents
+      summary: R4.3's wait-event rollup and the sessions in each bucket
+      description: |
+        R8.2's `/insights/wait-events`: the `wait_event_type` x `wait_event`
+        rollup R4.3 specifies, the per-event drill R10.9 asks for, and the
+        session rows the buckets name -- one response, because the buckets are
+        computed over the same `pg_stat_activity` read that produces the rows
+        and each row belongs to exactly one bucket.
+
+        The body is `WaitEventsResponse` rather than
+        `Envelope[WaitEventBucketView]` for the reason R4.1's route has a named
+        body and not the generic: the generic has exactly two keys (`data`,
+        `meta`) and this page needs two payload sections plus meta. The
+        requirement's own wording is why the rows are a second key rather than
+        nested in the buckets -- `dto/wait_events.go:127-133` gives it: the
+        buckets reference the rows, so nesting them would put every session in
+        the response twice, once as a row and once as somebody's bucket-mate,
+        with nothing guaranteeing the two copies agree.
+
+        A3's ruling on the R4.3 row is why this is a REST route and not a metric
+        family: "R4.3's rollup is not a metric family -- it is the Wait Events
+        page's payload -- and the catalogue's 25 families are the correct
+        count." Exporting the rollup through internal/metrics would count a
+        page as a metric family and move the number the page renders out of the
+        place that renders it.
+
+        `namespace` and `cluster` are required, inline rather than `$ref`s: the
+        shared components say `required: false` and this route requires both,
+        because the rollup is computed over one cluster's read and there is no
+        fleet-wide rollup to fall back to. `web/src/routes.ts:245-253` declares
+        the page `scope: "cluster"` with
+        `path: "/c/:ns/:name/wait-events"`, so the SPA supplies both halves of
+        the pair from the route it is on.
+
+        The other five of R8.4's seven list parameters are absent for the
+        reasons R4.1's entry gives for four of them and one reason of this
+        route's own: `db` is a column of each row, not a scope; `from`/`to` have
+        no window to name (the rollup is the same live snapshot R4.1's list
+        reads); and `limit`/`sort` are fixed by the collector -- the rows are
+        R4.1's top-50 cut (`collector.TopSessions`, activity.go:801) and the
+        buckets are ordered count desc, then type, then event (activity.go:713).
+        The route does not page, so `meta.truncated` is false and
+        `meta.nextCursor` is empty, the three-field agreement `dto.Meta`
+        requires.
+
+        `meta.total` is the one field where the route cannot keep the promise its
+        own DTO makes. `dto/wait_events.go:158-160` says `total` is "the
+        session count the rollup was computed over", and the rollup is computed
+        over every session the collector returned while `sessions` is the
+        top-50 cut of them -- so above 50 backends `len(sessions)` is not that
+        number and the body carries no field that is. ActiveQueriesResponse has
+        `scorecard.total` for exactly this and WaitEventsResponse has no
+        scorecard and no analogue. The handler follows the package convention
+        (`total = len(sessions)`, which is what testdata/api/wait-events.json
+        shows: 4 sessions, `total: 4`) and the divergence is reported to the
+        DTO's owner rather than papered over here, because the fix is a field on
+        their struct and not a rule in this handler.
+
+        The `Action` column on the rows is R12.8's gate, filled by the handler
+        and not by the projection: `cmd/pgsi/activity_source.go:361-368` says so
+        for both projections it writes, and the fixture agrees (every session in
+        testdata/api/wait-events.json carries `"action": "disabled"`).
+        `applyWaitEventActions` (internal/api/wait_events.go:168) is the walk
+        for this body; `actionFor` (actions.go) stays the single rule home, so
+        R16.8's one copy is the rule and these are the per-type walks.
+
+        The path is in `paths` now; `x-planned-paths` listed it under
+        `r8.2-catalogue` as `# R4.3, R10.9 (was: R4, R10.7)` and this commit
+        deletes the entry rather than marking it -- the rule every earlier
+        promotion states and the disjointness R14.7 checks. The generator embeds
+        the manifest's text in this document, so the deletion and this entry are
+        one `make openapi` output and cannot be staged apart.
+      x-status: implemented
+      parameters:
+        - name: namespace
+          in: query
+          description: |
+            The namespace of the cluster whose wait events to roll up.
+            Required: the rollup is computed over one cluster's
+            `pg_stat_activity` read, so the route names a cluster and cannot
+            answer for the fleet.
+          required: true
+          schema:
+            type: string
+        - name: cluster
+          in: query
+          description: |
+            The CloudNativePG Cluster whose wait events to roll up -- the
+            instance whose `pg_stat_activity` was read.
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: |
+            The cluster's wait-event rollup and the session rows its buckets
+            name. Empty `buckets` with empty `sessions` is a valid answer: a
+            cluster where every backend is idle has no wait events, and R10.9's
+            page renders that as an empty chart rather than an error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaitEventsResponse'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        # No 404, and that is the list-route rule rather than an omission: the
+        # route names a cluster, not a row, and a cluster with nothing waiting
+        # is a cluster that exists. A documented 404 here would be a response
+        # the code cannot produce -- TestWaitEventsDefaultSourceIsAnEmptyList
+        # asserts the empty answer, and TestWaitEventsRouteIsDocumented asserts
+        # the absence of the key.
+        #
+        # Two 503 bodies in code, one response key in OpenAPI, the limitation
+        # every entry above spells out: the readiness gate answers NotReady and
+        # a source that errors answers Unavailable. Both are reachable once
+        # cmd/pgsi assigns Config.WaitEvents; until then the default source
+        # cannot error, so NotReady is the only one.
+        '503':
+          $ref: '#/components/responses/NotReady'
   /api/v1/clusters:
     get:
       tags: [clusters]
@@ -3188,8 +3315,27 @@ x-planned-paths:
   # discovery inventory and dto.PoolerView already existed for R8.2's reuse: the
   # handler half was the only thing missing, and a list route and its detail route
   # that share one source cannot be staged apart.
+  #
+  # /api/v1/insights/wait-events (R4.3, R10.9) is the next entry on this list to be
+  # written: internal/api/wait_events.go implements it and server.go registers it, so
+  # this commit deletes the entry rather than marking it, same rule as the notes above.
+  # The count moves with it — the four entries that were here are now three,
+  # recommendations, explain and search — which is the tags note's "twelve entries
+  # remained" chain continued: twelve at the tags commit, ten after the poolers pair,
+  # four at the commit before this one (the six between those two — databases, users,
+  # client-addresses, /insights/system, /api/v1/insights/system/{metric} and events —
+  # had their entries deleted by their promotion commits without notes of their own),
+  # and three now.
+  #
+  # The route's own argument is on internal/api/wait_events.go and on its entry in
+  # openapi_annotations.go: A3's ruling on the R4.3 row that the rollup is not a
+  # metric family, so it is a REST route and not an internal/metrics export; and the
+  # `meta.total` divergence the DTO's field comment promises and R4.1's top-50 cut
+  # makes unkeepable above 50 backends, which the handler documents rather than
+  # papers over. The generator embeds this file's text in api/openapi.yaml, so the
+  # deletion and the new `paths` entry are one `make openapi` output — one more reason
+  # the handler, the server.go registration and the annotation entry are one commit.
   r8.2-catalogue:
-    - /api/v1/insights/wait-events          # R4.3, R10.9 (was: R4, R10.7)
     - /api/v1/insights/recommendations      # R8.2
     - /api/v1/explain                       # R8.2
     - /api/v1/search                        # R8.2 (?q=)
@@ -5507,6 +5653,135 @@ components:
           type: string
           description: |
             The `<namespace>/<cluster>` pair whose instance ran the backend.
+
+    # ---- Wait events (R4.3, R10.9) ---------------------------------------------
+
+    WaitEventsResponse:
+      type: object
+      description: |
+        WaitEventsResponse is the body of GET /api/v1/insights/wait-events:
+        R4.3's rollup, the session rows its cells name, and R8.4's envelope
+        metadata.
+
+        The three keys are the three things R10.9's page shows — the bars, the
+        rows behind them, and the partial-render state — and the reason they
+        are three keys rather than one nested tree is on WaitEventBucketView:
+        the buckets reference the rows, so the rows appear once.
+
+        The source returns this type with `meta` left zero and the handler fills
+        it in, which is the division sessions.go:231 documents for the
+        active-queries route: `generatedAt` is a property of the response, not
+        of the round that produced the rows, and a source that stamped it would
+        be answering "when was this page served" from inside the data.
+      required: [buckets, sessions, meta]
+      properties:
+        buckets:
+          type: array
+          description: |
+            Buckets is R4.3's rollup in the order the collector produces it:
+            count desc, then type, then event (activity.go:713). Never null —
+            an empty rollup marshals to [], which is the answer for a cluster
+            where every backend is idle and is not the same answer as a missing
+            key.
+          items:
+            $ref: '#/components/schemas/WaitEventBucketView'
+        sessions:
+          type: array
+          description: |
+            Sessions is the rows the buckets' pids name, projected from the same
+            session set the rollup was computed over — so a cell's pid always
+            resolves here unless R4.1's top-50 cut removed the row, which is the
+            asymmetry Count documents.
+
+            It is the same SessionView the active-queries route serves
+            (sessions.go:50), not a wait-events-shaped row: R10.9's drill shows
+            sessions, and a second projection of the same session in the same
+            package is the mistake this package's docblock exists to stop.
+          items:
+            $ref: '#/components/schemas/SessionView'
+        meta:
+          $ref: '#/components/schemas/Meta'
+
+    # ---- Wait events (R4.3, R10.9) ---------------------------------------------
+
+    WaitEventBucketView:
+      type: object
+      description: |
+        WaitEventBucketView is one cell of R4.3's `wait_event_type` ×
+        `wait_event` rollup — one bar of R10.9's chart, and the row its "Wait
+        events" tab lists.
+
+        It is the API projection of collector.WaitEventCount (activity.go:624),
+        field for field, with one addition and one change of spelling:
+
+        - the addition is `sessionPids`, because R10.9's third clause ("the
+        sessions currently in each") is a property of the cell, not of the page:
+        the drill belongs to the event, so the event names its sessions. - the
+        spelling is `unknownWaitEvent`, not the collector's `Unknown`/`Unknown`.
+        The concept already has a wire spelling in this package —
+        `SessionView.UnknownWaitEvent`, sessions.go:95 — and a second spelling
+        of one concept in a second file is the second copy R16.8 exists to
+        prevent, the same way sessions.go:122 spells a query id `queryid` to
+        match QueryView rather than `queryId` to match Go's usual camelCase.
+      required: [waitEventType, waitEvent, count, unknownWaitEvent, sessionPids]
+      properties:
+        waitEventType:
+          type: string
+          description: |
+            WaitEventType is pg_stat_activity.wait_event_type — the first half
+            of the pair R4.3 groups on, spelled as sessions.go:86 spells it on a
+            session row.
+        waitEvent:
+          type: string
+          description: |
+            WaitEvent is pg_stat_activity.wait_event, the second half of the
+            pair.
+        count:
+          type: integer
+          description: |
+            Count is the number of backends in this cell — R4.3's "counts",
+            and the value the bar's length and the tab's count column both
+            render.
+
+            It is carried rather than computed by the UI from `sessionPids` for
+            the reason R4.1 carries ScorecardView.Total (sessions.go:162) beside
+            its own list: the collector counts over the whole session set while
+            the list is capped at collector.MaxSessions (activity.go:111, R4.1's
+            top-50), so a cell can legitimately report 12 and name 9 of them. A
+            count the UI derived from the rows it happened to receive would
+            change when the list was truncated, which is the contradiction
+            activity.go:599 records.
+        unknownWaitEvent:
+          type: boolean
+          description: |
+            UnknownWaitEvent is R4.3's validation verdict for this cell: the
+            pair is absent from the `pg_wait_events` catalogue the collector
+            validated it against. Its meaning is "absent from a catalogue that
+            exists", so it is false on PG13–PG16 by construction — the
+            collector's field doc at activity.go:200 is the argument, and the
+            cell carries it rather than dropping it because a rollup that labels
+            event names has to say which of its labels it could not verify.
+        sessionPids:
+          type: array
+          description: |
+            SessionPids are the backends in this cell, by the same integer
+            `SessionView.Pid` (sessions.go:54) carries and R4.5's terminate
+            route addresses.
+
+            Pids rather than nested SessionViews, for the reason sessions.go:202
+            gives for BlockingChainView's shape in the opposite direction: a
+            session appears in exactly one cell (a backend has one wait event at
+            a time), so nesting the rows inside the cell would put each row in
+            the response twice — once as a row and once as somebody's
+            bucket-mate — with nothing guaranteeing the two copies agree. The
+            rows live once in `WaitEventsResponse.Sessions` and the cells point
+            at them, which is what makes the fixture's arithmetic test
+            (wait_events_test.go's TestWaitEventBucketArithmeticMatchesRows) a
+            check rather than a formality.
+
+            Empty array, never null, for the usual dto reason.
+          items:
+            type: integer
 
     # ---- Tags (R3.12, R10.3) ----------------------------------------------
 

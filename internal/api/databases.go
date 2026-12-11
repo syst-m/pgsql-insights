@@ -5,7 +5,7 @@
 // requirements.md:314 (R3.7) names four per-dimension rollups — "by database, by
 // user, by application name, by client address" — and requirements.md:380 (R8.2)
 // names the route that serves this one. Until this commit the path's only home was
-// api/x-planned-paths.yaml:147, under `r8.2-catalogue:`, carrying the comment
+// api/x-planned-paths.yaml:166, under `r8.2-catalogue:`, carrying the comment
 // `# R3.7, R10.3 (was: R10.8)`; this commit deletes that line and the route appears
 // under `paths` in api/openapi.yaml, which is the delete-rather-than-mark rule every
 // earlier promotion states — the rule api/x-planned-paths.yaml:120-124 writes for

@@ -167,6 +167,7 @@ func TestRouteTable(t *testing.T) {
 		"GET /api/v1/insights/system",
 		"GET /api/v1/insights/tags",
 		"GET /api/v1/insights/users",
+		"GET /api/v1/insights/wait-events",
 		"GET /api/v1/metrics/query",
 		"GET /api/v1/metrics/system",
 		"GET /api/v1/poolers",
@@ -191,14 +192,15 @@ func TestRouteTable(t *testing.T) {
 	}
 
 	// The constant-resolution case, called out separately because it is the one
-	// a grep-based generator gets wrong. Eighteen of the thirty-one distinct paths
+	// a grep-based generator gets wrong. Nineteen of the thirty-two distinct paths
 	// in `want` are registered as a method concatenated onto a path constant —
-	// sixteen in server.go (ActiveQueriesPath, SessionsTerminatePath,
+	// seventeen in server.go (ActiveQueriesPath, SessionsTerminatePath,
 	// ClusterDetailPath, QueriesPath, QuerySeriesPath, QueryDetailPath,
 	// QueryPlansPath, SystemPath, SystemMetricPath, TagsPath, PoolersPath,
-	// PoolerDetailPath, DatabasesPath, UsersPath, ClientAddressPath and EventsPath)
+	// PoolerDetailPath, DatabasesPath, UsersPath, ClientAddressPath, EventsPath and
+	// WaitEventsPath)
 	// and two in promql.go (QueryMetricsPath and SystemMetricsPath, each registered
-	// twice, GET and POST) — and this loop names all eighteen. The other thirteen
+	// twice, GET and POST) — and this loop names all nineteen. The other thirteen
 	// are plain strings, which the `want` comparison above already pins; this loop
 	// exists for the eighteen a text-only generator would read as `"GET "`.
 	//
@@ -213,8 +215,8 @@ func TestRouteTable(t *testing.T) {
 	// had ten entries, and the poolers commit's two server.go registrations
 	// (PoolersPath, PoolerDetailPath) make it twelve; R3.7's three (DatabasesPath,
 	// UsersPath, ClientAddressPath) make it fifteen, R5.3's SystemPath makes it
-	// sixteen, R8.2's SystemMetricPath makes it seventeen and R5.9's EventsPath
-	// makes it eighteen. Counted with
+	// sixteen, R8.2's SystemMetricPath makes it seventeen, R5.9's EventsPath makes
+	// it eighteen and R4.3's WaitEventsPath makes it nineteen. Counted with
 	// `grep -o 'mux.HandleFunc("[A-Z]* "+[A-Za-z]*' internal/api/server.go | sort`
 	// rather than carried forward.
 	for _, s := range []string{
@@ -232,6 +234,7 @@ func TestRouteTable(t *testing.T) {
 		"GET /api/v1/insights/system",
 		"GET /api/v1/insights/tags",
 		"GET /api/v1/insights/users",
+		"GET /api/v1/insights/wait-events",
 		"GET /api/v1/metrics/query",
 		"GET /api/v1/metrics/system",
 		"GET /api/v1/poolers",

@@ -294,7 +294,7 @@ type ActiveQueriesResponse struct {
 // []T` plus `meta`. Wrapping a single object in `data` would need a
 // TerminateResponse inside a generic whose two fields are a page and its
 // paging, and R8.4's `meta.truncated` has no meaning for one object. The
-// precedent for a non-list body is api.VersionResponse (server.go:627) — a
+// precedent for a non-list body is api.VersionResponse (server.go:653) — a
 // named struct, no envelope — and ActiveQueriesResponse:236 is the same
 // decision on a list route for a different reason (R4.1's scorecard cannot live
 // in `meta`). This is the third named body that is not the generic, and the

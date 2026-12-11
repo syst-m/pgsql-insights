@@ -30,7 +30,7 @@
 // That is the difference between importing a contract and restating it — and the
 // restatement is what broke the UI's types once already.
 //
-// THE ROUTE'S STATUS. The path is `api/x-planned-paths.yaml:146`'s, listed as
+// THE ROUTE'S STATUS. The path is `fe56084:api/x-planned-paths.yaml:146`'s, listed as
 // `R4.3, R10.9 (was: R4, R10.7)`, and it leaves that manifest in the same commit
 // as the handler that serves it — the rule the file states for its own entries
 // ("so this commit deletes the entry rather than marking it",

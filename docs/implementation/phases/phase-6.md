@@ -32,7 +32,7 @@ Full text at `1b11199:IMPLEMENTATION.md` §3.17; the short version:
   union of what the phase's twelve requirement rows name. Mine: `internal/collector/activity.go`
   (900 l, `49b3210`, last touched `e043850`), `internal/collector/activity_test.go` (985 l,
   `49b3210`, last touched `8099036`), `internal/collector/locks.go` (469 l, `b51ea03`, last touched
-  `e043850`), and the two registry entries at `cmd/pgsi/main.go:1360` and `:1309`. A2's:
+  `e043850`), and the two registry entries at `cmd/pgsi/main.go:1371` and `:1320`. A2's:
   `internal/api/active_queries.go` (274 l, `e6a4921`, last touched `3377848`),
   `internal/api/sessions.go` (335 l, `db265b6`), `internal/api/dto/sessions.go` (317 l, `e6a4921`
   + `c5d1772`), and the two `internal/api/server.go` mounts (`0cced62:internal/api/server.go:505`, `0cced62:internal/api/server.go:506`) with the two
@@ -40,7 +40,7 @@ Full text at `1b11199:IMPLEMENTATION.md` §3.17; the short version:
   (767 l, `99f37f0`, last touched `6e10be8`) and `web/src/pages/WaitEvents.tsx` (410 l, `be7f042`,
   last touched `8fe4f32`). A4's: `web/src/routes.ts:222` and `:231`, both tagged `phase: "6a"`
   (`af433cc`, last touched `baba6dc`), and the two fetchers at `1b11199:web/src/api/client.ts:559` and
-  `:607`. The two OpenAPI paths are `api/openapi.yaml:137` and `:247` (A2's, last touched `0147824`).
+  `:734`. The two OpenAPI paths are `api/openapi.yaml:137` and `:247` (A2's, last touched `0147824`).
 - **Commands run, in one call, at `25f84e4`.** `go build ./...` rc=0 · `go vet ./...` rc=0 ·
   `go test -count=1 ./internal/collector/ ./internal/api/ ./internal/api/dto/` rc=0 ·
   `bash scripts/check-parity-matrix.sh` rc=0. The build and vet results are captured as
@@ -65,7 +65,7 @@ Full text at `1b11199:IMPLEMENTATION.md` §3.17; the short version:
   2. `7c5000d:cmd/pgsi/main.go:616` builds `api.Config` with six fields and assigns neither
      `ActiveQueries` (`server.go:228`) nor `Terminate` (`server.go:244`), so both of the phase's
      routes answer from their empty defaults (`active_queries.go:117`) in a running binary even
-     though the activity collector is registered at `main.go:1297`. Rowed as §5-D20 in the same
+     though the activity collector is registered at `main.go:1308`. Rowed as §5-D20 in the same
      commit — the same class as §5-D18's store finding: the collector exists, the DTO exists, the route
      exists, and the one line that would connect them was not written.
   3. `internal/api/sessions.go:3` and `:89` cite `19eb117:requirements.md:330` for R4.5; `19eb117:requirements.md:330`
@@ -85,7 +85,7 @@ Full text at `1b11199:IMPLEMENTATION.md` §3.17; the short version:
 |---|---|---|
 | R4.1 | `internal/collector/activity.go` (A1, `49b3210`), `internal/api/active_queries.go` (A2, `e6a4921`) | **in-progress (A1)** — collector, DTO and route all exist; the missing piece is `cmd/pgsi/main.go:616`, which builds `api.Config` without `ActiveQueries` (`server.go:228`), so a running binary answers from `active_queries.go:117`'s empty source — §5-D20 |
 | R4.2 | `internal/collector/activity.go:46` (`ActivityInterval`, 15 s), returned by `Descriptor` at `activity.go:284` | **implemented (A1)** — the const is the descriptor's own and `activity_test.go:106` asserts it; the cadence matches the requirement's number exactly, and the UI half of the refresh belongs to R10.8 |
-| R4.3 | `internal/collector/activity.go:624` (`WaitEventCount`), `:650` (`waitCatalogue`), `:673` (`ValidateWaitEvents`), `:690` (`WaitEventRollup`), `internal/api/dto/wait_events.go:140` (`WaitEventsResponse`, A1, `be36ca0`), `cmd/pgsi/activity_source.go:244` (`WaitEvents`, A1, `be36ca0`) | **in-progress (A1)** — the rollup and its catalogue validation are built and tested (`activity_test.go:655`, `:689`, `:744`), and the route's response type now exists (`internal/api/dto/wait_events.go:140`) together with the `cmd/pgsi/activity_source.go:244` method that fills it from one `CollectSessions` round (`be36ca0`); what is left is A2's handler, in flight, and `/api/v1/insights/wait-events` is still `api/x-planned-paths.yaml:146` rather than an `openapi.yaml` path — the manifest entry leaves in the handler's own commit (`api/x-planned-paths.yaml:120`) — so until that lands A6's page reads the active-queries fetcher instead |
+| R4.3 | `internal/collector/activity.go:624` (`WaitEventCount`), `:650` (`waitCatalogue`), `:673` (`ValidateWaitEvents`), `:690` (`WaitEventRollup`), `internal/api/dto/wait_events.go:140` (`WaitEventsResponse`, A1, `be36ca0`), `cmd/pgsi/activity_source.go:244` (`WaitEvents`, A1, `be36ca0`), `internal/api/wait_events.go:212` (`handleWaitEvents`, A2) | **implemented (A1)** — the rollup and its catalogue validation are built and tested (`activity_test.go:655`, `:689`, `:744`), the DTO and its cmd-side producer landed in `be36ca0`, and the route is now mounted: `internal/api/server.go:577` registers it and `api/openapi.yaml:363` documents it, with the `fe56084:api/x-planned-paths.yaml:146` entry deleted in the same commit as `api/x-planned-paths.yaml:120` requires. A6's page still renders from the active-queries fetcher (`web/src/components/WaitEventsChart.tsx`); switching it to this body is A6's change and not this route's. |
 | R4.4 | `internal/collector/activity.go:733` (`BlockingChain`), `:752` (`BlockingChains`), `internal/collector/locks.go` (A1, `b51ea03`) | **implemented (A1)** — built on `pg_catalog.pg_blocking_pids` with the depth cap the requirement names (`activity.go:122`, `MaxChainDepth` 3) and the cycle-cut `activity_test.go:798` pins |
 | R4.5 | `internal/api/sessions.go` (A2, `db265b6`), `internal/api/dto/sessions.go:302` (`TerminateResponse`, mine, `c5d1772`) | **in-progress (A2)** — mounted at `7c5000d:internal/api/server.go:506` and gated behind the R12.8 vocabulary (`internal/api/actions.go`, `3377848`), but `Config.Terminate` (`server.go:244`) is unset at `main.go:616`, so the endpoint cannot succeed in a running binary — §5-D20 |
 | R4.6 | `internal/collector/activity.go:219` (`BackendType`), `:178`–`:180` (the three duration fields) | **implemented (A1)** — idle-in-transaction age is a field separate from active duration and `backend_type` is carried so autovacuum and parallel workers are distinguishable; `activity_test.go:263` and `:392` pin both |

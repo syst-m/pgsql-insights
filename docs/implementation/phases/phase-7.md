@@ -77,7 +77,7 @@ it cites publishes a different set of metric names than the fixture it cites bes
   `MetricFamilies` map holds exactly four OS keys (R5.3's) and ten DB keys (R5.2's), and the
   fixture's fourteen rows carry the same fourteen groups. The route's sort contract:
   `internal/api/system.go:103`'s `systemListQuerySpec` whitelists `group`, `promql`, `value`
-  with `group` as the default, and `internal/api/openapi_annotations.go:2573` cites that range
+  with `group` as the default, and `internal/api/openapi_annotations.go:2706` cites that range
   (`internal/api/system.go:99-106`) for the same claim — the range covers the declaration at
   `internal/api/system.go:103`, so the cite covers what the annotation asserts. The nullable-sort
   fix: `internal/api/system.go:134`'s `sortableNullableFloat` returns a single space for a nil
@@ -142,7 +142,7 @@ it cites publishes a different set of metric names than the fixture it cites bes
   `internal/collector/naming.go:721` adds the `log_errors` export row and
   `internal/collector/naming_test.go:186` moves `wantDotless` 51→52 with it;
   `cmd/pgsi/main.go:193` adds the field, `cmd/pgsi/main.go:469` the flag and
-  `cmd/pgsi/main.go:1320` the `newRegistry` parameter; `cmd/pgsi/config.go:221` rows the flag in
+  `cmd/pgsi/main.go:1331` the `newRegistry` parameter; `cmd/pgsi/config.go:221` rows the flag in
   the settings table; `cmd/pgsi/targets.go:100` takes the value in `collectTargets` and
   `cmd/pgsi/targets.go:326`'s `podLogsURL` builds the S10 address;
   `cmd/pgsi/activity_source.go:157`'s `targetResolver` threads the same set. The remaining four

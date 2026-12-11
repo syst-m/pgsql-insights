@@ -26,7 +26,7 @@
 // A handler that tried to re-derive attribution from the query rows would be a second
 // implementation of R6.4 with no access to the config that governs it.
 //
-// Until this commit the path's only home was api/x-planned-paths.yaml:149, under
+// Until this commit the path's only home was api/x-planned-paths.yaml:168, under
 // `r8.2-catalogue:`, with the comment `# R3.7, R6.4, R10.3 (was: R6, R10.12)`; this
 // commit deletes that line and the route appears under `paths` in api/openapi.yaml (the
 // delete-rather-than-mark rule, api/x-planned-paths.yaml:120-124).

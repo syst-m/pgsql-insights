@@ -16,7 +16,7 @@ package dto
 //	GET /api/v1/insights/client-addresses
 //
 // All three are still listed in api/x-planned-paths.yaml's r8.2-catalogue
-// (api/x-planned-paths.yaml:147-149) and each leaves that list in the same commit
+// (api/x-planned-paths.yaml:166-168) and each leaves that list in the same commit
 // as the handler that serves it — the rule the file states for itself when a route
 // lands ("so this commit deletes the entry rather than marking it, same rule as the
 // five above", api/x-planned-paths.yaml:120-124).
