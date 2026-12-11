@@ -24,9 +24,17 @@ var _ Collector = (*LogsCollector)(nil)
 // it was derived from is representable and legal, but it makes the pair
 // unassertable as a story — "the round happened after the line was written" is
 // the only relationship between the two fields worth pinning, and fixedClock
-// makes it false. Pinning a clock thirty minutes after the newest fixture line
-// asserts both directions from one value.
-var logsNow = time.Date(2026, 12, 10, 9, 30, 0, 0, time.UTC)
+// makes it false.
+//
+// The offset used to be thirty minutes. R5.10's window is now the descriptor's
+// Interval (logs.go:63, sixty seconds), so the clock has to sit within one
+// interval of the fixture's newest line at 09:00:08 or the window filter drops
+// every line in the body and the fixture test measures an empty result. Thirty
+// seconds after that line is the window's midpoint: every fixture line lands
+// inside [now-60s, now], IngestTime is still after SourceTime, and one value
+// asserts both directions. The window tests below use the same clock and place
+// their own lines on either side of its start.
+var logsNow = time.Date(2026, 12, 10, 9, 0, 30, 0, time.UTC)
 
 // logsCfg is the config every logs test uses: the clock above and the shipped
 // defaults for everything else, so the tests exercise the defaults rather than a
@@ -830,6 +838,106 @@ func TestLogsCollectZeroErrorsStillEmitsSample(t *testing.T) {
 	}
 	if res.Samples[0].Metric == "" {
 		t.Error("Metric is empty (an unregistered name is the failure this collector's whole naming path exists to avoid)")
+	}
+}
+
+// The three tests below are R5.10's window, which the requirement leaves open and
+// A2 rules closed: the window is derived from the descriptor's Interval
+// (logs.go:63) rather than minted as a new constant, and a line with no
+// timestamp is excluded from the count. The first pins the window's two edges, the
+// other two pin the exclusion's two shapes (a body that is all unplaceable, and a
+// body that is partly).
+
+func TestLogsCollectWindowExcludesOlderLines(t *testing.T) {
+	// The window's edges. A constant wider than the interval double-counts — the
+	// same line is inside two consecutive rounds' windows — and one narrower gaps,
+	// measuring a period the scheduler did not run in; deriving it from the
+	// descriptor makes both impossible, and this body is the boundary that derives:
+	// one second out, exactly on the start, inside, and a line that is not an error.
+	body := "2026-12-10 08:59:29.000 UTC [1234] ERROR:  one second before the window opens\n" +
+		"2026-12-10 08:59:30.000 UTC [1234] ERROR:  exactly at the window start\n" +
+		"2026-12-10 09:00:15.000 UTC [1234] FATAL:  inside the window\n" +
+		"2026-12-10 09:00:04.115 UTC [1234] INFO:  checkpoint starting: time\n"
+	c := mustLogsCollector(t, &stubLogsFetch{body: body}, logsCfg)
+	res, err := c.Collect(context.Background(), logsTarget())
+	if err != nil {
+		t.Fatalf("Collect: %v", err)
+	}
+	if len(res.Samples) != 1 {
+		t.Fatalf("Samples = %d, want 1 (%+v)", len(res.Samples), res.Samples)
+	}
+	// Two of the body's three error lines are in-window; the third predates the
+	// window by a second. The boundary is inclusive on the start, so the line
+	// stamped exactly now-60s counts.
+	if res.Samples[0].Value != 2 {
+		t.Errorf("Value = %v, want 2 (the two in-window errors; the 08:59:29 line is outside the interval-wide window)", res.Samples[0].Value)
+	}
+	// SourceTime stays the newest line's own timestamp, including the out-of-window
+	// line: the window scopes what is counted, not what was observed.
+	if want := time.Date(2026, 12, 10, 9, 0, 15, 0, time.UTC); !res.Samples[0].SourceTime.Equal(want) {
+		t.Errorf("SourceTime = %s, want %s (newest line, windowed or not)", res.Samples[0].SourceTime, want)
+	}
+	if len(res.Events) != 2 {
+		t.Fatalf("Events = %d, want 2 (the timeline emits exactly the counted set)", len(res.Events))
+	}
+	if !res.Events[0].At.Equal(time.Date(2026, 12, 10, 8, 59, 30, 0, time.UTC)) {
+		t.Errorf("Events[0].At = %s, want the window-start line", res.Events[0].At)
+	}
+	if res.Events[1].Reason != "FATAL" {
+		t.Errorf("Events[1].Reason = %q, want FATAL", res.Events[1].Reason)
+	}
+}
+
+func TestLogsCollectUnplaceableOnlyBodyEmitsNoSample(t *testing.T) {
+	// A body whose lines all lack a timestamp used to be a measurement, and this
+	// commit stops it being one. The window is measured against the line's own
+	// clock; a line with no clock cannot be placed in it, and a count over no
+	// placeable lines is the same answer as the empty tail above: no Sample, not a
+	// zero card. The body is the unconfigured-cluster case — log_line_prefix empty
+	// is Postgres's default, so this is the common shape, not an edge one.
+	body := "LOG:  database system is ready to accept connections\n" +
+		"ERROR:  duplicate key value violates unique constraint \"users_pkey\"\n"
+	c := mustLogsCollector(t, &stubLogsFetch{body: body}, logsCfg)
+	res, err := c.Collect(context.Background(), logsTarget())
+	if err != nil {
+		t.Fatalf("Collect: %v", err)
+	}
+	if len(res.Samples) != 0 {
+		t.Errorf("unplaceable-only body produced %d samples, want 0 (%+v)", len(res.Samples), res.Samples)
+	}
+	if len(res.Events) != 0 {
+		t.Errorf("Events = %d, want 0 (no placeable line, so no event either)", len(res.Events))
+	}
+	if res.RoundTrips != 0 {
+		t.Errorf("RoundTrips = %d, want 0", res.RoundTrips)
+	}
+}
+
+func TestLogsCollectUnplaceableLineExcludedFromCount(t *testing.T) {
+	// The exclusion's other half, and the one that changes a number on the card.
+	// The R5.9 emission left the card counting every error line and the timeline
+	// only the placeable ones; that asymmetry was always the weaker reading of
+	// R5.10, and the window settles it — the two sets are now one set, so an error
+	// line with no timestamp is counted by neither. Before this commit this body
+	// read 2; it now reads 1, and the event and the sample agree.
+	body := "2026-12-10 09:00:01.017 UTC [1234] ERROR:  duplicate key value violates unique constraint \"users_pkey\"\n" +
+		"ERROR:  permission denied for table secrets\n"
+	c := mustLogsCollector(t, &stubLogsFetch{body: body}, logsCfg)
+	res, err := c.Collect(context.Background(), logsTarget())
+	if err != nil {
+		t.Fatalf("Collect: %v", err)
+	}
+	if len(res.Samples) != 1 {
+		t.Fatalf("Samples = %d, want 1 (one placeable line is a measurable round)", len(res.Samples))
+	}
+	if res.Samples[0].Value != 1 {
+		t.Errorf("Value = %v, want 1 (the unplaceable ERROR line is outside the window and so outside the count)", res.Samples[0].Value)
+	}
+	if len(res.Events) != 1 {
+		t.Fatalf("Events = %d, want 1 (the card and the timeline count the same set now)", len(res.Events))
+	}
+	if res.Events[0].Detail != `duplicate key value violates unique constraint "users_pkey"` {
+		t.Errorf("Events[0].Detail = %q, want the timestamped line's message", res.Events[0].Detail)
 	}
 }
 

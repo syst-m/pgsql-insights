@@ -458,10 +458,10 @@ func NewLogsCollector(fetch PodLogsFetch, cfg LogsConfig) (*LogsCollector, error
 func (c *LogsCollector) Descriptor() Descriptor { return c.desc }
 
 // Collect reads one pod's log tail and returns the count of error-severity lines
-// in it as one Sample.
+// inside the descriptor's interval as one Sample.
 //
 // Three steps — fetch, parse, count — and the interesting decision at each is
-// what it refuses to emit.
+// what it refuses to emit: the window, the unplaceable line, the empty tail.
 func (c *LogsCollector) Collect(ctx context.Context, tgt Target) (Result, error) {
 	body, err := c.fetch(ctx, tgt.Namespace, tgt.Pod, c.cfg.TailLines, c.cfg.Previous)
 	if err != nil {
@@ -485,28 +485,28 @@ func (c *LogsCollector) Collect(ctx context.Context, tgt Target) (Result, error)
 		return Result{RoundTrips: 0}, nil
 	}
 
-	lines := parseLogs(body)
-	var errs int
+	lines, now := parseLogs(body), c.cfg.Now()
+	windowStart := now.Add(-c.desc.Interval)
+	var errs, placeable int
 	var newest time.Time
 	events := make([]Event, 0, len(lines))
 	for _, l := range lines {
 		if l.At.After(newest) {
 			newest = l.At
 		}
-		if IsErrorSeverity(l.Severity) {
+		if l.At.IsZero() {
+			continue
+		}
+		placeable++
+		if IsErrorSeverity(l.Severity) && !l.At.Before(windowStart) && !l.At.After(now) {
 			errs++
-			if !l.At.IsZero() {
-				events = append(events, Event{Class: EventLogError, At: l.At, Reason: string(l.Severity), Subject: tgt.Pod, Detail: l.Message})
-			}
+			events = append(events, Event{Class: EventLogError, At: l.At, Reason: string(l.Severity), Subject: tgt.Pod, Detail: l.Message})
 		}
 	}
 
-	// A body with no parseable lines produces no Sample, not a Sample of 0. The
-	// framework's rule is collector.go:464-467's ("Empty with a nil error is a
-	// legitimate answer"), and here it is also R5.10's rule one layer down: an
-	// empty log tail and a tail with zero errors are different answers, and the
-	// collector that reports 0 for the first is the collector that lies.
-	if len(lines) == 0 {
+	// The Sample gate is placeable lines, not parsed lines: a body with no
+	// placeable line has no clock to window against (collector.go:464-467).
+	if placeable == 0 {
 		return Result{RoundTrips: 0}, nil
 	}
 
@@ -521,13 +521,13 @@ func (c *LogsCollector) Collect(ctx context.Context, tgt Target) (Result, error)
 			Labels:     nil,
 			Value:      float64(errs),
 			SourceTime: newest,
-			IngestTime: c.cfg.Now(),
+			IngestTime: now,
 		}},
 		RoundTrips: 0,
-		// Events: R5.9's timeline half — one EventLogError per error-severity line
-		// with a timestamp, the sixth class requirements.md:133 rules for
-		// sink.go:160-178's enum. The card counts every error line and the timeline
-		// only those with a timestamp: sink.go's rule for a time it cannot read.
+		// Events: R5.9's timeline half — one EventLogError per in-window
+		// error-severity line. The set is now exactly the counted set: a line the
+		// window admits is a line with a timestamp, and a line with a timestamp is
+		// an event, so the card and the timeline can no longer disagree.
 		Events: events,
 	}, nil
 }
