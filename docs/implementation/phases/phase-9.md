@@ -42,11 +42,11 @@ since that row's own cell is the only record of it:
   200, `crictl stats` read 67.62 MB against the same ceiling (the higher figure than kind's 9.683 MB
   is the same binary with four real CNPG clusters discovered populating the store, where kind had
   none).
-- **Open** — R15.2's release automation. `.github/workflows/release.yml` was added 2026-11-26 and is
-  the artifact the WBS cell named missing; its SBOM step is provisional until A3 rules whether the
-  release's SBOM is syft-on-the-built-image or R15.3's committed `docs/licenses/` audit, and the
-  release itself still needs the `v0.1.0` tag plus the `chart/Chart.yaml` `appVersion` flip from
-  `0.1.0-dev` that release.yml's assert step gates on.
+- **Closed at `13335df`** — R15.2's release automation. `.github/workflows/release.yml:1` was added
+  2026-11-26 and is the artifact the WBS cell named missing; its SBOM step is ruled by §4-D23 at
+  `docs/implementation/decisions.md:9` (the committed `docs/licenses/*` audit, 2026-12-01), and the
+  release itself shipped from Actions run `48751002059`, dispatched `--ref main -f tag=v0.1.0` so the
+  definition that ran is `eb3b903`'s while its own `ref:` input checked out `e13d120`.
 
 ## Requirement → file → status (R14.8)
 
@@ -83,11 +83,11 @@ frontend code: the `web/` artifacts in this phase's set are A4's and A6's, and w
 reviewed in them is the R16.7 baseline set and the two `web/` copies of the EventClass vocabulary
 (A3's S250, below) — not the components.
 
-**Can the row read ✅ while R11.9 and R15.2 are open.** No, and the phase's own table answers
-it rather than this prose: eleven ids rowed at `docs/implementation/phases/phase-9.md:51`, nine
-`implemented`, two `in-progress`. `implemented` is the highest word available to the phase and
-`validated` appears nowhere in it. The two open rows are open for two different reasons and only
-one of them is work this phase can finish:
+**Can the row read ✅ while R11.9 is open.** No, and the phase's own table answers
+it rather than this prose: eleven ids rowed at `docs/implementation/phases/phase-9.md:51`, ten
+`implemented`, one `in-progress`. `implemented` is the highest word available to the phase and
+`validated` appears nowhere in it. The row still open is R11.9's, and what keeps it open is
+R15.2's publishing path -- the `helm repo add` half -- not work this phase can still do.
 
 - **R11.9** — the two-command quickstart itself has been executed (the packaged-chart install at
   `eeeaf17`'s `dist/pgsi-0.1.0.tgz`, rolled out and verified on the reference cluster), and what
@@ -99,11 +99,11 @@ one of them is work this phase can finish:
   (the lab profile deployed from this rev's chart as release `pgsi-r136` in a fresh `pgsi-r136`
   namespace, all five endpoints 200, `crictl stats` on the k3s node) — the higher figure than kind is
   the same binary with four real CNPG clusters discovered populating the store, where kind had none.
-- **R15.2** — four of the five things the cell names are done and the fifth is the GitHub Release
-  object. That gap has a cause, and it is now ruled on; see the next section.
+- **R15.2** — closed at `13335df`: the fifth thing the cell named, the GitHub Release object, now
+  exists, published from Actions run `48751002059`. Its cause is ruled on in the next section.
 
-So the cell reads 🔄 and the phase stays open on one requirement (R15.2) with one dependent
-(R11.9's repo half), not on two independent ones.
+So the cell reads 🔄 and the phase stays open on one requirement (R11.9's `helm repo add` half),
+with R15.2's own row now `implemented` and R11.9's dependent half still `in-progress`.
 
 **The release-workflow trigger, ruled.** `requirements.md:298` carries the ruling in full; it is
 summarised here because it is the artifact this phase's R15.2 row was gated on. Both existing tags —
