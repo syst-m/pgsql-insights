@@ -342,13 +342,13 @@ PATH_SKIP_DIRS = ("docs/research/",)
 # real findings get skipped.
 PATH_EXEMPT = {
     ("docs/reviews/finding-index.md", "statements.go"):
-        "S116's exhibit: the row quotes the bad cite verbatim to document the fix, and that "
-        "basename matches internal/collector/statements.go and internal/store/statements.go, "
-        "so the quoted form is unresolvable by design while the live reference at "
-        "1b11199:IMPLEMENTATION.md:1066 is now spelled and checked",
+        "S116's exhibit: the row quotes the bad cite verbatim to document the fix, and that basename "
+        "matches internal/collector/statements.go and internal/store/statements.go, so the quoted "
+        "form is unresolvable by design while the live reference at 1b11199:IMPLEMENTATION.md:1066 is now spelled and checked",
     ("IMPLEMENTATION.md", "references/components.md"):
-        "the dataviz skill bundle's own file; the bundle is cited by absolute path + sha256 in "
-        "the same cell (D12), so the relative form there refers outside this repo",
+        "the dataviz skill bundle's own file; the bundle is cited by absolute path + sha256 in the same cell (D12), so the relative form there refers outside this repo",
+    ("docs/reviews/finding-index.md", "finding-index.md"):
+        "S280's exhibit: S185's row quotes the cite verbatim as the one 41bc1a3 broke, and a basename is unresolvable at a rev (git show 41bc1a3:finding-index.md matches nothing; the file at that rev is docs/reviews/finding-index.md, which the same row spells out), so the quoted form is unresolvable by design while the live reference is checked",
     ("docs/implementation/decisions.md", "references/components.md"): "the dataviz bundle's own file, cited by absolute path + digest in the D12 cell; the bundle is empty as of 2026-11-28 (4934d59), so the path resolves to 0 permanently",
 }
 # The cited-path pattern, consumed by CITE_A and CITE_B below and by the link-label search in
