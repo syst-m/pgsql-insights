@@ -55,8 +55,14 @@ Usage:
   python3 scripts/recrawl-cites.py --write --verify    # apply, then re-run the gate
 
 Exit status follows `check-parity-matrix.py:2-11`'s three-code contract: 0 when the plan is
-empty or applied cleanly, 1 when a cite cannot be re-derived (the script does not know how to
-fix it), 2 for a usage error.
+empty or applied cleanly, 1 when a **graded-layer** cite cannot be re-derived (the script does
+not know how to fix it), 2 for a usage error. Prose-layer cites -- the unbackticked references
+`prose_cites` finds, which no gate grades -- are counted and printed separately and never flip
+the code (`A3's S273`). The rc answers the one question this tool can answer -- did *this run*
+re-derive every cite it enumerated in the layer the gate can fail on -- and not the broader one
+of whether the tree's cites are correct, which is `check-parity-matrix.py`'s verdict, already
+captured by `load_checker` and printed by `--gate`; answering it here too would put one answer
+in two tools, the drift the preamble names as the origin of every bug above.
 """
 
 import argparse
@@ -217,7 +223,12 @@ def number_spans(cpm, line, off, kind, rx=None):
 
 
 def collect(root, base, cpm):
-    """(rewrites, unmapped, stats) for every cite invalidated by base -> worktree."""
+    """(rewrites, unmapped, stats) for every cite invalidated by base -> worktree.
+
+    `unmapped` is the two layers concatenated. `stats["unmapped_graded"]` and
+    `stats["unmapped_prose"]` are the halves, and only the graded half gates the exit code --
+    see `main` and `A3's S273`.
+    """
     rx = prose_rx(cpm)
     tracked = cpm.tracked_files(root)
     tset = set(tracked)
@@ -256,7 +267,7 @@ def collect(root, base, cpm):
         if hits:
             prose[rel] = hits
 
-    rewrites, unmapped, pinned, exempt = [], [], 0, 0
+    rewrites, unmapped_g, unmapped_p, pinned, exempt = [], [], [], 0, 0
     counts = {"unchanged": 0, "collapsed": 0}
     for rel, cites in graded.items():
         for n, kind, path, s, e, rev, off in cites:
@@ -282,7 +293,7 @@ def collect(root, base, cpm):
             if status == "rewrite":
                 rewrites.append(rw)
             elif status == "unmapped":
-                unmapped.append((rel, n, kind, path, s, e))
+                unmapped_g.append((rel, n, kind, path, s, e))
             else:
                 counts[status] += 1
 
@@ -304,12 +315,19 @@ def collect(root, base, cpm):
             if status == "rewrite":
                 rewrites.append(rw)
             elif status == "unmapped":
-                unmapped.append((rel, n, "P", path, s, e))
+                unmapped_p.append((rel, n, "P", path, s, e))
             else:
                 counts[status] += 1
 
+    # `A3's S273`: the two layers gate differently. A graded-layer unmapped cite is one the path
+    # tier grades, so it can fail the build and the exit code has to carry it. A prose-layer one
+    # is a reference no gate reads -- reporting it is the point of the prose layer, letting it
+    # flip the code is what made a clean plan exit 1. Concatenated here so `main` still has one
+    # list to print, with the halves in `stats` for the rc.
+    unmapped = unmapped_g + unmapped_p
     stats = {"changed": sorted(changed), "deleted": sorted(deleted),
-             "pinned": pinned, "exempt": exempt, "counts": counts}
+             "pinned": pinned, "exempt": exempt, "counts": counts,
+             "unmapped_graded": len(unmapped_g), "unmapped_prose": len(unmapped_p)}
     return rewrites, unmapped, stats
 
 
@@ -413,7 +431,8 @@ def main():
     print(f"plan: {len(rewrites)} rewrites "
           f"({sum(1 for r in rewrites if r['layer'] == 'graded')} graded, "
           f"{sum(1 for r in rewrites if r['layer'] == 'prose')} prose), "
-          f"{len(unmapped)} unmapped, "
+          f"{len(unmapped)} unmapped "
+          f"({stats['unmapped_graded']} graded, {stats['unmapped_prose']} prose), "
           f"{stats['counts']['unchanged']} already correct, "
           f"{stats['counts']['collapsed']} collapsed, "
           f"{skipped_ext} report-only, {len(writable)} to write")
@@ -428,7 +447,9 @@ def main():
         print(f"  ... {len(unmapped) - 10} more unmapped")
 
     if not args.write:
-        return 1 if unmapped else 0
+        # `A3's S273`: graded half only. Prose-layer unmapped entries are printed above and
+        # counted in the plan line, but they gate nothing -- no gate reads them.
+        return 1 if stats["unmapped_graded"] else 0
 
     by_file = {}
     for r in writable:
@@ -452,7 +473,7 @@ def main():
     if args.verify:
         print("\n--- gate report after the write ---")
         print(load_checker(root)[1].rstrip())
-    return 1 if unmapped else 0
+    return 1 if stats["unmapped_graded"] else 0
 
 
 if __name__ == "__main__":
