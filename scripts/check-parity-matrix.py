@@ -2254,13 +2254,13 @@ dump(self_bad, lambda n: f"  {__file__}:{n}: {SELF[n - 1]}", cap=5)
 # with nonzero failures -- the report-only non-md tier, 47 wrong at `5a36083`. The line is now
 # emitted here from the same variables the tiers print, and the rc is computed once and shared
 # with sys.exit so the line and the exit code cannot disagree.
-rc = 1 if (1 if (bad or missing or cite_bad or path_bad or ambiguous or links_bad or header_bad
+rc = 1 if (bad or missing or cite_bad or path_bad or ambiguous or links_bad or header_bad
               or id_orphans or path_orphans or content_orphans or labels_bad or status_bad
               or phase_bad or ms_bad or finding_bad or unbound_notes
               or width_bad or idc_bad or ve_dangling or ve_orphans or ve_misaddressed
               or h2_gaps or self_bad or msg_bad or msg_amb or msg_orphans
               or d_ns_bad or d_bad or d_orphans
-              or blast_bad or msg_fid_bad or uncited_bad) else 0) else 0
+              or blast_bad or msg_fid_bad or uncited_bad) else 0
 print(f"gates: rc={rc} (path citations {checked_path} resolved, {len(path_bad)} wrong, "
       f"{len(unresolved)} unresolvable, {len(ambiguous)} ambiguous, {exempt_path} exempt, "
       f"{len(content_pairs)} content-exempt, {len(path_orphans)} orphan exemptions; "
