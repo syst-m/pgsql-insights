@@ -241,3 +241,40 @@ jobs:
             --title "pgsi ${{ steps.version.outputs.tag }}" \
             --generate-notes \
             docs/licenses/* dist/pgsi-*.tgz
+
+      # ---- the Helm repository index (R11.9's `helm repo add` half) ----------
+      # requirements.md:239 specifies the quickstart as two commands, `helm repo add`
+      # + `helm install`. The tarball above satisfies that row's provisional clause
+      # ("until the OCI registry exists, the verifiable form is `helm install` from a
+      # packaged chart tarball"), but `helm repo add` itself needs an index.yaml
+      # served over HTTP, and until this step existed there was none: `git ls-tree -r`
+      # on main found no index.yaml and `gh api repos/.../pages` returned 404.
+      #
+      # Pages is now enabled from the repo root, so the index committed here is served
+      # at https://syst-m.github.io/pgsql-insights/index.yaml and the first of the two
+      # commands becomes literal. `.nojekyll` sits beside it so GitHub serves the tree
+      # verbatim instead of running Jekyll over the docs/ markdown.
+      #
+      # `--merge` is why the index is committed rather than only deployed: helm
+      # rewrites the whole file per invocation, and a merge preserves every earlier
+      # entry's url (each pointing at its own release download dir) while the new
+      # entry takes the --url base this step passes. The commit goes back to main with
+      # `[ci skip]` — the convention requirements.md:298 rules on, which suppresses
+      # every workflow for the pushed ref, so a generated index costs no ci.yml run.
+      - name: publish the helm repo index
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git clone --quiet --depth 1 --branch main \
+            "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}" \
+            /tmp/pgsi-main
+          cp dist/pgsi-*.tgz /tmp/pgsi-main/
+          cd /tmp/pgsi-main
+          helm repo index . \
+            --url "https://github.com/${{ github.repository }}/releases/download/${{ steps.version.outputs.tag }}" \
+            --merge index.yaml
+          git add index.yaml
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "chore(release): index ${{ steps.version.outputs.tag }} in the helm repo index [ci skip]"
+          git push origin "HEAD:refs/heads/main"
