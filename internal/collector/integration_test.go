@@ -108,7 +108,8 @@ func integrationServers(t *testing.T) []integrationServer {
 		}
 		user := os.Getenv(p + "_USER")
 		if user == "" {
-			t.Fatalf("%s_USER is required when %s_HOST is set (R12.4 forbids connecting as the superuser, so a container's default `postgres` account is not a usable credential)", p, p)
+			t.Errorf("%s_USER is required when %s_HOST is set (R12.4 forbids connecting as the superuser, so a container's default `postgres` account is not a usable credential)", p, p)
+			continue
 		}
 
 		tgt := collector.Target{

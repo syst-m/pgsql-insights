@@ -103,7 +103,7 @@ const appPassword = "pgsi-integration"
 // a host, a port, and the credential that host answers with.
 //
 // It is a struct and not a DSN because the consumer's shape is five environment
-// variables, not one string: internal/collector/integration_test.go:130-135 fills
+// variables, not one string: internal/collector/integration_test.go:131-136 fills
 // a collector.ConnConfig from PGI_*_USER/_PASSWORD/_SSLMODE and builds the DSN
 // through pgxopener, and a harness that returned only a DSN would force the test to
 // parse one string back into three fields to feed the code that builds that string.
