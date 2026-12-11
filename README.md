@@ -39,8 +39,8 @@ monitor.
 ## Quickstart — two commands
 
 ```sh
-helm install pgsi ./chart -n pgsi --create-namespace
-make verify
+helm repo add pgsi https://syst-m.github.io/pgsql-insights
+helm install pgsi pgsi/pgsi -n pgsi --create-namespace && make verify
 ```
 
 `make verify` port-forwards `svc/pgsi` and curls `/healthz`, `/api/v1/version` and
