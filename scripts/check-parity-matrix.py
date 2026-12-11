@@ -666,6 +666,49 @@ CLAIM_ADJ = re.compile(r"(?:`([^`\n]{3,})`|\"([^\"\n]{3,})\")[ ,()]*$")
 IDENT_SHAPE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*(?:\(\))?$")
 SHA_ONLY = re.compile(r"^[0-9a-f]{7,40}$")
 RID_ONLY = re.compile(r"^R\d+(?:\.\d+)?$")
+# S257/S272's third arm, and the fix for the seven content failures the form-C patch produced that
+# were the checker's fault rather than the prose's. CLAIM_ADJ's suffix class is `[ ,()]*`, which lets
+# the match walk *through* a closing paren into a parenthetical that belongs to the previous cite:
+# `internal/collector/events_test.go:157` (`d.Name` vs `CollectorK8sEvents`), `:160` ... binds
+# `CollectorK8sEvents` to `:160`, whose own line is a comment about `d.Interval` -- and
+# `K8sEventsInterval`, imported the same way for `:164`, exists nowhere in the file, so no address
+# could ever have satisfied it. A parenthetical is the preceding cite's annotation, never the next
+# cite's claim, so the spans come out of the prefix before the adjacent-string search runs. That
+# fixes `:160`/`:164`/`:168`/`:174` (S243), `:105`/`:113` (S59 -- the first bound the revish
+# `985383d^`, which SHA_ONLY misses because of the caret), and `:178` (R4.6). Stripping them with a
+# regex then over-corrected one cite in the other direction -- `docs/reviews/finding-index.md:364`'s
+# `internal/kube/client.go:300` sits *inside* a parenthetical, and cutting the nested
+# `(kc.GetDirect, ...)` out of the quoted call expression left the bare
+# `collector.NewEventsCollector`, a string that belongs to the earlier `cmd/pgsi/main.go:1330` -- so
+# the parens come out only where they are not inside a quoted string.
+def _adj_source(line, start):
+    """The text CLAIM_ADJ may read as the claim of the cite that starts at `start`.
+
+    One rule, two shapes: a parenthetical annotates the cite it follows and never the one it
+    precedes, so a closed span left of a cite is stripped before the adjacent-string search -- but a
+    parenthesis inside a backtick-quoted string is part of that string, not a span, and stripping it
+    there shortens the string instead of removing it (a call expression `f(a)` becomes the bare name
+    `f`, which then gets bound to whichever cite follows). The walk rebuilds the prefix, skipping
+    every `(...)` it finds outside a quoted region and keeping quoted regions whole.
+    """
+    out = []
+    i = 0
+    quoted = False
+    while i < start:
+        c = line[i]
+        if c == "`":
+            quoted = not quoted
+            out.append(c)
+            i += 1
+            continue
+        if not quoted and c == "(":
+            j = line.find(")", i + 1, start)
+            if j != -1:
+                i = j + 1                      # a closed span: it annotates an earlier cite
+                continue
+        out.append(c)
+        i += 1
+    return "".join(out)
 FID_ONLY = re.compile(r"^(?:A[1-6]'s\s+)?S\d+$|^A[1-6]$")
 PATH_ONLY = re.compile(rf"^(?:{P})$")
 
@@ -740,11 +783,21 @@ def _claim_forms(sp):
 
 def claims_for(line, off, kind, path, s):
     """The claim the text at `line[off:]` makes about the cite it starts there -- () for none."""
-    if kind != "A":
-        return ()                        # B asserts a heading, C inherits B's; both are graded above
-    m = CITE_A.match(line, off)
-    if m is None or m.group(1) != path or int(m.group(2)) != s:
-        return ()                        # the offset no longer addresses this cite: nothing to bind
+    if kind == "A":
+        m = CITE_A.match(line, off)
+        if m is None or m.group(1) != path or int(m.group(2)) != s:
+            return ()                    # the offset no longer addresses this cite: nothing to bind
+    elif kind == "C":
+        # S257. Form C used to end its grading at the offset: `cites_in_line` hands it a path and a
+        # rev inherited from the line's first anchored cite, grade_cite checked the three offset rules
+        # against that target, and the claim sitting next to it was never read -- so `:110`
+        # (`DefaultPlanRetention`) passed on a non-blank line 110 whatever the parentheses claimed.
+        # B still asserts a heading and is graded there, not here.
+        m = CITE_C.match(line, off)
+        if m is None or int(m.group(1)) != s:
+            return ()                    # the offset no longer addresses this cite: nothing to bind
+    else:
+        return ()                        # B asserts a heading, graded by the heading arm of grade_cite
     out = []
     g = CLAIM_PAREN.match(line[m.end():])
     if g:
@@ -753,7 +806,7 @@ def claims_for(line, off, kind, path, s):
                 and not RID_ONLY.match(sp) and not FID_ONLY.match(sp)):
             out = _claim_forms(sp)
     if not out:
-        g = CLAIM_ADJ.search(line[:m.start()])
+        g = CLAIM_ADJ.search(_adj_source(line, m.start()))
         if g:
             sp = (g.group(1) or g.group(2)).strip()
             # A slash makes the string a directory, not a symbol: PATH_ONLY cannot catch it (the
