@@ -1,5 +1,5 @@
 {
-  "description": "R3.5's normalizer fixture corpus \u2014 Phase 3's acceptance criterion is \"normalizer output matches the fixture corpus\". R16.3 names exactly seven fixture files (the four testdata/cnpg-metrics/*.txt and the three testdata/pg-status/*.json) and none of them is a normalizer fixture, so this file is Phase 3's own corpus. Each case pins the input statement, the template R3.5 produces, the R3.4 fingerprint of that template, and \u2014 where the case is about R3.6's length cap \u2014 the length, the truncated display text and the truncation flag. The one case checked against Google's documentation rather than against this implementation is update-set-demo-customer: docs/research/cloud-sql-insights.md \u00a73.5's UPDATE of \"demo_customer\" is the only normalization output the source doc shows. R3.6's four named lengths are each represented now \u2014 at-cap cases for 256, 1 024 and 100 000 and over-cap cases for 256, 1 024 and 10 000 \u2014 so truncate()'s byte arithmetic is pinned at every profile the spec names rather than only at the 20- and 10-byte cases the corpus started with; the padded-identifier members of that family have template == input by construction, which isolates the arithmetic from R3.5's other rules. e-string-prefix-kept-as-word is not a length case: it pins that the single-quote scanner starts at the quote, so PG's E'\u2026' spelling leaves its E in the template as a word.",
+  "description": "R3.5's normalizer fixture corpus \u2014 Phase 3's acceptance criterion is \"normalizer output matches the fixture corpus\". R16.3 names exactly seven fixture files (the four testdata/cnpg-metrics/*.txt and the three testdata/pg-status/*.json) and none of them is a normalizer fixture, so this file is Phase 3's own corpus. Each case pins the input statement, the template R3.5 produces, the R3.4 fingerprint of that template, and \u2014 where the case is about R3.6's length cap \u2014 the length, the truncated display text and the truncation flag. The one case checked against Google's documentation rather than against this implementation is update-set-demo-customer: docs/research/cloud-sql-insights.md \u00a73.5's UPDATE of \"demo_customer\" is the only normalization output the source doc shows. R3.6's four named lengths are each represented now \u2014 at-cap cases for 256, 1 024 and 100 000 and over-cap cases for 256, 1 024 and 10 000 \u2014 so truncate()'s byte arithmetic is pinned at every profile the spec names rather than only at the 20- and 10-byte cases the corpus started with; the padded-identifier members of that family have template == input by construction, which isolates the arithmetic from R3.5's other rules. The e-string family is not a length case: it pins the R3.5 ruling recorded in S191, that PG's `E'\u2026'` spelling is one literal token whose prefix belongs to it \u2014 so `E'abc'`, `e'abc'`, `E'it''s'` and `E'it\\'s'` all normalise to `SELECT $1` and share one fingerprint, while a plain `'it\\'s'` keeps the extent PG gives it under standard_conforming_strings=on (`SELECT $1s$2`) and `XE'x'` stays an identifier followed by a plain string (`SELECT XE$1`).",
   "cases": [
     {
       "name": "select-star-int",
@@ -313,10 +313,52 @@
       "fingerprint": "a81f7c77283e280dab7e9afd528490603ac3feba24c7d4a41f3765cb76b8222a"
     },
     {
-      "name": "e-string-prefix-kept-as-word",
+      "name": "e-string-prefix-consumed",
       "input": "SELECT E'abc'",
-      "template": "SELECT E$1",
-      "fingerprint": "12fff70c234710139c47f09bcbc9cbac25479bf32565a25cce27ee84faa933d7"
+      "template": "SELECT $1",
+      "fingerprint": "165a22d8eabe300a7430a1c63e8bd81b6fbc45f42f099dcb508a64eba90c80c1"
+    },
+    {
+      "name": "e-string-prefix-lowercase",
+      "input": "SELECT e'abc'",
+      "template": "SELECT $1",
+      "fingerprint": "165a22d8eabe300a7430a1c63e8bd81b6fbc45f42f099dcb508a64eba90c80c1"
+    },
+    {
+      "name": "e-string-doubled-quote",
+      "input": "SELECT E'it''s'",
+      "template": "SELECT $1",
+      "fingerprint": "165a22d8eabe300a7430a1c63e8bd81b6fbc45f42f099dcb508a64eba90c80c1"
+    },
+    {
+      "name": "e-string-backslash-quote",
+      "input": "SELECT E'it\\'s'",
+      "template": "SELECT $1",
+      "fingerprint": "165a22d8eabe300a7430a1c63e8bd81b6fbc45f42f099dcb508a64eba90c80c1"
+    },
+    {
+      "name": "e-string-backslash-n",
+      "input": "SELECT E'a\\nb'",
+      "template": "SELECT $1",
+      "fingerprint": "165a22d8eabe300a7430a1c63e8bd81b6fbc45f42f099dcb508a64eba90c80c1"
+    },
+    {
+      "name": "e-string-two-in-one-statement",
+      "input": "SELECT E'a', E'b'",
+      "template": "SELECT $1, $2",
+      "fingerprint": "6096b3b47b56a626573c4d210479f65a1f47ae474e96ae8252b3cd81dd32d75c"
+    },
+    {
+      "name": "plain-string-backslash-not-an-escape",
+      "input": "SELECT 'it\\'s'",
+      "template": "SELECT $1s$2",
+      "fingerprint": "7c4df928a167a52539a827c34b8710258c0bd618c7d82cc23eeab603f69b1867"
+    },
+    {
+      "name": "identifier-ending-in-e-then-plain-string",
+      "input": "SELECT XE'x'",
+      "template": "SELECT XE$1",
+      "fingerprint": "5ac52749024f9b8f46053e026feb6beb307ee4486e6864cc91dac3cdafda4e9a"
     }
   ]
 }
