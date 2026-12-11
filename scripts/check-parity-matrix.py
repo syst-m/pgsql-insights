@@ -1489,7 +1489,9 @@ def check_phase_and_milestone_status(root):
 
     Returns (phase_rows, phase_bad, ms_rows, ms_bad): §3's row count with its
     malformed status cells, and §1's in-scope row count with the cells that disagree
-    with the derived value. A3's structure ruling is that this is its own function
+    with the derived value -- an ms_bad row's fourth field is the *set* §3 accepts for
+    that row, not the single string it was before the release row needed two. A3's
+    structure ruling is that this is its own function
     with its own printed line rather than an extension of check_status_enum -- that
     one is keyed on STATUS_ROW_ID_RE and speaks the word enum, and folding glyph rows
     into it would make the next person who needs to unblock CI revert a function that
@@ -1552,14 +1554,18 @@ def check_phase_and_milestone_status(root):
         if len(cells) < 2:
             continue
         label, cell = cells[0], cells[1]
-        expected = None
+        # `accepted` is a set in every branch, never a string: a release-only special
+        # case would leave two shapes in one function where one generalises, so the two
+        # single-valued branches wrap their one string and the release branch below
+        # lists the two tokens a not-done release may read.
+        accepted = None
         m = MILESTONE_PHASE_RE.match(label)
         if m:
             # Single-phase row: compare to that exact §3 token, not to the phase
             # number's rollup -- §1 has a row per token, and the Phase 1a/1b pair is
             # the pair this catches (a rollup would hide 1a's 🔄 behind Phase 1).
             glyph = rows_by_token.get(m.group(1))
-            expected = cell_for(glyph) if glyph else None
+            accepted = {cell_for(glyph)} if glyph else None
         else:
             m = MILESTONE_RANGE_RE.match(label)
             if m:
@@ -1573,21 +1579,34 @@ def check_phase_and_milestone_status(root):
                                      by_label) for n in nums]
                     g = rollup(glyphs, by_label)
                     n_open = sum(1 for x in glyphs if x != by_label["not started"])
-                    expected = "%s (%d of %d)" % (cell_for(g), n_open, len(nums))
+                    accepted = {"%s (%d of %d)" % (cell_for(g), n_open, len(nums))}
             elif MILESTONE_RELEASE_RE.match(label):
                 # The release ships at the end of Phase 9, so it is not started until
                 # Phase 9 is done. The other ten §1 rows (the two Research rows, the
                 # three requirements.md versions, the two reviews, this file, and the
                 # two single-phase rows counted above) have no §3 counterpart.
+                #
+                # A status cell whose value a checker computes is not editable text:
+                # "set the status to X" is an instruction to change the derivation, not
+                # the cell. Measured at `1bbddcf:IMPLEMENTATION.md:37`, where the row's
+                # prose already described the v0.1.0 tag as existing while the only token
+                # this branch accepted was `⬜ not started` -- the state the row wanted
+                # had no representation here, so no edit to the cell could express it and
+                # the only fix was this derivation. A not-done release now reads either
+                # `not started` or `in progress`; when Phase 9 closes, the is_done branch
+                # takes over and the accepted set is `cell_for(g)` alone again.
                 g = rows_by_token.get("9")
                 if g is not None:
-                    expected = cell_for(g) if is_done(g) \
-                        else cell_for(by_label["not started"])
-        if expected is None:
+                    if is_done(g):
+                        accepted = {cell_for(g)}
+                    else:
+                        accepted = {cell_for(by_label["not started"]),
+                                    cell_for(by_label["in progress"])}
+        if accepted is None:
             continue
         ms_rows += 1
-        if cell != expected:
-            ms_bad.append((rel, label, cell, expected))
+        if cell not in accepted:
+            ms_bad.append((rel, label, cell, accepted))
     return phase_rows, phase_bad, ms_rows, ms_bad
 
 
@@ -1756,7 +1775,8 @@ dump(h2_gaps, lambda rel, found, want:
 phase_rows, phase_bad, ms_rows, ms_bad = check_phase_and_milestone_status(root)
 print(f"phase cells: {phase_rows} §3 phase rows · {len(phase_bad)} malformed status "
       f"cells · {ms_rows} §1 phase rows · {len(ms_bad)} disagreeing with §3")
-dump(ms_bad, lambda rel, label, cell, expected: f"  {rel} §1 {label}: {cell!r}, §3 derives {expected!r}")
+dump(ms_bad, lambda rel, label, cell, accepted: f"  {rel} §1 {label}: {cell!r}, §3 derives "
+     + " or ".join(sorted(repr(a) for a in accepted)))
 dump(phase_bad, lambda rel, token, cell: f"  {rel} §3 **{token}**: status cell {cell!r} is not a glyph")
 
 ve_headings, ve_entries, ve_rows, ve_dangling, ve_orphans, ve_misaddressed = \
