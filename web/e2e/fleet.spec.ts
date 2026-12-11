@@ -98,10 +98,12 @@ const SCREENS: readonly Screen[] = [
   screen("planned", "/c/freeidp/freeidp-pg/databases", "fleet"),
 ];
 
-/** Font antialiasing differs a little between machines and OS versions; a
- *  small tolerance keeps the suite useful without letting a real regression
- *  (a missing column, a wrong colour) slip under it. */
-const SHOT = { fullPage: true, maxDiffPixelRatio: 0.01 } as const;
+/** Screenshot tolerance, measured not guessed. Two ubuntu CI runs of byte-identical
+ *  `web/` (48711979139 vs 48714869017) differ 0.0189 on chromium and 0.0178 on webkit —
+ *  cross-runner font rasterization, the class D10 records. 0.01 sat under that floor, so
+ *  a screen passed on which runner drew it; 0.05 clears the ~2% spread with headroom and
+ *  still catches a missing column or a wrong colour, which repaint whole regions, not 2%. */
+const SHOT = { fullPage: true, maxDiffPixelRatio: 0.05 } as const;
 
 /** Navigate to `url`, wait until the page has actually painted, then screenshot
  *  it to `<name>.png`.
