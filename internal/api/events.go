@@ -20,7 +20,7 @@
 //   - internal/collector/collector.go:495-496's EventPublisher, the write seam the
 //     collector publishes into.
 //
-// phase-8.md:41's R5.9 row named this file as what stood between the three and a
+// `docs/implementation/phases/phase-8.md:41`'s R5.9 row named this file as what stood between the three and a
 // served route: "The `/api/v1/events` registration in `internal/api/server.go` —
 // A2's file, outside this commit's pathspec — and with it the `EventPublisher` at
 // `internal/collector/collector.go:495-496`, which the collector fills a `Result`
