@@ -194,21 +194,16 @@ func applyWaitEventActions(v *dto.WaitEventsResponse, action string) {
 //	  (collector.TopSessions, activity.go:801) and the buckets are ordered count
 //	  desc, then type, then event (activity.go:713).
 //
-// `meta.total` is the one field where this route cannot keep the promise its own
-// DTO makes. dto/wait_events.go:158-160 says `total` "is the session count the
-// rollup was computed over, which is what lets the page state the waiting share",
-// and the rollup is computed over every session the collector returned while
-// `sessions` is the top-50 cut of them — so above 50 backends `len(resp.Sessions)`
-// is not that number and the response carries no field that is.
-// ActiveQueriesResponse solves it with `scorecard.total` (active_queries.go:218-221:
-// "The pre-cut count is `scorecard.total`, which is the field R4.1's header reads
-// when the two differ"); WaitEventsResponse has no scorecard and no analogue.
-// This handler follows the package convention — `total = len(sessions)`,
-// `truncated = false`, empty cursor, the three-field agreement dto.Meta requires —
-// which is what the fixture shows (4 sessions, `meta.total: 4`) and what every
-// other list route does; the divergence above 50 backends is reported to the DTO's
-// owner rather than papered over here, because the fix is a field on their struct
-// and not a rule in this handler.
+// `meta.total` follows the package convention — `total = len(sessions)`,
+// `truncated = false`, empty cursor — the three fields every other list route
+// sets the same way (active_queries.go:259-261) and the value the fixture shows
+// (4 sessions, `meta.total: 4`). It is not the count the rollup was computed
+// over: R4.1's top-50 cut caps `sessions` at 50 rows while the buckets count
+// every backend. The field that carries the pre-cut count is
+// dto.WaitEventsResponse.PreCutSessions (dto/wait_events.go:163-171), which the
+// source sets and this handler passes through untouched — this route has no
+// scorecard, so where ActiveQueriesResponse answers with `scorecard.total`
+// (active_queries.go:218-221) this one has its own field.
 func (s *Server) handleWaitEvents(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	namespace := strings.TrimSpace(q.Get("namespace"))
