@@ -41,7 +41,7 @@ func TestWaitEventsFixtureIsCanonical(t *testing.T) {
 // the one wait_events.go declares, and the field *types* are the ones the
 // docblocks claim.
 //
-// The type half is not decoration. `sessions_test.go:196-224` asserts
+// The type half is not decoration. `sessions_test.go:196-220` asserts
 // ActiveQueriesResponse's field types rather than only its keys because a key
 // survives a type change and a client reading `data` off one list route and
 // `data` off another gets two different shapes; the same argument applies to the
