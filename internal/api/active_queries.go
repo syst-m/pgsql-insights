@@ -155,7 +155,7 @@ func (s *Server) activeQueriesSource() ActiveQueriesSource {
 // list rather than a bool is R12.8's own generalisation — the flag names each
 // mutation separately, so "is terminate allowed" is a membership test and not a
 // flag read.
-func actionFor(actions []string, action string) string {
+func actionFor(actions []string, action string) string { //nolint:unparam // every caller passes ActionNameTerminate; the set's other name is R3.15's CLI action and never a session row's
 	if slices.Contains(actions, action) {
 		return action
 	}
