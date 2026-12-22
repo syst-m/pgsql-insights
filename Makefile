@@ -115,10 +115,10 @@ vet:
 	go vet ./...
 
 lint-go:
-	@GOTOOLCHAIN=go$(GO_VERSION) go install github.com/golangci/golangci-lint/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+	@GOTOOLCHAIN=go$(GO_VERSION) go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 	@$(GOLANGCI_LINT) run ./...
-GO_VERSION ?= 1.26.0 # ci.yml:19's pin; GOTOOLCHAIN requires the `go` prefix, hence go$(GO_VERSION)
-GOLANGCI_LINT_VERSION ?= v1.64.8 # ci.yml:20's pin — R11.11's contract is the pin, not the major
+GO_VERSION ?= 1.27.0 # ci.yml:19's pin; GOTOOLCHAIN requires the `go` prefix, hence go$(GO_VERSION)
+GOLANGCI_LINT_VERSION ?= v2.16.0 # ci.yml:20's pin — R11.11's contract is the pin, not the major
 GOLANGCI_LINT ?= $(shell go env GOPATH 2>/dev/null)/bin/golangci-lint # go install's install dir
 
 ## openapi: regenerate api/openapi.yaml from its inputs (R8.1b).

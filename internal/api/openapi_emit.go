@@ -1098,7 +1098,8 @@ func descLines(prose []string, indent int) []string {
 			return []string{line}
 		}
 	}
-	out := []string{strings.Repeat(" ", indent) + "description: |"}
+	out := make([]string, 0, len(prose)+1)
+	out = append(out, strings.Repeat(" ", indent)+"description: |")
 	return append(out, wrapProse(prose, indent+2)...)
 }
 

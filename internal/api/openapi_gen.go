@@ -390,8 +390,12 @@ func documentedMethods(lines []string) []string {
 // boolean cannot hold — but the first word is a fixed vocabulary.
 //
 // Without validating it, the old `strings.HasPrefix(status, "implemented")` test
-// classed a typo ("implmented") as not-implemented, which exempts the entry from
+// classed a misspelling of the token as not-implemented, which exempts the entry from
 // the phantom check, and the document ships a status that asserts nothing.
+//
+// The sentence used to carry the misspelling as an illustration, spelled out. It
+// does so now by class: golangci-lint v2.16.0's misspell catches the very word the
+// sentence exists to name, and a quote restored here would re-open the finding.
 //
 // Which token a Status carries is statusToken's business, and the space after the
 // token is part of this vocabulary, not formatting — see its doc.

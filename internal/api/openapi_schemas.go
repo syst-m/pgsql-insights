@@ -621,20 +621,20 @@ func entrySchema(lines []string) (yNode, bool) {
 // same expansion the Go side does for the embedded field, from the other side.
 func schemaProps(n yNode, doc map[string]yNode, seen map[string]bool) (props, refs []string) {
 	for _, c := range n.children {
-		switch {
-		case c.key == "properties":
+		switch c.key {
+		case "properties":
 			for _, p := range c.children {
 				if p.key != "" {
 					props = append(props, p.key)
 				}
 			}
-		case c.key == "allOf":
+		case "allOf":
 			for _, item := range c.children {
 				p, r := schemaProps(item, doc, seen)
 				props = append(props, p...)
 				refs = append(refs, r...)
 			}
-		case c.key == "$ref":
+		case "$ref":
 			target := refTarget(c.value)
 			refs = append(refs, target)
 			if doc != nil && !seen[target] {
