@@ -215,7 +215,7 @@ describe("QueryDetailPage", () => {
   });
 
   it("passes the series prop through to the load chart", () => {
-    // The DTO cannot inline the series (`types.ts:641`: an import cycle), so it
+    // The DTO cannot inline the series (`types.ts:649`: an import cycle), so it
     // arrives as a prop. A page that accepts it and never forwards it typechecks
     // and renders an empty panel — this is the assertion that catches that.
     const withSeries = renderPage();
@@ -227,7 +227,7 @@ describe("QueryDetailPage", () => {
 
   it("renders the payload it is given, not only the fixture", () => {
     // `fixtureOverride` is the visual suite's seam and, now that
-    // `client.ts:391`'s `fetchQueryDetail` exists, the shape the fetched payload
+    // `client.ts:397`'s `fetchQueryDetail` exists, the shape the fetched payload
     // arrives in too — the page's chain is prop, then the hook's payload, then the
     // fixture. A page that renders the fixture unconditionally passes every test
     // and shows the wrong query.

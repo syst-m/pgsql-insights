@@ -68,6 +68,14 @@
  *                   `system.go` block above it is the other block this header
  *                   never numbered — `SystemGroupView` mirrored in `b88034c`,
  *                   which is the commit R5.3's ruling named as the destination.
+ *                   The `findings.go` block — `FindingView` and
+ *                   `FindingsEnvelope` — mirrors
+ *                   `internal/api/dto/findings.go` and the alias
+ *                   `internal/api/findings.go:232` names. Its pin is
+ *                   `testdata/api/findings.json`, imported by fixtures.ts.
+ *                   The route shipped through PR #9 (`8589f5c`) and this
+ *                   mirror is the follow-through R16.8's pairing rule
+ *                   states.
  *
  *   presentation  — `FleetRow`, what the Fleet table actually draws: a
  *                   ClusterView plus the fields the UI computes or owns and
@@ -1123,6 +1131,87 @@ export interface EventView {
    *  contentless events, so a row with an empty detail does not exist. */
   detail: string;
 }
+
+/* ── wire: internal/api/dto/findings.go ─────────────────────────────────── */
+
+/** One diagnostic finding — the row type of `GET /api/v1/insights/findings`
+ *  (R8.2, and the R5.11/R5.12/R3.16 measurements it publishes), mirroring
+ *  `dto.FindingView` (`internal/api/dto/findings.go:10-33`) field-for-field,
+ *  tag-for-tag.
+ *
+ *  Six of the ten fields are required and four are optional, and the split is
+ *  the Go struct's own rather than a judgement made here: `namespace`,
+ *  `cluster`, `kind`, `severity`, `summary` and `action` carry no `omitempty`,
+ *  while `pod`, `instanceRole`, `evidence` and `database` do. Two things follow
+ *  from the same six without either of them choosing: `envelope.ts`'s
+ *  `parseFindingView` requires six fields and `requireIfPresent`-s the other
+ *  four, and the document's `required:` list (`c633ac1:api/openapi.yaml:4363`)
+ *  names the same six.
+ *
+ *  `pod` and `database` are the two whose optionality the Go comments explain:
+ *  `pod` is empty when a measurement is not tied to one instance, and `database`
+ *  is set only when the statements collector classified one (R3.16). A sequence
+ *  finding and an xmin finding therefore name no database, and `database` is
+ *  absent on those rows rather than empty — the same asymmetry the route's own
+ *  `?db=` parameter carries (`internal/api/findings.go:332-335`).
+ *
+ *  `evidence` is a `string` and not a `string[]`, which is the one field here a
+ *  reader is likely to assume otherwise about, because `RecommendationView`
+ *  (`web/src/api/types.ts:478`) spells its `evidence` an array and carries a
+ *  `confidence` beside it. The two are not one contract and the dto says so in
+ *  its own header (`internal/api/dto/findings.go:3-9`): R7.6's recommendation
+ *  object — evidence, suggested action, confidence — is what R7.1's advisor
+ *  emits, and that advisor is post-0.1. These rows are the collectors' own
+ *  measurements phrased so an operator can act on one, so `FindingView` carries
+ *  no `confidence` at all and quotes the single measured value the summary is
+ *  drawn from. An array here would be R7.6's shape wearing R5.11's name.
+ *
+ *  `kind` and `severity` are `string`, not unions of the values the collectors
+ *  emit — `EventView.class`'s ruling above (`web/src/api/types.ts:1089`),
+ *  applied twice. `kind` has three members today (`sequence_exhaustion`,
+ *  `xmin_horizon`, `statements_setup`) and `severity` has one: "the collectors
+ *  do not invent a second band" (`internal/api/dto/findings.go:22`). A union
+ *  would be that copy made in the other language, and it would turn an unknown
+ *  band into a type error instead of a value to render. The presentation
+ *  `Severity` union below is a different type doing a different job and does
+ *  not narrow these two. */
+export interface FindingView {
+  /** The cluster's Kubernetes namespace. */
+  namespace: string;
+  /** The CloudNativePG Cluster the instance belongs to. */
+  cluster: string;
+  /** The instance the measurement came from. Absent when the finding is not
+   *  tied to one pod. */
+  pod?: string;
+  /** R9.3's instance_role, as the collector read it: `primary` or `replica`. */
+  instanceRole?: string;
+  /** `sequence_exhaustion`, `xmin_horizon` or `statements_setup`. */
+  kind: string;
+  /** `warning` today and the only band the collectors emit. */
+  severity: string;
+  /** One sentence naming what was measured. */
+  summary: string;
+  /** The measured value the summary is drawn from — a single `string`, not the
+   *  `string[]` `RecommendationView.evidence` uses. */
+  evidence?: string;
+  /** The step that addresses the finding. The product does not apply it: R3.15
+   *  owns the only patch this product performs. */
+  action: string;
+  /** The database the finding names, set by R3.16's setup findings alone. */
+  database?: string;
+}
+
+/** `dto.Envelope[dto.FindingView]`, named the way Go names it:
+ *  `type FindingsEnvelope = dto.Envelope[dto.FindingView]`
+ *  (`internal/api/findings.go:232`).
+ *
+ *  An alias and not an interface restating `data` and `meta`, for the reason
+ *  `QuerySeriesEnvelope` is one (`web/src/api/types.ts:808`): R8.4's
+ *  envelope has one definition here and `Envelope<T>` is it, so a name that
+ *  exists so the document has something to `$ref` must not become a second
+ *  hand-written copy of it in TS any more than it did in Go. The Go side is an
+ *  alias for the same reason and says so itself. */
+export type FindingsEnvelope = Envelope<FindingView>;
 
 /* ── presentation ────────────────────────────────────────────────────────── */
 

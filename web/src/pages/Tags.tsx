@@ -14,7 +14,7 @@
  *
  * ── what a tag is, and which columns the answer needs ──────────────────────
  *
- * R3.12 defines a tag in two families, and `api/types.ts:656`'s `TagView`
+ * R3.12 defines a tag in two families, and `api/types.ts:664`'s `TagView`
  * is that definition typed:
  *   (a) Postgres' own, always available — `application_name`, `usename`,
  *       `datname` → `application`, `user`, `database`;
@@ -24,7 +24,7 @@
  * Plus `tagHash` (R3.12's `tag_hash`, the hash of the dimension set and R8.2's
  * path key) and R3.7's load rollup over every query carrying the tag — the
  * eight `LoadColumns` fields plus `lockWaitMs`, which the rollup has and the
- * per-query row does not (`types.ts:692`).
+ * per-query row does not (`types.ts:700`).
  *
  * The fixture's three rows are exactly the three cases R3.12 allows, and the
  * table renders all eighteen columns so the difference between them is visible
@@ -42,7 +42,7 @@
  *     the dimensions a row has would show this row as three columns wide.
  *
  * `TAG_COLUMNS` is exhaustive by construction: its eighteen keys are `TagView`'s
- * eighteen json tags, the same set `client.ts:515`'s `TagsParams` docblock
+ * eighteen json tags, the same set `client.ts:521`'s `TagsParams` docblock
  * counts when it says the route "lists all eighteen of TagView's json tags as
  * sort keys". `ColumnMenu.DEFAULTS["tags"]` shows eight of them; the menu is
  * what makes the other ten reachable, which is R10.20's contract, not this
@@ -77,7 +77,7 @@
  * *imported* from `../state/useFleet` rather than restated — written so that
  * extracting it to `state/useTags.ts` later is a cut-paste rather than a
  * rewrite. The standing ask on `web/src/api/` is otherwise unchanged by this
- * file: `fetchTags` exists (`client.ts:526`), the hook does not.
+ * file: `fetchTags` exists (`client.ts:532`), the hook does not.
  *
  * No polling. R10.8 names 15 s for Active Queries and `useQueries.ts:111`
  * defaults to 30 s; R3.7 and R8.2 name no interval at all for the tag rollup,
@@ -125,7 +125,7 @@ import { StatePanel, TAGS_COPY, copyFor, deriveTagsPanelState, type FetchPhase }
  *  to — the app's windowed tables all window against one height. */
 const VIEWPORT_HEIGHT = 640;
 
-// The subject's noun for R10.22's banner comes from `api/envelope.ts:1554`
+// The subject's noun for R10.22's banner comes from `api/envelope.ts:1555`
 // (A4's `cdf81c9`, 2026-11-24) — a value import, not the `import type` this
 // file first carried: with `verbatimModuleSyntax: true` a type-only specifier
 // emits no runtime import, so a local `const TAG_NOUN: BannerNoun` annotated
@@ -356,7 +356,7 @@ export function TagsPage(props: TagsPageProps): ReactElement {
 /** Breadcrumb, title, the R10.21 stamp, and R10.15's range control.
  *
  *  The range is here because the route takes it: `TagsParams` has `from`/`to`
- *  (`client.ts:515`), so the window is part of what the page asks for, and
+ *  (`client.ts:521`), so the window is part of what the page asks for, and
  *  R10.15's five presets are the only vocabulary for stating one. Changing it
  *  patches the URL, which re-derives `params`, which refetches — the same chain
  *  `Queries.tsx`'s header drives. */
@@ -458,7 +458,7 @@ function TagRow({
 export function cell(row: TagView, key: string): ReactElement | string {
   switch (key) {
     case "tagHash":
-      // 64 lowercase hex (`types.ts:660`). The full string is the value and
+      // 64 lowercase hex (`types.ts:668`). The full string is the value and
       // the full string is rendered — a page-invented shortening would be a
       // second formatting rule for the field R8.2 uses as a path key, and the
       // `trunc` class is what bounds the column instead.
@@ -484,7 +484,7 @@ export function cell(row: TagView, key: string): ReactElement | string {
     case "dbDriver":
       return row.dbDriver ?? NULL_VALUE;
     case "loadByTotalTime":
-      // A percentage of the cluster's total load (`LoadColumns`, types.ts:448).
+      // A percentage of the cluster's total load (`LoadColumns`, types.ts:456).
       return formatPercent(row.loadByTotalTime);
     case "pctLoadByQueries":
       return formatPercent(row.pctLoadByQueries);
@@ -583,7 +583,7 @@ const RANGE_SECONDS: Record<TimeRange, number> = {
  *  the *fleet table's* columns (`health`, `tps`, `diskPct`) and none of them is
  *  a tag column, so forwarding it would ask this route to sort by a field it
  *  does not have. The route's own sort vocabulary is `TagView`'s eighteen json
- *  tags (`client.ts:515`), which `UrlState` has no field for. `db` is the
+ *  tags (`client.ts:521`), which `UrlState` has no field for. `db` is the
  *  other unmapped field with no `UrlState` source, and `limit`/`cursor` are
  *  paging, which no page owns yet.
  *
@@ -647,7 +647,7 @@ export function tagsKey(params: TagsParams): string {
   return `${params.namespace ?? ""}/${params.cluster ?? ""}`;
 }
 
-/** `fetchTags` (`client.ts:543`) behind R10.22's refetch envelope.
+/** `fetchTags` (`client.ts:549`) behind R10.22's refetch envelope.
  *
  *  `useActiveQueries.ts`'s body, inlined for the reason the header gives: the
  *  state layer is A4's and this page's payload is the fourth one no hook there

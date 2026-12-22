@@ -30,6 +30,7 @@ import {
   type ErrorCode,
   type EventView,
   type ExtensionPresenceView,
+  type FindingView,
   type FleetRow,
   type FleetResponse,
   type Meta,
@@ -355,7 +356,7 @@ export function parseQueryView(raw: unknown): QueryView {
  *
  *  The inherited half is checked by `parseQueryView`, not restated. The dto
  *  embeds `QueryView` in `QueryDetailView` (queries.go:241) and the TS mirror
- *  extends it (web/src/api/types.ts:591), so the six identity fields and the eight
+ *  extends it (web/src/api/types.ts:599), so the six identity fields and the eight
  *  `LoadColumns` get exactly the checks the list route applies to them — one
  *  copy of the field list, which is R16.8's whole point.
  *
@@ -470,7 +471,7 @@ function checkQuerySeriesPoint(raw: unknown, where: string, index: number): void
 /** Check one `/insights/tags` row and name it in the error.
  *
  *  The mirror of `dto.TagView` (queries.go:540), and the parser `fetchTags`'s
- *  http arm needs so that arm stops casting: `web/src/api/fixtures.ts:121` has typed the
+ *  http arm needs so that arm stops casting: `web/src/api/fixtures.ts:122` has typed the
  *  tags fixture `Envelope<TagView>` since the fixture landed, and
  *  `parseEnvelope(json, parseTagView)` is what makes the live arm return the type
  *  the fixture arm already returns. That is R16.8's point applied to the client:
@@ -572,7 +573,7 @@ export function parseTagView(raw: unknown): TagView {
 /** Check one `/insights/databases` row and name it in the error.
  *
  *  The first of the three `dto/dimensions.go` parsers, and the last published row
- *  type to get one. `web/src/api/types.ts:946` has had the type and `web/src/api/fixtures.ts:154` the
+ *  type to get one. `web/src/api/types.ts:954` has had the type and `web/src/api/fixtures.ts:155` the
  *  fixture since the fixture set landed, and `5f660ba:api/openapi.yaml:2142` has carried
  *  `x-status: implemented` since the Go handler did — but `parseEnvelope` had no
  *  parser for the payload, so the route's only client-side type check was the
@@ -656,7 +657,7 @@ export function parseDatabaseView(raw: unknown): DatabaseView {
  *  three dimensions.go parsers: the fields Go declares non-`omitempty` and stop
  *  (dimensions.go:117-134 — `userName` :95, the embedded `LoadColumns` :98,
  *  `lockWaitMs` :102). `dto.UserView.UserName` is `usename`, and the header at
- *  dimensions.go:105-106 keeps the two spellings apart on purpose — web/src/api/types.ts:970
+ *  dimensions.go:105-106 keeps the two spellings apart on purpose — web/src/api/types.ts:978
  *  mirrors the Go, not the page's word for it, so a parser that checked `user`
  *  here would be a second contract and the first rename would break it. */
 export function parseUserView(raw: unknown): UserView {
@@ -1049,7 +1050,7 @@ export function parseTerminateResponse(raw: unknown): TerminateResponse {
 }
 
 /** Check one row of R3.1's presence report — `ExtensionPresenceView` at
- *  web/src/api/types.ts:546, `dto/queries.go:270` as of `e4ea88c`.
+ *  web/src/api/types.ts:554, `dto/queries.go:270` as of `e4ea88c`.
  *
  *  `installed` is the only place the third state lives, and the reason `null` is a
  *  contract error here rather than the not-known encoding: the Go field is `*bool`
@@ -1092,8 +1093,8 @@ export function parseExtensionPresenceView(raw: unknown): ExtensionPresenceView 
 }
 
 /** Check the body of `GET /api/v1/insights/queries` — the third named, non-envelope
- *  body this file validates, after `web/src/api/envelope.ts:982` (`parseActiveQueriesResponse`) and
- *  `web/src/api/envelope.ts:1029` (`parseTerminateResponse`). The route's body is `dto.QueriesResponse`
+ *  body this file validates, after `web/src/api/envelope.ts:983` (`parseActiveQueriesResponse`) and
+ *  `web/src/api/envelope.ts:1030` (`parseTerminateResponse`). The route's body is `dto.QueriesResponse`
  *  (`17abc98:api/openapi.yaml:4613`), which replaced the `QueriesEnvelope` alias over
  *  `dto.Envelope[dto.QueryView]` because "a route with a named struct has a name
  *  already, so keeping both would be two names for one body".
@@ -1378,7 +1379,7 @@ export function parseEventView(raw: unknown): EventView {
  *  published enums (`1c78f88:api/openapi.yaml:5211-5218` and `1c78f88:api/openapi.yaml:5219-5226`),
  *  following `parseClusterView:188`'s treatment of `credentialSource` rather than
  *  `parseQuerySeries:791-795`'s of `instanceRole`. The reason is in the mirrored
- *  type: `web/src/api/types.ts:600-601` documents the field as `string` with the
+ *  type: `web/src/api/types.ts:608-609` documents the field as `string` with the
  *  union one line above it — "Documented as a union, used as a `string` on the
  *  field" — so an enum check here would enforce a constraint the TS type refuses
  *  to carry, and a fourth capture method on the Go side would break this parser
@@ -1394,7 +1395,7 @@ export function parseEventView(raw: unknown): EventView {
  *  `unavailable (insufficient table privileges)` sample with no plan, which
  *  R3.10's (c) makes a supported state rather than a shape to forbid.
  *
- *  `plan` is checked as an object, matching `web/src/api/types.ts:609`'s
+ *  `plan` is checked as an object, matching `web/src/api/types.ts:617`'s
  *  `Record<string, unknown>`. That rejects the bare array Postgres's own
  *  `EXPLAIN (FORMAT JSON)` returns (`[{ "Plan": { … } }]`): `json.RawMessage`
  *  passes the bytes through and the fixture writes an object, so the array form
@@ -1489,7 +1490,7 @@ export function toFleetResponse(env: Envelope<ClusterView>, extras: Record<strin
  *  endpoint costs a row parser and a builder, not a new shape family.
  *
  *  `pgStatStatements` is the second parameter for the same reason `toFleetResponse`
- *  takes `extras`: `Envelope<T>` is `data` + `meta` and "nothing else" (web/src/api/types.ts:165),
+ *  takes `extras`: `Envelope<T>` is `data` + `meta` and "nothing else" (web/src/api/types.ts:173),
  *  and a per-route key beside `data` belongs to the route, not to the shared shell.
  *  The default of `[]` keeps the envelope-only call sites — `emptyEnvelope`, the
  *  fixture before its `-update`, every test that builds a page from an envelope
@@ -1554,8 +1555,8 @@ export const SESSION_NOUN: BannerNoun = { one: "session", many: "sessions" };
 export const TAG_NOUN: BannerNoun = { one: "tag", many: "tags" };
 // The three R3.7 rollup pages' nouns. `USER_NOUN` is "user"/"users" rather than
 // "role"/"roles" because the page's title is `routes.ts:253`'s "Users" and the
-// row field is `UserView.userName` (`web/src/api/types.ts:989`); R3.2's `rolname` is the
-// Postgres spelling and `web/src/api/client.ts:772-774` is the record of which one the
+// row field is `UserView.userName` (`web/src/api/types.ts:997`); R3.2's `rolname` is the
+// Postgres spelling and `web/src/api/client.ts:778-780` is the record of which one the
 // product uses where.
 export const DATABASE_NOUN: BannerNoun = { one: "database", many: "databases" };
 export const USER_NOUN: BannerNoun = { one: "user", many: "users" };
@@ -1573,7 +1574,7 @@ export const POOLER_NOUN: BannerNoun = { one: "pooler", many: "poolers" };
 export const ALERT_NOUN: BannerNoun = { one: "alert", many: "alerts" };
 
 // R5.9's noun, added with the page that consumes it (`pages/EventsTimeline.tsx`).
-// `c1acd9e` mirrored the payload — `client.ts:1004`'s `fetchEvents` — without
+// `c1acd9e` mirrored the payload — `client.ts:1010`'s `fetchEvents` — without
 // adding the noun its banner counts, so the page that consumes it had to either
 // import nothing or invent one locally; the docblock above is explicit that
 // adding it here, with the page, is the pattern.
@@ -1631,9 +1632,9 @@ function joinNames(names: readonly string[]): string {
 /** Check `GET /api/v1/search` — R10.17's palette payload.
  *
  *  The fourth named, non-envelope body this file validates, after
- *  `web/src/api/envelope.ts:982` (`parseActiveQueriesResponse`),
- *  `web/src/api/envelope.ts:1029` (`parseTerminateResponse`) and
- *  `web/src/api/envelope.ts:1112` (`parseQueriesResponse`) — and the only one of
+ *  `web/src/api/envelope.ts:983` (`parseActiveQueriesResponse`),
+ *  `web/src/api/envelope.ts:1030` (`parseTerminateResponse`) and
+ *  `web/src/api/envelope.ts:1113` (`parseQueriesResponse`) — and the only one of
  *  the four composed of other answers rather than of rows. The body is the four
  *  routes' payloads beside one another (`internal/api/search.go:125-131`), so
  *  each section is checked by the parser that already serves that route and the
@@ -1680,4 +1681,91 @@ export function parseSearchResponse(json: unknown): SearchResponse {
     users: parseEnvelope(users, parseUserView),
     queries: parseQueriesResponse(queries),
   };
+}
+/** `FindingView` — one diagnostic finding, the row of the R5.11, R5.12 and
+ *  R3.16 measurements that `GET /api/v1/insights/findings` serves (R8.2).
+ *
+ *  The required/optional split is the mirrored struct's own and not a list
+ *  written here. `internal/api/dto/findings.go:10-33` gives ten fields, six
+ *  with no `omitempty` and four with one, and the OpenAPI document states the
+ *  same division in its own vocabulary: `c633ac1:api/openapi.yaml:4363`'s
+ *  `required: [namespace, cluster, kind, severity, summary, action]`. The
+ *  `require`/`requireIfPresent` pair `parsePlanSampleView` uses is the precedent
+ *  for taking a split off the tags instead of off a judgement, and this is the
+ *  second parser to do it with four optional fields rather than one: six
+ *  `require` calls and four `requireIfPresent` calls, in the Go struct's order.
+ *
+ *  The check order is the struct's rather than R8.4's amendment's, which is the
+ *  one place it differs from `parseEventView`. An event row checks the
+ *  `namespace`/`cluster` pair last so the rejection messages keep the precedence
+ *  its own tests pinned; a finding row has no such history, and the order the Go
+ *  encoder writes keys in — the order the document's `required:` list is written
+ *  in — is the order in which a missing field is named.
+ *
+ *  `where` is the `namespace`/`cluster` pair and not the row's full identity,
+ *  and the difference is what `internal/api/findings.go:277`'s `findingIdentity`
+ *  has to say about it. A finding has no id field: the key that makes two rows
+ *  distinct is namespace, cluster, pod, kind, database and summary joined, and
+ *  four of those six are optional — two of them optional on the same row, since
+ *  a sequence finding names a database never and an xmin finding names neither.
+ *  A guard built out of the whole identity would name a suspect field as the
+ *  address of the error about that field, which is the collision
+ *  `parseEventView`'s docblock rules out. `namespace` and `cluster` are the two
+ *  the route filters on and the two every row of every envelope carries, so they
+ *  are the pair validated first and the pair the address is built from.
+ *
+ *  The optional four are type-checked and never defaulted. Absent and empty are
+ *  the same answer on a finding where they are not on an `EventView` —
+ *  `evidence: ""` and a missing `evidence` both say the collector measured
+ *  nothing extra — so this parser does not fill them in the way one might fill a
+ *  missing string, and `FindingView` keeps them optional for exactly that reason.
+ *  A row that sends `"evidence": 3` is a contract break and is named as one. */
+export function parseFindingView(raw: unknown): FindingView {
+  if (!isRecord(raw)) {
+    throw new ContractError(`finding is ${typeName(raw)}, expected object`);
+  }
+  // The scope pair first, so every later message can name the row it is about —
+  // the shape `parseEventView` builds `class`@`at` for, and the reason it is
+  // checked here rather than by the helper below.
+  if (typeof raw.namespace !== "string") {
+    throw new ContractError(`finding: field "namespace" is ${typeName(raw.namespace)}, expected string`);
+  }
+  if (typeof raw.cluster !== "string") {
+    throw new ContractError(`finding: field "cluster" is ${typeName(raw.cluster)}, expected string`);
+  }
+  const where = `${raw.namespace}/${raw.cluster}`;
+  const require = (field: string, type: "string") => {
+    const v = raw[field];
+    if (v === undefined) throw new ContractError(`finding ${where}: missing required field "${field}"`);
+    if (typeof v !== type) {
+      throw new ContractError(`finding ${where}: field "${field}" is ${typeName(v)}, expected ${type}`);
+    }
+  };
+
+  // The six the struct gives no `omitempty` to, in its own order. `namespace`
+  // and `cluster` are among them even though their type is already settled: the
+  // guard above asks whether the key is a string and this asks whether it is
+  // there at all.
+  require("namespace", "string");
+  require("cluster", "string");
+  require("kind", "string");
+  require("severity", "string");
+  require("summary", "string");
+  require("action", "string");
+
+  // The four the struct marks `omitempty`, in the same order. None is defaulted,
+  // and `database` is the only one whose presence is itself information: the
+  // statements collector is the sole writer of a finding that carries one.
+  const requireIfPresent = (field: string) => {
+    const v = raw[field];
+    if (v !== undefined && typeof v !== "string") {
+      throw new ContractError(`finding ${where}: field "${field}" is ${typeName(v)}, expected string`);
+    }
+  };
+  requireIfPresent("pod");
+  requireIfPresent("instanceRole");
+  requireIfPresent("evidence");
+  requireIfPresent("database");
+
+  return raw as unknown as FindingView;
 }

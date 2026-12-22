@@ -18,7 +18,7 @@
  * The swap was one function and one call site, as this header promised:
  * `collectCorpus` makes one request — `web/src/api/client.ts`'s `fetchSearch` —
  * and reads four sections out of one `SearchResponse`
- * (`web/src/api/types.ts:1359`). Three things survived unchanged: `SearchEntry`
+ * (`web/src/api/types.ts:1448`). Three things survived unchanged: `SearchEntry`
  * and `SearchTarget`, which the palette renders; `buildIndex`, which turns a
  * corpus into rows; and the ranking, which stays client-side either way — the
  * tiers are computed over a *merged* list, and the route answers four pages.
@@ -168,7 +168,7 @@ export interface SourceReport {
   /** R8.5's code, present when `state` is `"failed"` and the failure was an
    *  `ApiError`. Its absence alongside `"failed"` is the other failure the
    *  client distinguishes: a `ContractError` (a 200 whose body did not match the
-   *  DTO) has no R8.5 code to report, and `web/src/api/client.ts:68` is the
+   *  DTO) has no R8.5 code to report, and `web/src/api/client.ts:72` is the
    *  import that says so. */
   code?: ErrorCode;
   /** Why the index took none of it, when that is the state — e.g. the databases

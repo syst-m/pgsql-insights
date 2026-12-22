@@ -209,7 +209,7 @@ export interface TagsPanelInput {
    *  `Envelope<TagView>` rather than a named response struct, because R8.4's
    *  envelope has exactly the two fields this route serves (`data`, `meta`) and
    *  a third key is what forced `dto.QueriesResponse` into existence for the
-   *  queries route. `client.ts:526`'s `fetchTags` returns the same type, so the
+   *  queries route. `client.ts:532`'s `fetchTags` returns the same type, so the
    *  page's prop, the fetcher's return and this input are one type. */
   tags: Envelope<TagView> | null;
   /** Set when the fetch failed. */
@@ -310,7 +310,7 @@ export function deriveSystemPanelState(input: SystemPanelInput): PanelState {
 /** R8.2's `/api/v1/insights/databases` payload, as this file types it.
  *
  *  `Envelope<DatabaseView>` — the same two-field R8.4 envelope
- *  `TagsPanelInput.tags:212` uses, and `client.ts:745`'s `fetchDatabases` return
+ *  `TagsPanelInput.tags:212` uses, and `client.ts:751`'s `fetchDatabases` return
  *  type, so the page's prop, the fetcher's return and this input are one type
  *  rather than three hand-written copies (the R16.8 bug class). */
 export interface DatabasesPanelInput {
@@ -330,7 +330,7 @@ export interface DatabasesPanelInput {
  *  can reach `unavailable` — after `:45`, `:96` and `:239`. The rule is
  *  `deriveTagsPanelState:239`'s shape, not `deriveSystemPanelState:316`'s, and
  *  the difference is which half of the pair exists: this route has a fetcher
- *  (`client.ts:745`), so a payload is reachable and `unavailable` belongs inside
+ *  (`client.ts:751`), so a payload is reachable and `unavailable` belongs inside
  *  the zero-row branch, where a populated payload is proof the extension is
  *  there. `deriveSystemPanelState` gained its fetcher too (`useSystemFetch`),
  *  and the asymmetry it records is now the one shape both rules share:
@@ -359,10 +359,10 @@ export function deriveDatabasesPanelState(input: DatabasesPanelInput): PanelStat
 
 /** R8.2's `/api/v1/insights/users` payload, as this file types it.
  *
- *  `Envelope<UserView>`, `client.ts:801`'s `fetchUsers` return type. The row's
+ *  `Envelope<UserView>`, `client.ts:807`'s `fetchUsers` return type. The row's
  *  identity field is `userName` and this is the third place in the product that
- *  spells it that way — `types.ts:970`, `client.ts:780`'s route docblock, here —
- *  which is the point of `client.ts:772-774`'s note that `user` is the *other*
+ *  spells it that way — `types.ts:978`, `client.ts:786`'s route docblock, here —
+ *  which is the point of `client.ts:778-780`'s note that `user` is the *other*
  *  vocabulary's spelling of the same idea. */
 export interface UsersPanelInput {
   phase: FetchPhase;
@@ -401,7 +401,7 @@ export function deriveUsersPanelState(input: UsersPanelInput): PanelState {
 
 /** R8.2's `/api/v1/insights/client-addresses` payload, as this file types it.
  *
- *  `Envelope<ClientAddressView>`, `client.ts:844`'s `fetchClientAddresses` return
+ *  `Envelope<ClientAddressView>`, `client.ts:850`'s `fetchClientAddresses` return
  *  type. R6.4's attribution rules decide what a row's address *is* (a real IP,
  *  the literal `local`, or absent) and this type carries the answer as a string,
  *  which is the whole reason the page does no address parsing of its own. */
@@ -452,7 +452,7 @@ export function deriveClientAddressesPanelState(
 
 /** R8.2's `/api/v1/poolers/{ns}/{name}` payload, as this file types it.
  *
- *  `Envelope<PoolerView>`, `web/src/api/client.ts:603`'s `fetchPoolers` return type.
+ *  `Envelope<PoolerView>`, `web/src/api/client.ts:609`'s `fetchPoolers` return type.
  *  The page reads a second payload too — the pgbouncer series from R8.3's
  *  `/api/v1/metrics/query` — but that one is not part of the panel state. It
  *  feeds the charts; the state machine keys off the list that decides *how many*
@@ -472,7 +472,7 @@ export interface PoolersPanelInput {
  *  reach `unavailable`. The first nine get `unavailable` from
  *  `extensionInstalled` — a fact about the *cluster* that the caller hands the
  *  page, because the metrics routes cannot report it. This one can say it from
- *  its own payload: `PoolerView.metricsURL` (`web/src/api/types.ts:348`) is optional
+ *  its own payload: `PoolerView.metricsURL` (`web/src/api/types.ts:356`) is optional
  *  because R1.10's exporter is a per-pooler deployment an operator may not have
  *  created, and a page whose every row lacks one has no source for any of
  *  R6.1–R6.3's charts. So the check is on the rows, not on a prop — and it runs
@@ -730,7 +730,7 @@ export const TAGS_COPY: Record<Exclude<PanelState, "ready">, PanelCopy> = {
  *  composes R10.22's sentence whenever a `BannerSource` is passed, and the page
  *  now passes the payload as the source — `{meta, data}` when it has one, none
  *  when it does not. The noun question stays A4's
- *  (`web/src/api/envelope.ts:1065`'s `BannerNoun` set has no metric entry): the
+ *  (`web/src/api/envelope.ts:1066`'s `BannerNoun` set has no metric entry): the
  *  composed sentence names the envelope's own fields, and the fixed cell stays
  *  the page's one sentence for the frame no payload can answer. */
 export const SYSTEM_COPY: Record<Exclude<PanelState, "ready">, PanelCopy> = {
@@ -774,7 +774,7 @@ export const SYSTEM_COPY: Record<Exclude<PanelState, "ready">, PanelCopy> = {
  *  `error.body` names the route the page calls (`GET /api/v1/insights/databases`,
  *  `routes.ts:244`) rather than one it would call, which is the
  *  `SYSTEM_COPY.error:723` pattern applied to a page that does have a fetcher —
- *  and `client.ts:745` is the fetcher, so the string is now about a real request
+ *  and `client.ts:751` is the fetcher, so the string is now about a real request
  *  that can really fail. */
 export const DATABASES_COPY: Record<Exclude<PanelState, "ready">, PanelCopy> = {
   loading: {
@@ -806,7 +806,7 @@ export const DATABASES_COPY: Record<Exclude<PanelState, "ready">, PanelCopy> = {
  *
  *  Eighth table. The one wording choice worth stating is in `empty.body`: R3.2
  *  calls the role `rolname` in Postgres and the DTO calls it `userName`
- *  (`client.ts:772-774`'s note is entirely about that pair of spellings), so the
+ *  (`client.ts:778-780`'s note is entirely about that pair of spellings), so the
  *  body says "by-user" — the route's own word — and names neither spelling again
  *  rather than picking one in prose and contradicting the other. */
 export const USERS_COPY: Record<Exclude<PanelState, "ready">, PanelCopy> = {

@@ -70,7 +70,7 @@ describe("LOAD_COLUMNS — the shared nine", () => {
   });
 
   it("is the LoadColumns field list, in the type's order, plus lockWaitMs last", () => {
-    // The type is the third vocabulary (`api/types.ts:446`), and the order is
+    // The type is the third vocabulary (`api/types.ts:454`), and the order is
     // the one `pages/Tags.tsx:158-168` uses. A tenth field on `LoadColumns`
     // makes this list incomplete, which is the failure the header says the
     // `Record<…>`-style exports exist to turn into a compile error — here it is

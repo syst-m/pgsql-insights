@@ -3,7 +3,7 @@
  * R3.7 (`requirements.md` §3, "the by-database / by-user / by-client-address
  * rollups") produces three payloads that differ in exactly one field and are
  * otherwise the same type: `DatabaseView`, `UserView` and `ClientAddressView`
- * (`api/types.ts:963`, `:951`, `:964`) each `extends LoadColumns` and add one
+ * (`api/types.ts:971`, `:959`, `:972`) each `extends LoadColumns` and add one
  * string — `database`, `userName`, `clientAddress` — plus `lockWaitMs`. Three
  * pages that render one column set and nine formatted numbers, so the column
  * set, the formatting rules and the windowed table go here and the three pages
@@ -78,7 +78,7 @@ export interface RollupRow extends LoadColumns {
   lockWaitMs: number;
 }
 
-/** The nine load columns, in the order `api/types.ts:446`'s `LoadColumns`
+/** The nine load columns, in the order `api/types.ts:454`'s `LoadColumns`
  *  declares them with `lockWaitMs` last — the order `pages/Tags.tsx:158-168`
  *  uses for the same nine keys, so the four R3.7 tables name a column one way.
  *  The labels are byte-identical to `TAG_COLUMNS`' entries for these keys;
@@ -104,7 +104,7 @@ export const LOAD_COLUMNS: readonly ColumnDef[] = [
  *
  *  - the two percentages go through `formatPercent` (one decimal), because
  *    `loadByTotalTime` is "this row's share of the cluster's total load" and
- *    the fixture's rows sum to exactly 100.0 — `fixtures.ts:149-153` names that
+ *    the fixture's rows sum to exactly 100.0 — `fixtures.ts:150-154` names that
  *    as the invariant the by-database, by-user and by-client-address payloads
  *    share. A row rendered as `41` instead of `41.2%` breaks the eye-test that
  *    the partition is a partition;
@@ -169,7 +169,7 @@ export interface RollupTableProps<T extends RollupRow> {
    *  `routes.test.tsx`'s `R10_3_TITLES` entry. */
   title: string;
   /** The subject noun, for the `N databases` count line. Same `BannerNoun`
-   *  `api/envelope.ts:1244` uses for R10.22's banner, because "1 database" and
+   *  `api/envelope.ts:1245` uses for R10.22's banner, because "1 database" and
    *  "9 databases" are not derivable from one string there either. */
   noun: BannerNoun;
   rows: readonly T[];

@@ -8,7 +8,7 @@
  * `/api/v1/insights/system/{metric}` for each tab's series — R8.2's pair, filed
  * at api/x-planned-paths.yaml:147-148. The aggregate half has landed: the
  * handler is A2's and the DTO is `internal/api/dto/system.go`, mirrored in
- * `web/src/api/types.ts:1046-1052`. The series half has not — the standing ask
+ * `web/src/api/types.ts:1054-1060`. The series half has not — the standing ask
  * on A1/A2 — and this page is the ruling rendered on both sides of that line:
  * the aggregate answers the summary cards and the chart note, and the chart
  * slot waits, sentence-bearing, for a DTO R10.13 forbids a blank plot without.
@@ -38,10 +38,10 @@
  * `internal/api/dto/system.go:173`).
  *
  * The envelope is R8.4's contract shape: `Envelope<T>`
- * (`web/src/api/types.ts:165`) — every route returns it, and `Tags.tsx` types
+ * (`web/src/api/types.ts:173`) — every route returns it, and `Tags.tsx` types
  * an R8.2 route's payload as `Envelope<TagView>` for exactly that reason, so
  * the page's payload is `Envelope<SystemGroupView>`. `FIXTURE_SYSTEM`
- * (`web/src/api/fixtures.ts:193`) is the captured `testdata/api/system.json`,
+ * (`web/src/api/fixtures.ts:194`) is the captured `testdata/api/system.json`,
  * and the fetch falls back to it on the fixture source — the arm every fetcher
  * in `client.ts` has, kept page-local here for the same reason `useTagsFetch`
  * is: the state layer serves the hooks it owns, and this one's payload it hasn't.
@@ -507,8 +507,8 @@ export const MAX_COMPARE = 5;
  *
  *  R9.3 makes instance identity the triple `(namespace, cluster, pod)`, and the
  *  cluster row carries all three: `namespace` and `name` are the first two
- *  (`web/src/api/types.ts:358-359`) and `instanceList[].name` is the third
- *  (`web/src/api/types.ts:393`). So this control is populated from data the app
+ *  (`web/src/api/types.ts:366-367`) and `instanceList[].name` is the third
+ *  (`web/src/api/types.ts:401`). So this control is populated from data the app
  *  already has — and it works because R9.3's contract landed in Phase 1a, not
  *  because anything Phase 7 shipped.
  *
@@ -1028,7 +1028,7 @@ function CompareSelector({
  * 2. WHERE `replicationInfo[]` COMES FROM. Not from the contract.
  *    `web/src/api/types.ts` mirrors `internal/api/dto/*.go` field-for-field
  *    (R16.8) and has no replication type in it: the only string in the file
- *    containing the word is `replicationTLSSecret` (`web/src/api/types.ts:250`),
+ *    containing the word is `replicationTLSSecret` (`web/src/api/types.ts:258`),
  *    a certificate secret name. The Go side says the same outright —
  *    `internal/collector/replication.go:140` — "there is no replicationInfo
  *    reader in the tree to declare". So the prop below is optional, the page
@@ -1042,10 +1042,10 @@ function CompareSelector({
  *    mints rows from, so the type lives here and moves when the DTO does.
  *
  *    What the contract does carry is the topology's *shape*: `instances`
- *    (`web/src/api/types.ts:377`), `currentPrimary` (`web/src/api/types.ts:385`)
- *    and `instanceList` (`web/src/api/types.ts:400`), each pod carrying its own
- *    `role` (`web/src/api/types.ts:205`, the `InstanceRole` union at
- *    `web/src/api/types.ts:198`). So the section renders the topology from S1 and
+ *    (`web/src/api/types.ts:385`), `currentPrimary` (`web/src/api/types.ts:393`)
+ *    and `instanceList` (`web/src/api/types.ts:408`), each pod carrying its own
+ *    `role` (`web/src/api/types.ts:213`, the `InstanceRole` union at
+ *    `web/src/api/types.ts:206`). So the section renders the topology from S1 and
  *    names S4 as the missing source of the streaming columns, instead of
  *    rendering replica relationships the API has never returned.
  *
@@ -1071,7 +1071,7 @@ function CompareSelector({
  *  `state` are the two the section joins on and renders, so they are required;
  *  the nine after them are `omitempty` strings on the Go side, where an empty
  *  value is absent from the document rather than `""`, which is why they are
- *  optional here — the same reason `currentPrimary` (`web/src/api/types.ts:385`)
+ *  optional here — the same reason `currentPrimary` (`web/src/api/types.ts:393`)
  *  is `string | undefined` and not `string`.
  *
  *  This is the interim type, declared in the component and not in
@@ -1112,7 +1112,7 @@ export type ReplicationLayout = "no-instances" | "single-instance" | "topology";
 export interface ReplicationRow {
   /** The pod name — R9.3's identity triple's third element. */
   pod: string;
-  /** `InstanceView.role` (`web/src/api/types.ts:205`) verbatim. `""` when the pod
+  /** `InstanceView.role` (`web/src/api/types.ts:213`) verbatim. `""` when the pod
    *  has no role yet — freeidp-pg-2's state while it is Pending — which is a
    *  third answer besides the union's three and renders as the null glyph rather
    *  than being invented as a replica. */

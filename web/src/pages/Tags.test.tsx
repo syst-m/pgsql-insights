@@ -169,7 +169,7 @@ describe("TagsPage — the table (R10.3's ninth page)", () => {
       ).toBe(true);
     }
     // And the column list is the type's field list, which is the one count
-    // `client.ts:515`'s docblock states as a number ("all eighteen of
+    // `client.ts:521`'s docblock states as a number ("all eighteen of
     // TagView's json tags") and so the one a rename can silently break.
     expect(TAG_COLUMNS).toHaveLength(18);
     expect(new Set(TAG_COLUMNS.map((c) => c.key)).size).toBe(18);
@@ -241,7 +241,7 @@ describe("TagsPage — R3.12's dimensions (the fixture's three cases)", () => {
   });
 
   it("renders the tag hash in full", () => {
-    // 64 lowercase hex (`types.ts:660`), and R8.2's path key. This cell is
+    // 64 lowercase hex (`types.ts:668`), and R8.2's path key. This cell is
     // the one the page returns as an element rather than a string —
     // `<span className="num trunc" title={…}>` (`web/src/pages/Tags.tsx:460-467`) — so the
     // assertion reads the element's props instead of a formatted string, which
@@ -262,7 +262,7 @@ describe("TagsPage — R3.12's dimensions (the fixture's three cases)", () => {
 describe("TagsPage — R3.7's rollup cells", () => {
   it("formats every load column the way the query table does", () => {
     // The gateway row, so the numbers are the fixture's and not invented here.
-    // The two percentage columns are percentages (`LoadColumns`, types.ts:448);
+    // The two percentage columns are percentages (`LoadColumns`, types.ts:456);
     // the four ms columns are durations; `avgRowsReturned` is a mean over an
     // R3.3 delta and so keeps one decimal — the fixture's `14` renders "14.0",
     // which is `formatNumber(value, 1)`'s rule and `QueryTable.textCell`'s.
@@ -301,7 +301,7 @@ describe("TagsPage — the header", () => {
   });
 
   it("offers the five R10.15 presets and patches the URL on change", () => {
-    // The route takes `from`/`to` (`client.ts:515`), so the window is part
+    // The route takes `from`/`to` (`client.ts:521`), so the window is part
     // of what this page asks for; changing it patches the URL, which re-derives
     // the params, which refetches — the chain `Queries.tsx`'s header drives.
     const { onPatch } = renderPage();
@@ -339,7 +339,7 @@ describe("TagsPage — R10.12's named states", () => {
   });
 
   it("renders the contract fixture while the first fetch is in flight", () => {
-    // `?delay=` exists (`client.ts:116-119`) so R16.7 can hold a page in its
+    // `?delay=` exists (`client.ts:122-125`) so R16.7 can hold a page in its
     // pre-response frame. With no `fixtureOverride` and a slow client, the
     // payload on screen is `props.fixtureOverride ?? data.tags ?? FIXTURE_TAGS`
     // (`web/src/pages/Tags.tsx:199`), so the frame is the contract fixture and

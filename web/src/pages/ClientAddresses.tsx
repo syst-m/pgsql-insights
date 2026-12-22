@@ -18,7 +18,7 @@
  * into two or three rows and the page's answer is wrong in a way that looks
  * like a short payload rather than a wrong one.
  *
- * The resolution the spec reaches is a *server* one, and `client.ts:834`'s
+ * The resolution the spec reaches is a *server* one, and `client.ts:840`'s
  * docblock states the page's half of it in one sentence: the fetcher's job is
  * *"the envelope and nothing else: no address parsing, no CIDR grouping, no
  * `local` special case."* So this page renders `row.clientAddress` exactly as
@@ -42,7 +42,7 @@
  * `lockWaitMs` is the field R3.2 withholds per query and grants on the aggregate
  * — the asymmetry `pages/Databases.tsx:18-23` spells out — and
  * `dto.ClientAddressView` carries no `omitempty` on any field
- * (`api/envelope.ts:719`'s `parseClientAddressView` is written against that), so
+ * (`api/envelope.ts:720`'s `parseClientAddressView` is written against that), so
  * every field is present in every response and there is no missing-field case.
  *
  * ── the rest of the page ────────────────────────────────────────────────────
@@ -211,7 +211,7 @@ export function ClientAddressesPage(props: ClientAddressesPageProps): ReactEleme
 /** Breadcrumb, title, the R10.21 stamp, and R10.15's range control.
  *
  *  The range is here because `ClientAddressesParams` takes `from`/`to`
- *  (`client.ts:827`), so the window is part of what the page asks for, and
+ *  (`client.ts:833`), so the window is part of what the page asks for, and
  *  R10.15's five presets are the only vocabulary for stating one. Changing it
  *  patches the URL, which re-derives `params`, which refetches. */
 function PageHeader({
@@ -299,7 +299,7 @@ export function cell(row: ClientAddressView, key: string): ReactElement | string
  *  its own params (`UrlState` has no per-database filter field and its `SortKey`
  *  names the *fleet* table's columns); `limit`/`cursor` are paging, which no page
  *  owns yet. There is no `clientAddress` param to map either: all three rollup
- *  param types declare the same eight fields (`client.ts:733`, `:779`, `:822`) and
+ *  param types declare the same eight fields (`client.ts:739`, `:785`, `:828`) and
  *  none of them is an address — the address is the row key, not a filter — so the
  *  eight are identical across the family and this page maps two of them.
  *
@@ -339,7 +339,7 @@ export function clientAddressesKey(params: ClientAddressesParams): string {
   return `${params.namespace ?? ""}/${params.cluster ?? ""}`;
 }
 
-/** `fetchClientAddresses` (`client.ts:840`) behind R10.22's refetch envelope.
+/** `fetchClientAddresses` (`client.ts:846`) behind R10.22's refetch envelope.
  *
  *  `useTagsFetch`'s body (`pages/Tags.tsx:641`), inlined for the reason the
  *  header gives. The four rules that make a fetch correct rather than merely

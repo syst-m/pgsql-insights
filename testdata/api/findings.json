@@ -1,0 +1,146 @@
+{
+  "data": [
+    {
+      "namespace": "ai-api-gateway",
+      "cluster": "rev-proxy-pg",
+      "pod": "rev-proxy-pg-1",
+      "instanceRole": "replica",
+      "kind": "sequence_exhaustion",
+      "severity": "warning",
+      "summary": "sequence public.orders_id_seq (integer) is at 94% of its maximum",
+      "evidence": "utilization=0.940 threshold=0.80",
+      "action": "Move the sequence to bigint before nextval fails at the type maximum. A serial or identity column is the sequence's owner."
+    },
+    {
+      "namespace": "ai-api-gateway",
+      "cluster": "rev-proxy-pg",
+      "pod": "rev-proxy-pg-2",
+      "instanceRole": "primary",
+      "kind": "sequence_exhaustion",
+      "severity": "warning",
+      "summary": "sequence public.orders_id_seq (integer) is at 94% of its maximum",
+      "evidence": "utilization=0.940 threshold=0.80",
+      "action": "Move the sequence to bigint before nextval fails at the type maximum. A serial or identity column is the sequence's owner."
+    },
+    {
+      "namespace": "open-webui",
+      "cluster": "open-webui-pg",
+      "pod": "open-webui-pg-2",
+      "instanceRole": "primary",
+      "kind": "sequence_exhaustion",
+      "severity": "warning",
+      "summary": "sequence public.message_id_seq (integer) is at 88% of its maximum",
+      "evidence": "utilization=0.880 threshold=0.80",
+      "action": "Move the sequence to bigint before nextval fails at the type maximum. A serial or identity column is the sequence's owner."
+    },
+    {
+      "namespace": "ai-api-gateway",
+      "cluster": "rev-proxy-pg",
+      "pod": "rev-proxy-pg-2",
+      "instanceRole": "primary",
+      "kind": "statements_setup",
+      "severity": "warning",
+      "summary": "pg_stat_statements is not ready in database gateway (not_preloaded)",
+      "evidence": "state=not_preloaded",
+      "action": "Add pg_stat_statements to shared_preload_libraries on the Cluster (a postmaster parameter; the instances must restart), then CREATE EXTENSION pg_stat_statements in each database.",
+      "database": "gateway"
+    },
+    {
+      "namespace": "cookbook",
+      "cluster": "cookbook-pg",
+      "pod": "cookbook-pg-1",
+      "instanceRole": "primary",
+      "kind": "statements_setup",
+      "severity": "warning",
+      "summary": "pg_stat_statements is not ready in database cookbook (not_created)",
+      "evidence": "state=not_created",
+      "action": "CREATE EXTENSION pg_stat_statements in this database. shared_preload_libraries already lists it, so no restart is required.",
+      "database": "cookbook"
+    },
+    {
+      "namespace": "freeidp",
+      "cluster": "freeidp-pg",
+      "pod": "freeidp-pg-1",
+      "instanceRole": "primary",
+      "kind": "statements_setup",
+      "severity": "warning",
+      "summary": "pg_stat_statements is not ready in database freeidp (not_preloaded)",
+      "evidence": "state=not_preloaded",
+      "action": "Add pg_stat_statements to shared_preload_libraries on the Cluster (a postmaster parameter; the instances must restart), then CREATE EXTENSION pg_stat_statements in each database.",
+      "database": "freeidp"
+    },
+    {
+      "namespace": "open-webui",
+      "cluster": "open-webui-pg",
+      "pod": "open-webui-pg-1",
+      "instanceRole": "replica",
+      "kind": "statements_setup",
+      "severity": "warning",
+      "summary": "pg_stat_statements is not ready in database openwebui (not_preloaded)",
+      "evidence": "state=not_preloaded",
+      "action": "Add pg_stat_statements to shared_preload_libraries on the Cluster (a postmaster parameter; the instances must restart), then CREATE EXTENSION pg_stat_statements in each database.",
+      "database": "openwebui"
+    },
+    {
+      "namespace": "open-webui",
+      "cluster": "open-webui-pg",
+      "pod": "open-webui-pg-2",
+      "instanceRole": "primary",
+      "kind": "statements_setup",
+      "severity": "warning",
+      "summary": "pg_stat_statements is not ready in database openwebui (not_installed)",
+      "evidence": "state=not_installed",
+      "action": "pg_stat_statements is not queryable. If shared_preload_libraries does not list it, add it and restart the instances, then CREATE EXTENSION pg_stat_statements. If it is already preloaded, only CREATE EXTENSION is required.",
+      "database": "openwebui"
+    },
+    {
+      "namespace": "ai-api-gateway",
+      "cluster": "rev-proxy-pg",
+      "pod": "rev-proxy-pg-1",
+      "instanceRole": "replica",
+      "kind": "xmin_horizon",
+      "severity": "warning",
+      "summary": "replication_slot rev-proxy-pg-standby holds the xmin horizon at age 4123007",
+      "evidence": "holder_kind=replication_slot holder_id=rev-proxy-pg-standby age=4123007 detail=inactive",
+      "action": "Drop the replication slot if nothing is consuming it, or advance the consumer. An inactive slot retains xmin and WAL."
+    },
+    {
+      "namespace": "ai-api-gateway",
+      "cluster": "rev-proxy-pg",
+      "pod": "rev-proxy-pg-2",
+      "instanceRole": "primary",
+      "kind": "xmin_horizon",
+      "severity": "warning",
+      "summary": "backend 611842 holds the xmin horizon at age 3988211",
+      "evidence": "holder_kind=backend holder_id=611842 age=3988211 detail=idle in transaction (aborted)",
+      "action": "Commit or roll back this backend. An idle-in-transaction session holds the xmin horizon until it ends."
+    },
+    {
+      "namespace": "freeidp",
+      "cluster": "freeidp-pg",
+      "pod": "freeidp-pg-1",
+      "instanceRole": "primary",
+      "kind": "xmin_horizon",
+      "severity": "warning",
+      "summary": "prepared 55001 holds the xmin horizon at age 6291412",
+      "evidence": "holder_kind=prepared holder_id=55001 age=6291412 detail=",
+      "action": "COMMIT PREPARED or ROLLBACK PREPARED for this transaction. A prepared transaction holds xmin until it is finished."
+    },
+    {
+      "namespace": "open-webui",
+      "cluster": "open-webui-pg",
+      "pod": "open-webui-pg-1",
+      "instanceRole": "replica",
+      "kind": "xmin_horizon",
+      "severity": "warning",
+      "summary": "hot_standby_feedback open-webui-pg-1 holds the xmin horizon at age 2210884",
+      "evidence": "holder_kind=hot_standby_feedback holder_id=open-webui-pg-1 age=2210884 detail=",
+      "action": "A replica is sending hot_standby_feedback. A long query on that replica holds vacuum on the primary until the query ends."
+    }
+  ],
+  "meta": {
+    "total": 12,
+    "truncated": false,
+    "generatedAt": "2026-11-20T09:12:00Z"
+  }
+}
