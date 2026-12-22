@@ -351,10 +351,10 @@ func TestQueryDetailWindowFallback(t *testing.T) {
 // half — the bucketing itself — and TestLatencyWithSamples covers the pair with a
 // populated histogram.
 //
-// The percentiles stay nil: pg_stat_statements has min/mean/max/stddev and no
-// distribution, and dto's doc makes nil the R3.9 fallback's answer — a store that
-// derived p95 from a mean and a stddev would render a number the source never
-// measured. Buckets is empty and not nil, for the same reason topn.go's
+// The percentiles are nil here because the histogram is empty, not because the
+// source has no distribution — dto's doc makes nil the R3.9 fallback's answer and
+// with no samples there is no rank to take. TestLatencyWithSamples below is the
+// populated half. Buckets is empty and not nil, for the same reason topn.go's
 // Recommendations is: the field has no omitempty and `null` is what a nil slice
 // marshals to, which the UI reads as missing rather than as none. Sampled is
 // false because it labels the histogram, and this one has no samples.
@@ -413,6 +413,70 @@ func TestDetailPairLatency(t *testing.T) {
 	}
 	if math.IsNaN(zero.MeanMs) || math.IsInf(zero.MeanMs, 0) {
 		t.Errorf("MeanMs = %v, want a marshalable number", zero.MeanMs)
+	}
+}
+
+// TestLatencyWithSamples is the populated half of the pair's latency panel — the
+// test TestDetailPairLatency's docblock names and, until G1, did not have.
+//
+// The row's defect was that p50Ms/p95Ms/p99Ms were declared in dto and never filled,
+// so the R3.9 fallback was the only response ever served and the with-samples half
+// had no test to notice. This is that test, and it can only pass by naming the
+// numbers: the three percentiles are the values the sample set produces, the
+// histogram's SumMs/Count replace the pair's, and the marshalled object carries the
+// three keys the no-samples half asserts are absent.
+//
+// The pair is the same one TestDetailPairLatency uses, so the two tests differ only
+// by the histogram argument — which is the point. MeanMs stays the statement mean
+// (220/22 = 10) while SumMs moves to the histogram's 22794/9, the pair of numbers
+// the shipped docblock argues for and the pair a refactor that "simplifies" MeanMs
+// to SumMs/Count would break.
+func TestLatencyWithSamples(t *testing.T) {
+	p := detailPair{
+		datname: "db1", usename: "appuser", rows: 2,
+		calls: 22, totalExecMs: 220, cpuMs: 200, ioWaitMs: 12,
+		rowsReturned: 44, sharedHit: 900, sharedRead: 3,
+		minMs: 1.5, maxMs: 41.25, stddevMs: 6.5,
+		pgMajor: 16, queryid: "1111111111", display: topnSQL,
+	}
+	v := p.latency(histogramFrom([]float64{20000, 30, 0.5, 2000, 700, 3, 30, 0.5, 30}))
+
+	if v.P50Ms == nil || v.P95Ms == nil || v.P99Ms == nil {
+		t.Fatalf("percentiles = %v/%v/%v, want all present (the histogram has nine samples)",
+			v.P50Ms, v.P95Ms, v.P99Ms)
+	}
+	if *v.P50Ms != 30 || *v.P95Ms != 20000 || *v.P99Ms != 20000 {
+		t.Errorf("percentiles = %g/%g/%g, want 30/20000/20000 (nearest rank over the sample set)",
+			*v.P50Ms, *v.P95Ms, *v.P99Ms)
+	}
+	if !v.Sampled {
+		t.Error("Sampled = false, want true (the histogram has samples)")
+	}
+	if v.SumMs != 22794 || v.Count != 9 {
+		t.Errorf("SumMs/Count = %g/%d, want 22794/9 (the histogram's, not the pair's 220/22)",
+			v.SumMs, v.Count)
+	}
+	if v.MeanMs != 10 {
+		t.Errorf("MeanMs = %g, want 10 (220/22, the statement mean; the sample mean is the biased one)",
+			v.MeanMs)
+	}
+	if v.MinMs != 1.5 || v.MaxMs != 41.25 || v.StddevMs != 6.5 {
+		t.Errorf("min/max/stddev = %v/%v/%v, want the pair's 1.5/41.25/6.5 unchanged",
+			v.MinMs, v.MaxMs, v.StddevMs)
+	}
+
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatalf("json.Marshal(latency) = %v", err)
+	}
+	// The mirror of TestDetailPairLatency's omission guard: with samples the three
+	// keys are present, and a nil pointer plus omitempty is the only way they go
+	// missing, so this is the assertion that fails if the histogram stops filling
+	// them — which is exactly what G1 was.
+	for _, kv := range []string{`"p50Ms":30`, `"p95Ms":20000`, `"p99Ms":20000`} {
+		if !strings.Contains(string(b), kv) {
+			t.Errorf("marshalled latency does not contain %s: %s", kv, b)
+		}
 	}
 }
 

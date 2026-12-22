@@ -329,12 +329,31 @@ func (s *Store) queryDetail(
 // latency is R10.7's latency panel for this pair: the four stats
 // pg_stat_statements has, plus R3.9's sampled histogram, and nothing else.
 //
-// The three percentiles stay nil. dto's doc is explicit that nil is the R3.9
-// fallback's answer ("Present only when a real distribution exists to produce them;
-// nil (absent) is the R3.9 fallback's answer and means 'render the four stats and
-// the histogram instead'"), and pg_stat_statements has min/mean/max/stddev and no
-// percentiles at all — a store that invented p95 from a mean and a stddev would
-// render a number the source never measured.
+// The three percentiles come from the histogram, and from nothing else. dto's doc
+// conditions them on "a real distribution exist[ing] to produce them", and the
+// sampled set is the only distribution this store has: pg_stat_statements has
+// min/mean/max/stddev and no percentiles at all, so a p95 derived from a mean and a
+// stddev would render a number the source never measured and the honest answer was
+// nil. That is exactly why the fields were declared and left nil for the whole of
+// Phase 6 — parity-burndown G1, the tracker's one critical row, whose defect was
+// that the fallback was the only thing ever served. Now they are filled whenever the
+// histogram has samples and stay nil (absent, through dto's omitempty) when it has
+// none, so the two answers share one branch and cannot disagree: the same
+// `h.count > 0` that decides Buckets and Sampled decides the percentiles, and the
+// derivation and the method are latency.go's, not this file's.
+//
+// Sampled stays true when the percentiles are served, which needs saying because
+// dto's own doc looks the other way: it conditions the label on the *other* case,
+// "when the percentiles above are populated from a real distribution, the histogram
+// is not sampled and the label must not appear". That sentence describes Cloud SQL,
+// where p50/p95/p99 come from the full per-execution set and the sampled histogram
+// is the fallback for a query that has no such set. Here the distribution and the
+// sample are the same rows — R3.9's histogram is "built from the `activity`
+// collector's per-session durations (R4)" — so the percentiles inherit the sampling
+// bias the label exists to warn about ("an unlabelled histogram overstates p95") and
+// clearing the label would remove the warning in the one case that needs it. Flagged
+// for A1 as the reading this implementation ships; the field's contract is unchanged
+// either way, since Sampled is a bool the store already sets.
 //
 // The histogram arrives as a parameter rather than being read here because the
 // pair is a value with no store handle: the caller does the read
@@ -367,6 +386,9 @@ func (p detailPair) latency(h latencyHistogram) dto.LatencyView {
 		MinMs:    p.minMs,
 		MaxMs:    p.maxMs,
 		StddevMs: p.stddevMs,
+		P50Ms:    h.p50Ms,
+		P95Ms:    h.p95Ms,
+		P99Ms:    h.p99Ms,
 		Sampled:  h.count > 0,
 		Buckets:  h.buckets,
 		SumMs:    p.totalExecMs,

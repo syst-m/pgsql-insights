@@ -309,7 +309,7 @@ const latencyHelp = "Sampled execution-latency distribution per statement, from 
 //
 // It returns samples, not buckets, because the bucketing is Go's job: R3.9's eight
 // labels live in LatencyBucketLe and BucketFor is the only place their ordering is
-// encoded (latency.go:64's whole argument for storing durations instead of bucket
+// encoded (latency.go:92's whole argument for storing durations instead of bucket
 // rows). Doing the bucketing in SQL would put a second copy of the label set in a
 // CASE expression — the R16.8 class latency.go names — and a query_rollup-style
 // GROUP BY on a bucket column would then disagree with the DTO's histogram for the

@@ -62,7 +62,17 @@ func (p *planTx) Rollback() error { return nil }
 // URL instead of importing it.
 func planFixtureFor(t *testing.T, raws []string) (*PlanSampler, *planTx, []planCapture) {
 	t.Helper()
-	s := NewPlanSampler(PlanConfig{Now: func() time.Time { return fixedClock }})
+	return planFixtureWithConfig(t, PlanConfig{}, raws)
+}
+
+// planFixtureWithConfig is planFixtureFor with a config, for the tests that need a
+// knob the default cannot carry — AllowAnalyzeWrite today. The clock is pinned the
+// same way, so a fixture that sets no knob is byte-identical to one built by
+// planFixtureFor and the two helpers cannot drift on anything but the config.
+func planFixtureWithConfig(t *testing.T, cfg PlanConfig, raws []string) (*PlanSampler, *planTx, []planCapture) {
+	t.Helper()
+	cfg.Now = func() time.Time { return fixedClock }
+	s := NewPlanSampler(cfg)
 	tx := &planTx{answers: map[string]planAnswer{}}
 	pcs := make([]planCapture, 0, len(raws))
 	for _, raw := range raws {
@@ -119,6 +129,18 @@ func TestPlanConfigValidAndDefaults(t *testing.T) {
 	fixed := NewPlanSampler(PlanConfig{Now: func() time.Time { return stamp }})
 	if got := fixed.Config().Now(); !got.Equal(stamp) {
 		t.Errorf("Config().Now() = %v, want %v", got, stamp)
+	}
+
+	// AllowAnalyzeWrite round-trips unchanged in both directions, which is the
+	// whole of withDefaults' contract for it: unlike PlansPerMinute there is no
+	// default to resolve, because the flag's own default (cmd/pgsi/main.go:539) is
+	// false and false is also R3.10's answer — "only for `SELECT`s unless
+	// --allow-analyze-write=true". A withDefaults that OR'd the field to true
+	// would make the collector analyze writes on a deployment that never asked.
+	for _, want := range []bool{false, true} {
+		if got := NewPlanSampler(PlanConfig{AllowAnalyzeWrite: want}).Config().AllowAnalyzeWrite; got != want {
+			t.Errorf("NewPlanSampler(AllowAnalyzeWrite:%v).Config().AllowAnalyzeWrite = %v", want, got)
+		}
 	}
 }
 
@@ -216,12 +238,24 @@ func TestPlanPickRanksSkipsAndCaps(t *testing.T) {
 
 // TestPlanSQLForIsTheTwoCapturePaths pins R3.10's (a) and (b) as SQL text: the
 // two methods, the exact statements each one sends, and the prepared-statement
-// name that is the invalidation strategy.
+// name that is the invalidation strategy — plus, since G5, the ANALYZE gate that
+// decides which capture measures and which one only plans.
+//
+// The fixtures are the ones the assertions need, not the ones the old test used:
+// the prepare_execute case is now a DELETE and the plain-explain case a SELECT,
+// because a SELECT is analyzed by default and would report MethodAnalyze, which is
+// the gate's answer and not what those two subtests are about. The gate subtest
+// covers the matrix over both statement kinds and both flag values.
 func TestPlanSQLForIsTheTwoCapturePaths(t *testing.T) {
 	s := NewPlanSampler(PlanConfig{})
 
 	t.Run("parameterized statement gets PREPARE and EXPLAIN EXECUTE", func(t *testing.T) {
-		raw := "SELECT * FROM orders WHERE id = 42"
+		// A write, so the capture is not analyzed with the flag off and the
+		// method stays the one this subtest names. The mutation record's MUT-B
+		// (planSQLFor's `if n.Params == 0` → `if true`) still fails here: the
+		// statement has a parameter, so the prepared path is the only one that can
+		// produce the generic plan R3.10's (b) demands.
+		raw := "DELETE FROM orders WHERE id = 42"
 		n := query.Normalize(raw, query.Options{})
 		if n.Params != 1 {
 			t.Fatalf("Normalize(%q).Params = %d, want 1 (the fixture's premise)", raw, n.Params)
@@ -262,13 +296,21 @@ func TestPlanSQLForIsTheTwoCapturePaths(t *testing.T) {
 	})
 
 	t.Run("statement without parameters is EXPLAINed directly", func(t *testing.T) {
+		// A SELECT, so this is also the default analyze case: the option is the
+		// G5 path and the method is the dto's analyze value, not "explain". The
+		// statement text itself is unchanged apart from the option list — the
+		// trailing semicolon trimmed, the raw text kept, no PREPARE.
 		raw := "SELECT count(*) FROM customers;"
 		n := query.Normalize(raw, query.Options{})
 		if n.Params != 0 {
 			t.Fatalf("Normalize(%q).Params = %d, want 0 (the fixture's premise)", raw, n.Params)
 		}
 		got := s.planSQLFor(raw, n)
-		want := planCapture{Method: dto.MethodExplain, Explain: "EXPLAIN (FORMAT JSON) SELECT count(*) FROM customers"}
+		want := planCapture{
+			Method:  dto.MethodAnalyze,
+			Analyze: true,
+			Explain: "EXPLAIN (FORMAT JSON, ANALYZE) SELECT count(*) FROM customers",
+		}
 		if got != want {
 			t.Errorf("planSQLFor = %+v\n            want %+v", got, want)
 		}
@@ -277,16 +319,61 @@ func TestPlanSQLForIsTheTwoCapturePaths(t *testing.T) {
 		}
 	})
 
-	t.Run("nothing in the capture path says ANALYZE", func(t *testing.T) {
-		// R3.10's prohibition: EXPLAIN ANALYZE executes the statement and is
-		// never run automatically. The check is textual because the only defence
-		// is not spelling it.
-		for _, raw := range []string{"SELECT * FROM orders WHERE id = 42", "SELECT count(*) FROM customers"} {
-			pc := s.planSQLFor(raw, query.Normalize(raw, query.Options{}))
-			for _, q := range []string{pc.Prepare, pc.Explain, pc.Deallocate} {
-				if strings.Contains(strings.ToUpper(q), "ANALYZE") {
-					t.Errorf("capture SQL %q contains ANALYZE (R3.10 forbids running it automatically)", q)
-				}
+	t.Run("a parameterless write is EXPLAINed plainly while the flag is off", func(t *testing.T) {
+		// The other half of the same shape: same single query, no ANALYZE, and the
+		// method is the plain explain one. This is the case the shipped file
+		// produced for every parameterless statement, and it is still what a
+		// deployment gets for a write until the flag is raised.
+		raw := "DELETE FROM customers"
+		got := s.planSQLFor(raw, query.Normalize(raw, query.Options{}))
+		want := planCapture{
+			Method:  dto.MethodExplain,
+			Explain: "EXPLAIN (FORMAT JSON) DELETE FROM customers",
+		}
+		if got != want {
+			t.Errorf("planSQLFor = %+v\n            want %+v", got, want)
+		}
+	})
+
+	t.Run("the ANALYZE gate", func(t *testing.T) {
+		// G5's rule as a table, mirroring the decision table internal/api/explain.go
+		// owns for the requested path: a SELECT is analyzed, everything else only
+		// with --allow-analyze-write=true. Three checks per row, because the
+		// capture carries the decision three ways and they can disagree: the
+		// Analyze field, the option inside the SQL text, and the Method value.
+		for _, tc := range []struct {
+			name      string
+			raw       string
+			allow     bool
+			wantAnaly bool
+		}{
+			{"SELECT, flag off", "SELECT * FROM orders WHERE id = 42", false, true},
+			{"SELECT, flag on", "SELECT * FROM orders WHERE id = 42", true, true},
+			{"UPDATE, flag off", "UPDATE orders SET status = 'shipped' WHERE id = 42", false, false},
+			{"UPDATE, flag on", "UPDATE orders SET status = 'shipped' WHERE id = 42", true, true},
+			// A CTE is not treated as a SELECT with the flag off: the classifier
+			// cannot tell a read-only WITH from a data-modifying one, and analyzes'
+			// docblock gives the reason. With the flag up it is analyzed with the
+			// rest of the write set.
+			{"WITH, flag off", "WITH x AS (DELETE FROM orders RETURNING *) SELECT 1", false, false},
+			{"WITH, flag on", "WITH x AS (DELETE FROM orders RETURNING *) SELECT 1", true, true},
+			// VACUUM is never captured (pick refuses it), so this row pins that the
+			// gate is the statement's kind and nothing else — planSQLFor answers the
+			// same way for a kind the sampler would have skipped.
+			{"VACUUM, flag on", "VACUUM VERBOSE t7", true, true},
+			{"VACUUM, flag off", "VACUUM VERBOSE t7", false, false},
+		} {
+			s := NewPlanSampler(PlanConfig{AllowAnalyzeWrite: tc.allow})
+			pc := s.planSQLFor(tc.raw, query.Normalize(tc.raw, query.Options{}))
+			if pc.Analyze != tc.wantAnaly {
+				t.Errorf("%s: Analyze = %v, want %v", tc.name, pc.Analyze, tc.wantAnaly)
+			}
+			if got := strings.Contains(strings.ToUpper(pc.Explain), "ANALYZE"); got != tc.wantAnaly {
+				t.Errorf("%s: Explain %q carries ANALYZE = %v, want %v", tc.name, pc.Explain, got, tc.wantAnaly)
+			}
+			if got := pc.Method == dto.MethodAnalyze; got != tc.wantAnaly {
+				t.Errorf("%s: Method = %q, want MethodAnalyze = %v (ANALYZE outranks the estimate-only methods)",
+					tc.name, pc.Method, tc.wantAnaly)
 			}
 		}
 	})
@@ -295,8 +382,14 @@ func TestPlanSQLForIsTheTwoCapturePaths(t *testing.T) {
 // TestPlanCaptureRunsTheBatchAndReturnsThePlan is the happy path for the
 // parameterized method: the exact query sequence, the savepoints around it, the
 // counted number, and every field of the sample the dto names.
+//
+// The statement is a write, which is what keeps this test on the path its name
+// describes: a write with the flag off is not analyzed, so the capture releases its
+// savepoint and reports prepare_execute. The analyzed twin — same batch, ANALYZE in
+// the EXPLAIN, ROLLBACK TO instead of RELEASE, method analyze — is
+// TestPlanCaptureAnalyzedClosesByRollback below.
 func TestPlanCaptureRunsTheBatchAndReturnsThePlan(t *testing.T) {
-	raw := "SELECT * FROM orders WHERE id = 42"
+	raw := "DELETE FROM orders WHERE id = 42"
 	s, tx, pcs := planFixtureFor(t, []string{raw})
 	pc := pcs[0]
 
@@ -343,22 +436,86 @@ func TestPlanCaptureRunsTheBatchAndReturnsThePlan(t *testing.T) {
 	}
 }
 
+// TestPlanCaptureAnalyzedClosesByRollback is G5's write-safety rule: a capture that
+// ran ANALYZE executed the statement, so the savepoint is rolled back instead of
+// released and the round's COMMIT cannot persist a statement the collector only went
+// to look at.
+//
+// Both kinds are covered because it is one rule, not two. For the SELECT — analyzed
+// by default, flag off — the rollback is the no-op the release would have been, and
+// pinning it is what stops a future "optimisation" that releases when Analyze is
+// false and forgets the other half. For the analyzed write (flag on) the rollback is
+// the entire reason the flag is safe to raise: the alternative is a collector that
+// inserts a row every time it samples an INSERT. The failure path already rolled
+// back for the transaction-abort reason; this is the success path learning the rule.
+func TestPlanCaptureAnalyzedClosesByRollback(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		raw  string
+		cfg  PlanConfig
+	}{
+		{"SELECT, flag off", "SELECT * FROM orders WHERE id = 42", PlanConfig{}},
+		{"DELETE, flag on", "DELETE FROM orders WHERE id = 42", PlanConfig{AllowAnalyzeWrite: true}},
+	} {
+		s, tx, pcs := planFixtureWithConfig(t, tc.cfg, []string{tc.raw})
+		pc := pcs[0]
+		if !pc.Analyze {
+			t.Fatalf("%s: fixture capture is not analyzed, the row's premise is wrong", tc.name)
+		}
+		got, issued, err := s.capture(context.Background(), tx, tc.raw, query.Normalize(tc.raw, query.Options{}))
+		if err != nil {
+			t.Fatalf("%s: capture: %v", tc.name, err)
+		}
+		want := []string{savepointSQL}
+		if pc.Prepare != "" {
+			want = append(want, pc.Prepare)
+		}
+		want = append(want, pc.Explain)
+		if pc.Deallocate != "" {
+			want = append(want, pc.Deallocate)
+		}
+		want = append(want, rollbackSavepointSQL)
+		if !reflect.DeepEqual(tx.queries, want) {
+			t.Errorf("%s: queries =\n%v\nwant\n%v", tc.name, tx.queries, want)
+		}
+		if strings.Contains(strings.Join(tx.queries, "\n"), releaseSavepointSQL) {
+			t.Errorf("%s: RELEASE ran on an analyzed capture; the executed statement must be rolled back", tc.name)
+		}
+		if got == nil {
+			t.Fatalf("%s: capture returned a nil sample with no error", tc.name)
+		}
+		if got.Method != dto.MethodAnalyze {
+			t.Errorf("%s: Method = %q, want %q", tc.name, got.Method, dto.MethodAnalyze)
+		}
+		if issued != pc.queryCount() {
+			t.Errorf("%s: issued = %d, want the capture's priced %d", tc.name, issued, pc.queryCount())
+		}
+	}
+}
+
 // TestPlanCapturePermissionDeniedIsAStateNotAFailure is R3.10's (c): the
 // pg_monitor-only case produces a sample and no error, and the savepoint it rolls
 // back to is what keeps the round's transaction alive.
 func TestPlanCapturePermissionDeniedIsAStateNotAFailure(t *testing.T) {
 	raw := "SELECT * FROM orders WHERE id = 42"
 	n := query.Normalize(raw, query.Options{})
-	name := "pgsi_" + query.Fingerprint(n.Template)[:16]
 	pqErr := errors.New("pq: permission denied for table orders")
 
+	// The answer keys come from planSQLFor, not from a hand-written string. G5
+	// moved the text this test has to answer — a SELECT is analyzed now, so the
+	// EXPLAIN carries ANALYZE and the method is analyze, not prepare_execute — and
+	// a key derived from the sampler is the one that cannot go stale a second time.
+	// The cost is that the fixture's shape (which query fails) is still this test's
+	// choice, which is the part it is actually about.
+	s := NewPlanSampler(PlanConfig{Now: func() time.Time { return fixedClock }})
+	pc := s.planSQLFor(raw, n)
+
 	tx := &planTx{answers: map[string]planAnswer{
-		"PREPARE " + name + " AS " + n.Template: {},
+		pc.Prepare: {},
 		// The EXPLAIN is the query that fails: the role can read
 		// pg_stat_statements (R12.4's pg_monitor grant) but not `orders`.
-		"EXPLAIN (FORMAT JSON) EXECUTE " + name + "(NULL)": {err: pqErr},
+		pc.Explain: {err: pqErr},
 	}}
-	s := NewPlanSampler(PlanConfig{Now: func() time.Time { return fixedClock }})
 
 	got, issued, err := s.capture(context.Background(), tx, raw, n)
 	if err != nil {
@@ -376,8 +533,13 @@ func TestPlanCapturePermissionDeniedIsAStateNotAFailure(t *testing.T) {
 	if len(got.PlanJSON) != 0 {
 		t.Errorf("PlanJSON = %s, want empty (there is no plan to report)", got.PlanJSON)
 	}
-	if got.Method != dto.MethodPrepareExecute {
-		t.Errorf("Method = %q, want %q (the capture that was attempted)", got.Method, dto.MethodPrepareExecute)
+	// The method names the capture that was attempted, and since G5 that is the
+	// analyzed one: the statement is a SELECT, so the EXPLAIN carried ANALYZE and
+	// analyze outranks prepare_execute. The two are not in conflict — the method
+	// field's contract is about what the plan contains, and the prepared-statement
+	// name it would have used is still the invalidation strategy under test.
+	if got.Method != dto.MethodAnalyze {
+		t.Errorf("Method = %q, want %q (the capture that was attempted is the analyzed SELECT)", got.Method, dto.MethodAnalyze)
 	}
 	// Two queries were issued before the failure (PREPARE, EXPLAIN); DEALLOCATE
 	// never ran, so the count is 2 and not the batch's planned 3.
@@ -386,8 +548,7 @@ func TestPlanCapturePermissionDeniedIsAStateNotAFailure(t *testing.T) {
 	}
 	// The rollback is the whole reason (c) is survivable: without it the round's
 	// transaction is aborted and every later query — and the COMMIT — fails.
-	want := []string{savepointSQL, "PREPARE " + name + " AS " + n.Template,
-		"EXPLAIN (FORMAT JSON) EXECUTE " + name + "(NULL)", rollbackSavepointSQL}
+	want := []string{savepointSQL, pc.Prepare, pc.Explain, rollbackSavepointSQL}
 	if !reflect.DeepEqual(tx.queries, want) {
 		t.Errorf("queries =\n%v\nwant\n%v", tx.queries, want)
 	}
@@ -403,10 +564,13 @@ func TestPlanCapturePropagatesOtherErrors(t *testing.T) {
 	raw := "SELECT count(*) FROM customers"
 	n := query.Normalize(raw, query.Options{})
 	bad := errors.New("pq: connection reset by peer")
-	tx := &planTx{answers: map[string]planAnswer{
-		"EXPLAIN (FORMAT JSON) " + raw: {err: bad},
-	}}
 	s := NewPlanSampler(PlanConfig{})
+	// Keyed on the sampler's own SQL, which for a SELECT now carries ANALYZE; the
+	// test is about which errors become samples and which stay errors, and the key
+	// should not be a second copy of a string the sampler owns.
+	tx := &planTx{answers: map[string]planAnswer{
+		s.planSQLFor(raw, n).Explain: {err: bad},
+	}}
 	got, issued, err := s.capture(context.Background(), tx, raw, n)
 	if !errors.Is(err, bad) {
 		t.Fatalf("err = %v, want the underlying error %v", err, bad)
@@ -424,6 +588,10 @@ func TestPlanCapturePropagatesOtherErrors(t *testing.T) {
 func TestPlanCaptureRejectsAnUnusablePlanJSON(t *testing.T) {
 	raw := "SELECT count(*) FROM customers"
 	n := query.Normalize(raw, query.Options{})
+	s := NewPlanSampler(PlanConfig{})
+	// One key for four fixtures, taken from the sampler so the analyzed text a
+	// SELECT now gets cannot drift away from what the fixture answers.
+	pc := s.planSQLFor(raw, n)
 	for name, rows := range map[string][]Row{
 		"no rows":      nil,
 		"empty cell":   {{planJSONColumn: "  "}},
@@ -431,8 +599,8 @@ func TestPlanCaptureRejectsAnUnusablePlanJSON(t *testing.T) {
 		"wrong column": {{"QUERY PLAN ": "[]"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			tx := &planTx{answers: map[string]planAnswer{"EXPLAIN (FORMAT JSON) " + raw: {rows: rows}}}
-			got, issued, err := NewPlanSampler(PlanConfig{}).capture(context.Background(), tx, raw, n)
+			tx := &planTx{answers: map[string]planAnswer{pc.Explain: {rows: rows}}}
+			got, issued, err := s.capture(context.Background(), tx, raw, n)
 			if !errors.Is(err, errNoPlanJSON) {
 				t.Fatalf("err = %v, want errNoPlanJSON", err)
 			}
@@ -618,8 +786,12 @@ func TestStatementsAttachPlansToTheirRows(t *testing.T) {
 	if row.Plan == nil {
 		t.Fatal("row.Plan is nil, want the captured plan")
 	}
-	if row.Plan.Method != dto.MethodPrepareExecute {
-		t.Errorf("row.Plan.Method = %q, want %q", row.Plan.Method, dto.MethodPrepareExecute)
+	// The fixture statement is a SELECT, so since G5 the capture that produced this
+	// row is the analyzed one and analyze outranks prepare_execute — the method
+	// names what the plan contains, and this row's plan came from an ANALYZE. The
+	// prepare_execute text itself is pinned by TestPlanSQLForIsTheTwoCapturePaths.
+	if row.Plan.Method != dto.MethodAnalyze {
+		t.Errorf("row.Plan.Method = %q, want %q", row.Plan.Method, dto.MethodAnalyze)
 	}
 	if row.Plan.SQL != raw {
 		t.Errorf("row.Plan.SQL = %q, want %q", row.Plan.SQL, raw)

@@ -26,7 +26,7 @@ import "testing"
 // The cross-package assertion — that dto.EventView's json tags are exactly
 // collector.Event's field names, which is the actual R16.8 risk this DTO carries —
 // is in internal/api/events_test.go, which can import internal/collector without
-// a cycle (server.go:41 already does). It cannot live here: collector/plans.go:68
+// a cycle (server.go:41 already does). It cannot live here: collector/plans.go:89
 // imports this package, so a dto test importing collector is an import cycle in the
 // test binary.
 const eventsPath = "../../../testdata/api/events.json"

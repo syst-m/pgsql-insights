@@ -36,9 +36,23 @@ package collector
 //     with no error.
 //   - the prohibition — "`EXPLAIN ANALYZE` is **never** run automatically (it
 //     executes the statement); it is available on explicit user request, and only
-//     for `SELECT`s unless `--allow-analyze-write=true`" → nothing in this file
-//     spells ANALYZE. The dto's MethodAnalyze is that on-request path (R8.2's API
-//     surface); this capture produces MethodExplain and MethodPrepareExecute only.
+//     for `SELECT`s unless `--allow-analyze-write=true`" → PlanConfig.
+//     AllowAnalyzeWrite and planSQLFor's analyzeOptions. The sentence has two
+//     halves and they are gated in two places: the *explicit user request* is
+//     R8.2's `/explain` route, whose decision table internal/api/explain.go owns
+//     and this file mirrors, and the *automatic* capture is this sampler's own
+//     initiative. The file used to answer the second half with "nothing in this
+//     file spells ANALYZE" — parity-burndown G5 — which left every captured plan a
+//     planner estimate with no measured per-operation latency, so the
+//     estimated-versus-actual comparison that is the point of query decomposition
+//     was impossible and GCP's `auto_explain`/`log_analyze` counterpart had no
+//     equivalent here. Now a `SELECT` is captured with ANALYZE on every round (the
+//     statement executes, and a SELECT's execution has nothing to protect), and a
+//     write is captured with ANALYZE only when AllowAnalyzeWrite is true — the
+//     spec's own condition, spelled by the flag `2b8cf35` already ships rather than
+//     by a second switch. Whenever ANALYZE ran the capture's savepoint is rolled
+//     back instead of released, so a write the collector only meant to observe is
+//     never committed by the round's COMMIT.
 //
 // R13.1's budget (requirements.md:266) is why the shape is this narrow. D20's
 // ruling is that the reported field counts "queries issued, not transaction
@@ -49,6 +63,13 @@ package collector
 //	                              only when the round has a parameterized capture
 //	1 per zero-parameter capture  EXPLAIN (FORMAT JSON) <raw>
 //	3 per parameterized capture   PREPARE + EXPLAIN EXECUTE + DEALLOCATE
+//
+// ANALYZE adds nothing to this table. It is an option inside the EXPLAIN the row
+// already counts — `EXPLAIN (FORMAT JSON, ANALYZE) …`, not a statement of its own —
+// so G5's capture path issues the same 1 or 3 queries as the estimate-only path it
+// replaces and the worst case stays 5×3+1. What it costs is execution time, the
+// statement runs, which is exactly what R3.10's prohibition names and the reason
+// the gate exists rather than a flag that turns the whole feature on.
 //
 // At the default cap of 5 the worst case is 5×3+1 = 16. The round A1 measured at
 // cmd/pgsi/budget_test.go (194aaa9) is 23, so the worst case lands at 39 < 40;
@@ -146,6 +167,26 @@ type PlanConfig struct {
 	// gives the collector, so a plan and the row it belongs to are stamped by one
 	// clock. Nil selects time.Now.
 	Now func() time.Time
+
+	// AllowAnalyzeWrite is R3.10's `--allow-analyze-write` as the spec words it:
+	// EXPLAIN ANALYZE runs "only for `SELECT`s unless
+	// `--allow-analyze-write=true`". False — the shipped default, and the flag's
+	// default at cmd/pgsi/main.go:539 — limits the automatic ANALYZE to SELECTs;
+	// true lets every explainable statement the round captures be analyzed.
+	//
+	// It is a field on the sampler's config and not a second flag because the flag
+	// already exists: 2b8cf35 added --allow-analyze-write and cmd/pgsi threads it
+	// into api.Config (main.go:656) for R8.2's /explain route, and G5's defect was
+	// that the collector half of the same sentence had nothing to read. A
+	// deployment that sets the flag for the route and not for the collector gets
+	// two answers to one spec sentence, which is R16.8's contract-exists-twice
+	// shape; threading the one value here is the fix.
+	//
+	// The value is a plain bool rather than a *bool because the flag's own answer
+	// is a bool with a false default (main.go:539), and false is the correct zero:
+	// unlike PlansPerMinute, where zero means "unset, use 5", zero here means "off"
+	// and is the value the spec defaults to, so there is no third state to encode.
+	AllowAnalyzeWrite bool
 }
 
 // withDefaults resolves every zero in one place, the way SQLConfig does.
@@ -343,6 +384,14 @@ type planCapture struct {
 	Explain string
 	// Deallocate is the DEALLOCATE statement, empty on the plain-EXPLAIN path.
 	Deallocate string
+	// Analyze records that Explain carries the ANALYZE option, which is the fact
+	// capture needs to decide what to do with the savepoint: ANALYZE executes the
+	// statement, so the capture's work has to be undone rather than committed.
+	//
+	// It is a field and not a re-parse of Explain because the two answers come from
+	// one decision (planSQLFor) and capture must not re-derive a string it was
+	// handed — the same reason Method is a field.
+	Analyze bool
 }
 
 // queryCount is the number of counted round-trips this capture issues, which is
@@ -361,7 +410,11 @@ func (pc planCapture) queryCount() int {
 
 // planSQLFor picks R3.10's two capture paths from the statement's parameter
 // count, which is Normalized.Params — the field the normalizer documents as
-// existing because "R3.10 needs it".
+// existing because "R3.10 needs it" — and puts ANALYZE on whichever one it picks,
+// on the axis analyzes decides. The two axes are orthogonal and the function is
+// where they meet: the parameter count chooses between EXPLAINing the raw text and
+// PREPAREing the template, and the statement's kind chooses whether the EXPLAIN
+// measures or only plans.
 //
 // With no parameters the raw text is EXPLAINed directly (R3.10's (a): the plan's
 // subject is the first-seen raw text, not the template). A parameterless
@@ -375,11 +428,68 @@ func (pc planCapture) queryCount() int {
 // value that is type-compatible with every parameter Postgres infers and the one
 // that cannot bias a plan toward a value (Postgres does not use parameter values
 // in a generic plan).
+// analyzes reports whether this sampler puts ANALYZE on a statement's capture.
+//
+// R3.10's condition is the statement's kind, so the answer comes from the same
+// classifier explainable uses rather than from a second keyword reader: a SELECT is
+// analyzed on every round — executing it is what GCP's auto_explain with
+// log_analyze does, and a SELECT's execution has nothing to undo — and every other
+// kind is analyzed only when AllowAnalyzeWrite says the deployment accepts that the
+// collector executes the statements it samples.
+//
+// "WITH" is not treated as a SELECT even though `WITH … SELECT` usually is one,
+// because the classifier cannot tell a read-only CTE from a data-modifying one
+// (`WITH x AS (INSERT … RETURNING *) SELECT 1` is a write) and the safe side of a
+// prohibition whose entire subject is not executing statements by accident is to
+// not execute the ones it cannot name. With the flag up the distinction disappears
+// and WITH is analyzed with the rest of the write set.
+func (s *PlanSampler) analyzes(raw string) bool {
+	if queryTypeFrom(raw) == "SELECT" {
+		return true
+	}
+	return s.cfg.AllowAnalyzeWrite
+}
+
 func (s *PlanSampler) planSQLFor(raw string, n query.Normalized) planCapture {
+	analyze := s.analyzes(raw)
+
+	// The option list, built once for both capture paths so an analyzed
+	// parameterized capture reads `EXPLAIN (FORMAT JSON, ANALYZE) EXECUTE …` and
+	// an analyzed plain one reads `EXPLAIN (FORMAT JSON, ANALYZE) <raw>`. The
+	// option is inside the statement the budget table already counts, which is why
+	// G5 costs no extra query.
+	opts := "FORMAT JSON"
+	if analyze {
+		opts = "FORMAT JSON, ANALYZE"
+	}
+
+	// Method names how the plan was obtained, and ANALYZE outranks the two
+	// estimate-only methods: a parameterized analyzed capture reports
+	// MethodAnalyze, not MethodPrepareExecute. The dto's enum cannot say "prepared
+	// *and* analyzed", and the field's documented purpose (PlanSampleView's
+	// docblock: the methods exist so "the automatic and the requested cases are
+	// distinguishable in the list") is about what the plan contains — measured
+	// timings or planner estimates — which is the half ANALYZE decides.
+	// PREPARE/EXECUTE only chooses which plan is described, generic or custom.
+	//
+	// Flagged to A1, whose file this is: MethodAnalyze's own doc ends "A sample with
+	// that method was asked for; nothing in Phase 3 produces it without a user
+	// asking", and the collector now produces it without a user asking. The sentence
+	// needs the same edit the header's prohibition bullet got; the value and the
+	// wire format do not.
+	method := dto.MethodExplain
+	switch {
+	case analyze:
+		method = dto.MethodAnalyze
+	case n.Params > 0:
+		method = dto.MethodPrepareExecute
+	}
+
 	if n.Params == 0 {
 		return planCapture{
-			Method:  dto.MethodExplain,
-			Explain: "EXPLAIN (FORMAT JSON) " + strings.TrimRight(strings.TrimSpace(raw), ";"),
+			Method:  method,
+			Analyze: analyze,
+			Explain: "EXPLAIN (" + opts + ") " + strings.TrimRight(strings.TrimSpace(raw), ";"),
 		}
 	}
 	name := prepareName(n.Template)
@@ -388,9 +498,10 @@ func (s *PlanSampler) planSQLFor(raw string, n query.Normalized) planCapture {
 		args[i] = "NULL"
 	}
 	return planCapture{
-		Method:     dto.MethodPrepareExecute,
+		Method:     method,
+		Analyze:    analyze,
 		Prepare:    "PREPARE " + name + " AS " + n.Template,
-		Explain:    "EXPLAIN (FORMAT JSON) EXECUTE " + name + "(" + strings.Join(args, ", ") + ")",
+		Explain:    "EXPLAIN (" + opts + ") EXECUTE " + name + "(" + strings.Join(args, ", ") + ")",
 		Deallocate: "DEALLOCATE " + name,
 	}
 }
@@ -430,6 +541,12 @@ func prepareName(text string) string {
 // report `unavailable (insufficient table privileges)` as a state, not as a
 // per-query failure" — and the caller's job is to attach a sample to a row, which
 // it can do for both of the first two.
+//
+// The savepoint's closing statement is the last decision in the body rather than a
+// constant: released for an estimate-only capture, rolled back for an analyzed one,
+// because ANALYZE executes the statement and a round that samples a write must not
+// commit it. The failure path already rolled back for the same reason; this is the
+// success path learning the rule exists.
 func (s *PlanSampler) capture(ctx context.Context, tx Tx, raw string, n query.Normalized) (*dto.PlanSampleView, int, error) {
 	pc := s.planSQLFor(raw, n)
 
@@ -474,7 +591,18 @@ func (s *PlanSampler) capture(ctx context.Context, tx Tx, raw string, n query.No
 			return s.failed(pc, raw, err, issued)
 		}
 	}
-	if _, err := tx.Query(ctx, releaseSavepointSQL); err != nil {
+	// Close the capture. A capture that ran ANALYZE executed the statement, so its
+	// savepoint is rolled back instead of released: on a write that is what keeps
+	// the collector from committing rows it only meant to sample — the round's
+	// COMMIT would otherwise persist every analyzed INSERT it captured — and on a
+	// SELECT the rollback is the no-op the release would have been. One rule for
+	// both, read off the field planSQLFor set rather than re-derived from the SQL,
+	// and the plan is already in `rows`, so rolling back cannot cost it.
+	closeSQL := releaseSavepointSQL
+	if pc.Analyze {
+		closeSQL = rollbackSavepointSQL
+	}
+	if _, err := tx.Query(ctx, closeSQL); err != nil {
 		return nil, issued, err
 	}
 

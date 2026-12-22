@@ -158,7 +158,125 @@ func TestHistogramFrom(t *testing.T) {
 		if e.count != 0 || e.sumMs != 0 {
 			t.Errorf("histogramFrom(%v) = %g ms over %d, want 0/0", empty, e.sumMs, e.count)
 		}
+		// The same branch answers for the three percentiles: no samples means nil,
+		// which dto's omitempty renders as an absent key — the R3.9 fallback, not a
+		// measured zero. TestDetailPairLatency asserts the rendering of this value.
+		if e.p50Ms != nil || e.p95Ms != nil || e.p99Ms != nil {
+			t.Errorf("histogramFrom(%v) percentiles = %v/%v/%v, want all nil",
+				empty, e.p50Ms, e.p95Ms, e.p99Ms)
+		}
 	}
+}
+
+// TestPercentilesFromKnownDistributions is G1's arithmetic test.
+//
+// The row's defect was that the three dto percentiles were declared and never
+// filled, so a test that only asserted "they are no longer nil" would pass on a
+// histogram returning 0 for all three. Every case states the expected number and
+// the rule that produces it — nearest-rank, rank = ceil(p·n), index = rank − 1 —
+// so an off-by-one index, a percentile taken from the bucket edges instead of the
+// samples, or a p95 computed where the p50 belongs all fail with a number.
+//
+// The 1..100 set is the spine: with n = 100 the rank of p95 is 95 by definition, so
+// the expected value is the number 95 and no rounding convention can hide behind a
+// plausible total. The rest of the table is where p·n is not an integer (n = 9, the
+// set TestHistogramFrom buckets above, so the two tests read one fixture), where the
+// set has one sample — the median of one measurement is that measurement, which is
+// the answer interpolation cannot give because it has no second point — two, all
+// four in one bucket, and a set whose top sample lands in +Inf, the shape a real
+// sample has once a 40 s query is in it.
+//
+// The second assertion is the property the method exists for: every returned
+// percentile is a member of the input set. An interpolated p95 between the 95th and
+// 96th samples of the 1..100 set would be 95.05 — a duration no session ever had,
+// which is what the shipped docblock objected to and what this loop makes
+// unrepresentable.
+func TestPercentilesFromKnownDistributions(t *testing.T) {
+	hundred := make([]float64, 100)
+	for i := range hundred {
+		hundred[i] = float64(i + 1)
+	}
+
+	for _, tc := range []struct {
+		name          string
+		durations     []float64
+		p50, p95, p99 float64
+	}{
+		{"one sample", []float64{7}, 7, 7, 7},
+		{"two samples, unsorted input", []float64{20, 10}, 10, 20, 20},
+		{"TestHistogramFrom's fixture", []float64{20000, 30, 0.5, 2000, 700, 3, 30, 0.5, 30}, 30, 20000, 20000},
+		{"four samples inside one bucket", []float64{3, 3, 3, 3}, 3, 3, 3},
+		{"top sample in the +Inf bucket", []float64{1, 2, 3, 40000}, 2, 40000, 40000},
+		{"1..100", hundred, 50, 95, 99},
+	} {
+		h := histogramFrom(tc.durations)
+		for _, pc := range []struct {
+			label string
+			got   *float64
+			want  float64
+		}{
+			{"p50", h.p50Ms, tc.p50},
+			{"p95", h.p95Ms, tc.p95},
+			{"p99", h.p99Ms, tc.p99},
+		} {
+			if pc.got == nil {
+				t.Errorf("%s: %s is nil, want %g", tc.name, pc.label, pc.want)
+				continue
+			}
+			if *pc.got != pc.want {
+				t.Errorf("%s: %s = %g, want %g", tc.name, pc.label, *pc.got, pc.want)
+			}
+			if !containsFloat(tc.durations, *pc.got) {
+				t.Errorf("%s: %s = %g is not one of the sampled durations %v (nearest-rank never invents a value)",
+					tc.name, pc.label, *pc.got, tc.durations)
+			}
+		}
+	}
+}
+
+// TestPercentileIsTheNearestRank tests the helper directly, at the ranks the
+// histogram's three call sites cannot reach.
+//
+// histogramFrom only ever asks for p ∈ {0.50, 0.95, 0.99}; the helper's contract is
+// every p in (0, 1] over a non-empty slice, and the two ends are where a clamp is
+// either present or missing. p→0 must answer the minimum rather than index −1 (the
+// panic Go would raise) and p→1 the maximum rather than index n. The naive index
+// `int(p·n)` is right exactly when p·n is not an integer and one too high when it
+// is — n=9 at p=1.0 asks for index 9 and panics, n=10 at p=0.5 would answer the 6th
+// sample for the 5th — and the table includes p=1.00, the case that panics without
+// the clamp.
+func TestPercentileIsTheNearestRank(t *testing.T) {
+	sorted := []float64{1, 2, 3, 4, 5, 6, 7, 8, 9}
+	for _, tc := range []struct {
+		p    float64
+		want float64
+	}{
+		{0.01, 1}, {0.10, 1}, {0.25, 3}, {0.50, 5}, {0.75, 7},
+		{0.90, 9}, {0.95, 9}, {0.99, 9}, {1.00, 9},
+	} {
+		got := percentile(sorted, tc.p)
+		if got == nil {
+			t.Errorf("percentile(1..9, %g) = nil, want %g", tc.p, tc.want)
+			continue
+		}
+		if *got != tc.want {
+			t.Errorf("percentile(1..9, %g) = %g, want %g", tc.p, *got, tc.want)
+		}
+	}
+	if p := percentile(nil, 0.5); p != nil {
+		t.Errorf("percentile(nil, 0.5) = %v, want nil (no samples is not a measured 0)", *p)
+	}
+}
+
+// containsFloat is the membership check the percentile test needs; the store has no
+// generic helper for it and slices.Contains would need the import for one call site.
+func containsFloat(xs []float64, v float64) bool {
+	for _, x := range xs {
+		if x == v {
+			return true
+		}
+	}
+	return false
 }
 
 // TestLatencySampleValidate is the write gate.
@@ -340,6 +458,19 @@ func TestQueryDetailServesHistogram(t *testing.T) {
 		t.Errorf("Latency.MeanMs = %g, want 10 (220/22, the statement mean; the histogram's own mean is the biased one)",
 			d.Latency.MeanMs)
 	}
+	// The served percentiles, from the two rows the fixture wrote. Over two samples
+	// the nearest rank for p50 is the lower one (rank = ceil(0.5·2) = 1) and for
+	// p95/p99 the upper (ceil(1.9) = ceil(1.98) = 2), which is the smallest case
+	// where the three answers differ — a single value for all three, or a mean, is
+	// the failure this pins down.
+	if d.Latency.P50Ms == nil || d.Latency.P95Ms == nil || d.Latency.P99Ms == nil {
+		t.Fatalf("Latency percentiles = %v/%v/%v, want all present (the pair has two samples)",
+			d.Latency.P50Ms, d.Latency.P95Ms, d.Latency.P99Ms)
+	}
+	if *d.Latency.P50Ms != 3 || *d.Latency.P95Ms != 20000 || *d.Latency.P99Ms != 20000 {
+		t.Errorf("Latency percentiles = %g/%g/%g, want 3/20000/20000",
+			*d.Latency.P50Ms, *d.Latency.P95Ms, *d.Latency.P99Ms)
+	}
 	// The db2 page gets db2's one sample, not db1's two.
 	d2, err := s.queryDetail(ctx, "prod", "pg", fp, "db2", "")
 	if err != nil {
@@ -354,6 +485,10 @@ func TestQueryDetailServesHistogram(t *testing.T) {
 	if d2.Latency.SumMs != 50 || d2.Latency.Count != 5 {
 		t.Errorf("db2 Latency.SumMs/Count = %g/%d, want 50/5 (the pair's own counters)",
 			d2.Latency.SumMs, d2.Latency.Count)
+	}
+	if d2.Latency.P50Ms != nil || d2.Latency.P95Ms != nil || d2.Latency.P99Ms != nil {
+		t.Errorf("db2 Latency percentiles = %v/%v/%v, want all nil (no samples for that pair)",
+			d2.Latency.P50Ms, d2.Latency.P95Ms, d2.Latency.P99Ms)
 	}
 }
 

@@ -144,7 +144,7 @@ ORDER BY pod, bucket`
 // recognises (dto.IsMetricFamily — the same call system_metric.go:194 makes
 // before it ever reaches a source, so a store that accepted a fifteenth name would
 // write rows no route can ask for); namespace and cluster are the two every write
-// path validates on their own (sink.go's Publish, latency.go:243); and pod is
+// path validates on their own (sink.go's Publish, latency.go:334); and pod is
 // required here because R9.3's base set names it and this table's PK is the
 // triple, even though the DTO's tag makes it omitempty for the aggregate-shaped
 // case that sibling has and this route does not.

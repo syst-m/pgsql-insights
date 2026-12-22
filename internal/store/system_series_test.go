@@ -91,7 +91,7 @@ func fixtureSeries() []dto.SystemMetricSeries {
 //
 // The assertions are the fixture's, field by field: the label set on each series,
 // the two values per populated pod, their order, and the empty third entry's
-// presence. Points are compared through rfc3339 (detail_test.go:819) rather than
+// presence. Points are compared through rfc3339 (detail_test.go:883) rather than
 // as time.Time values because R10.21's wire format is the thing under test here
 // and time.Time's equality is location-sensitive in a way the wire is not.
 func TestPutSystemSeriesRoundTrip(t *testing.T) {

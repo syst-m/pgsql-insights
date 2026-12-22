@@ -46,11 +46,39 @@
 // the session's own identity, the activity collector already returns it, and
 // naming it in the key means two concurrent executions produce two durations instead
 // of one surviving at random.
+//
+// # The three percentiles, and why they are computed here
+//
+// dto.LatencyView declares p50Ms/p95Ms/p99Ms and documents the condition for
+// serving them: "Present only when a real distribution exists to produce them; nil
+// (absent) is the R3.9 fallback's answer". For the whole of Phase 6 the fallback
+// was the only thing ever served — the fields were declared and left nil on every
+// response, which is parity-burndown G1, the tracker's one critical row. They are
+// computed here now, from the same durations the buckets are built from, because
+// that is the only source that satisfies the sentence: the four stats are a mean
+// and a spread, not a distribution, and the eight buckets are a quantisation of
+// this same slice. Storing the duration rather than the bucket count is what makes
+// the answer available at all — a (identity, bucket) row set could answer "how
+// many at or below 100 ms" but never "what did the 95th percentile session
+// actually take".
+//
+// The method is nearest-rank, not interpolation. Interpolating between neighbours
+// — what Prometheus' histogram_quantile does over its own buckets — returns a
+// duration no session ever had, which is the same objection the shipped docblock
+// raised against deriving p95 from a mean and a stddev: the panel must not render a
+// number the source never measured. Nearest-rank answers with a measured value, the
+// sample at rank ceil(p·n) of the ascending set. It costs one sort over the
+// samples the read already materialises — the bucketing itself needs none, it walks
+// the labels and counts into a map — and the sorted copy is computed once here and
+// shared by all three, so the panel pays for it once per query detail page rather
+// than once per percentile.
 package store
 
 import (
 	"context"
 	"fmt"
+	"math"
+	"sort"
 	"strconv"
 	"time"
 
@@ -148,6 +176,19 @@ type latencyHistogram struct {
 	buckets []dto.HistogramBucket
 	sumMs   float64
 	count   int64
+
+	// The three percentiles dto.LatencyView declares, taken from the same sorted
+	// set the buckets are prefix-summed from. Pointers, because the dto fields are
+	// `*float64` with omitempty: nil marshals to the key being absent, which is the
+	// R3.9 fallback's answer and the only correct rendering when there are no
+	// samples — a p50 of 0 would claim a measured 0 ms, and R3.14 keeps "we have
+	// not measured this" and "the answer is zero" apart.
+	//
+	// They are set exactly when count > 0, so the histogram cannot serve percentiles
+	// it has no buckets for, or buckets it has no percentiles for.
+	p50Ms *float64
+	p95Ms *float64
+	p99Ms *float64
 }
 
 // histogramFrom buckets a set of sampled durations into R3.9's histogram.
@@ -159,16 +200,32 @@ type latencyHistogram struct {
 // and then prefix-sums, which is one pass over the samples plus one over the
 // labels, rather than a nested loop over both.
 //
+// The three percentiles are taken from the same input, so the function that owns
+// the shape owns them too: a caller cannot get a histogram with buckets and no
+// percentiles, or the reverse, which is the state the shipped version of this file
+// lived in for the whole of Phase 6 (G1) — the dto fields existed and nothing ever
+// filled them.
+//
 // An empty input yields an empty bucket list and a zero count, and that is the
 // answer-not-available case rather than a histogram of nothing: R3.14's rule that
 // "we have not measured this" and "the answer is zero" are different answers,
 // applied to the histogram. A store that has never run the activity collector
 // renders no buckets; one that has, and measured a query no longer running,
-// renders nine buckets with zero in each.
+// renders nine buckets with zero in each. The percentiles stay nil in exactly that
+// branch — three absent keys, which is what dto's omitempty makes of a nil pointer
+// and the R3.9 fallback's documented answer.
 func histogramFrom(durations []float64) latencyHistogram {
 	if len(durations) == 0 {
 		return latencyHistogram{buckets: []dto.HistogramBucket{}}
 	}
+
+	// The sorted copy the three percentiles are taken from. A copy, not an in-place
+	// sort: the caller's slice arrives in latencyDurations' order (pod, pid,
+	// sampled_at) and sorting it here would reorder a value the caller still holds,
+	// for a reason that belongs to this function and not to the read.
+	sorted := make([]float64, len(durations))
+	copy(sorted, durations)
+	sort.Float64s(sorted)
 
 	// One pass to count per exact bucket. The +Inf member is not in
 	// LatencyBucketLe — it is the overflow bucket R9.13 counts as `_count` — so
@@ -199,7 +256,41 @@ func histogramFrom(durations []float64) latencyHistogram {
 	running += counts["+Inf"]
 	buckets = append(buckets, dto.HistogramBucket{Le: "+Inf", Count: running})
 
-	return latencyHistogram{buckets: buckets, sumMs: sum, count: int64(len(durations))}
+	return latencyHistogram{
+		buckets: buckets,
+		sumMs:   sum,
+		count:   int64(len(durations)),
+		p50Ms:   percentile(sorted, 0.50),
+		p95Ms:   percentile(sorted, 0.95),
+		p99Ms:   percentile(sorted, 0.99),
+	}
+}
+
+// percentile returns the p-th percentile of an ascending slice by the nearest-rank
+// method: the first sample whose rank reaches ceil(p·n), returned as a pointer.
+//
+// The three dto percentiles are the only callers, and the method is the one the
+// header argues for — a measured value, never an interpolation between two. The
+// rank is clamped at both ends rather than assumed, so the function answers for
+// every p in (0, 1] and every non-empty input: p=0.5 over one sample is rank 1,
+// index 0, so the single sample is its own median, which is the answer an
+// interpolated method cannot give because it has no second point to interpolate
+// toward. The returned pointer addresses a copy of the element, not the element, so
+// a caller that writes through it cannot push a value back into the sample set.
+func percentile(sorted []float64, p float64) *float64 {
+	n := len(sorted)
+	if n == 0 {
+		return nil
+	}
+	rank := int(math.Ceil(p * float64(n)))
+	if rank < 1 {
+		rank = 1
+	}
+	if rank > n {
+		rank = n
+	}
+	v := sorted[rank-1]
+	return &v
 }
 
 // LatencySample is one sampled session duration: R3.9's histogram input, in the

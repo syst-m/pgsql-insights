@@ -15,7 +15,7 @@
 //   - the *transcription*. dto.EventView is a hand-copy of collector.Event
 //     (dto/events.go's header gives the argument for the copy), and a copy with
 //     no checker is the failure R16.8 names. The check cannot live in dto —
-//     collector/plans.go:68 imports dto, so a dto test importing collector is an
+//     collector/plans.go:89 imports dto, so a dto test importing collector is an
 //     import cycle — so it lives here, where server.go:41 already imports
 //     collector: TestEventViewMirrorsCollectorEvent walks both structs by
 //     reflect and requires the field names and json tags to agree.
@@ -173,7 +173,7 @@ func TestEventsRouteRegistered(t *testing.T) {
 // TestEventViewMirrorsCollectorEvent is the R16.8 check the DTO cannot make from
 // inside its own package: dto.EventView is a transcription of collector.Event, and a
 // hand-copy that gains or loses a field is invisible to the compiler and to the
-// OpenAPI generator alike. It lives here because collector/plans.go:68 imports dto.
+// OpenAPI generator alike. It lives here because collector/plans.go:89 imports dto.
 // Class is dto `string` over a collector `EventClass` on purpose, so the check
 // requires the *underlying kind* to agree rather than the named type. And fields 0
 // and 1 are the (namespace, cluster) pair R8.4's amendment added on the api side.

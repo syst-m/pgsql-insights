@@ -14,7 +14,7 @@ invisible to a grep for `wrong|not exempt|non-canonical|mismatched`:
 
 All four were mine, and all four were the two-letter suffix I had hung off one id: the `a` and
 `b` forms in `docs/implementation/phases/phase-6.md:231`, and the `a` form twice in
-`internal/collector/plans_test.go:170` and `internal/collector/plans_test.go:330`. §4 defines
+`internal/collector/plans_test.go:192` and `internal/collector/plans_test.go:423`. §4 defines
 `R3.10` and nothing else in that family; the tier requires every R-id string anywhere in the tree
 — `.go` included — to resolve to a §4 definition or an exemption, and a suffixed spelling is a
 *different string* from its unsuffixed parent, so it is reported rather than folded. The fix is
@@ -49,7 +49,7 @@ before writing anything, and the reason the row can be rewritten in the same com
 
 | File | 4f7c9ab | Change |
 |---|---|---|
-| `internal/collector/plans.go` | 584 / 0 | `PlanSampler` (`internal/collector/plans.go:177`) and its whole capture path: `pick` (`internal/collector/plans.go:270`) ranks rows by `total_exec_time` desc / template asc, caps at `PlansPerMinute`, skips truncated (`internal/query/normalizer.go:147`'s `Normalized.Truncated`) and non-`EXPLAIN`able kinds (`internal/collector/plans.go:328`, which reuses `internal/collector/activity.go:499`'s `queryTypeFrom`); `planSQLFor` (`internal/collector/plans.go:378`) is the two paths the requirement names; `prepareName` (`internal/collector/plans.go:421`) is the named invalidation strategy; `capture` (`internal/collector/plans.go:433`) wraps each capture in a savepoint; `failed` (`internal/collector/plans.go:497`) turns a permission error into the (c) state |
+| `internal/collector/plans.go` | 584 / 0 | `PlanSampler` (`internal/collector/plans.go:218`) and its whole capture path: `pick` (`internal/collector/plans.go:311`) ranks rows by `total_exec_time` desc / template asc, caps at `PlansPerMinute`, skips truncated (`internal/query/normalizer.go:147`'s `Normalized.Truncated`) and non-`EXPLAIN`able kinds (`internal/collector/plans.go:369`, which reuses `internal/collector/activity.go:499`'s `queryTypeFrom`); `planSQLFor` (`internal/collector/plans.go:453`) is the two paths the requirement names; `prepareName` (`internal/collector/plans.go:532`) is the named invalidation strategy; `capture` (`internal/collector/plans.go:550`) wraps each capture in a savepoint; `failed` (`internal/collector/plans.go:625`) turns a permission error into the (c) state |
 | `internal/collector/plans_test.go` | 657 / 0 | eleven tests: config validation/defaults, `pick` ranking + cap + tie-break + the two skip rules, the two SQL paths, the batch run, the (c) state, error propagation, four malformed-plan-JSON cases, the round-trip count, the plan hash, the statements-collector attach, and the no-sampler path |
 | `internal/collector/statements.go` | 46 / 17 | the `plans *PlanSampler` field, `WithPlanSampler` (`internal/collector/statements.go:942`), `rowWithPlan` (`internal/collector/statements.go:953`), and the capture call between the last view query and the `COMMIT` (`internal/collector/statements.go:520`); the round's `RoundTrips` grows by the sampler's own count |
 | `docs/implementation/phases/phase-6-proposal-r3.10.md` | 158 / 0 | the proposal, whose header quotes the rev it measured (`8870400`), not the commit it lands in |
@@ -100,14 +100,14 @@ so the artefact being created is one of the gate's inputs and no pre-commit run 
 
 **Nothing calls `WithPlanSampler` yet — closed by A1 in `2eaa764:cmd/pgsi/main.go:1090`.** The
 append entry now chains `collector.NewStatementsCollector(opener, sqlCfg).WithPlanSampler(collector.NewPlanSampler(collector.PlanConfig{Now: sqlCfg.Now}))`, so a real
-deployment captures plans at `internal/collector/plans.go:75`'s default of 5/minute, and the
+deployment captures plans at `internal/collector/plans.go:96`'s default of 5/minute, and the
 `Now` pass-through keeps the sampler on the collector's clock — the one clock
-`internal/collector/plans.go:145` asks for. `TestStatementsWithoutASamplerIssueNoPlanQueries`
+`internal/collector/plans.go:166` asks for. `TestStatementsWithoutASamplerIssueNoPlanQueries`
 still passes: a collector built without a sampler is still a legal construction, because
 `internal/collector/statements.go:942` is a builder and not a constructor argument.
 `cmd/pgsi/budget_test.go` still measures 23 of 40 — its fixture answers every query with no
 rows, so `pick` selects nothing and the sampler issues nothing, the outcome
-`internal/collector/plans.go:53-56` predicts for this test. The same gap is still open for
+`internal/collector/plans.go:74-77` predicts for this test. The same gap is still open for
 R2.8's `WithExcludeRole`: `cmd/pgsi` passes no role, so that belt stays unconfigured.
 
 **The 200-plans/minute setting vs R13.1's budget — priced by A3 after this record landed.**
