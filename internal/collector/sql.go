@@ -351,6 +351,33 @@ func AppliesToViews(views ...pgversion.View) Applicability {
 	}
 }
 
+// AppliesToMajors is R2.1's PG-version applicability for a SQL collector whose
+// sources are not rows in R2.4's matrix: the answer is the matrix's own major
+// list, so widening the matrix widens the collector.
+//
+// AppliesToViews is the answer wherever a collector's sources are matrix views,
+// because a view can exist on some majors and not others. Some SQL sources have
+// no per-major shape to ask about — sequences.go reads
+// pg_class/pg_namespace/pg_sequence, none of which the matrix carries — and the
+// alternative there has been a hand-written literal, `major >= 13 && major <= 18`,
+// inlined in the descriptor. A literal is the D20 failure waiting to happen: when
+// the matrix gains PG19 the derived collectors pick it up from the regenerated
+// table and the hand-written one silently stays off, so the collector returns
+// nothing and nothing distinguishes that from a quiet cluster. This derives the
+// range from pgversion.Majors() instead of asserting it, so the range lives in
+// one place and moves with the table.
+func AppliesToMajors() Applicability {
+	majors := pgversion.Majors()
+	return func(major int) bool {
+		for _, m := range majors {
+			if m == major {
+				return true
+			}
+		}
+		return false
+	}
+}
+
 // parseValue converts one raw column value to the float64 a Sample carries.
 //
 // Postgres renders every type as text and the three a collector meets are

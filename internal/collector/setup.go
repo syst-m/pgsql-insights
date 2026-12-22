@@ -33,15 +33,37 @@ const (
 const MetricStatementsSetup = "statements_setup"
 
 // LibraryPreloaded reports whether shared_preload_libraries lists
-// pg_stat_statements as its own entry. A comma-separated list is the GUC's
-// wire form; surrounding spaces are not significant.
+// pg_stat_statements. A comma-separated list is the GUC's wire form;
+// surrounding spaces are not significant.
+//
+// An entry matches however the operator spelled the library. The GUC accepts the
+// bare name — what CNPG writes — and Postgres resolves it to the .so in its own
+// pkglibdir, so a cluster built from a source package or a non-CNPG image writes
+// the path instead: `/usr/lib/postgresql/16/lib/pg_stat_statements.so`.
+// Matching only the exact string read every such cluster as not_preloaded, which
+// is R3.16's gauge-0 state with the advice "add it to shared_preload_libraries
+// and restart" for a cluster that already has it preloaded.
 func LibraryPreloaded(setting string) bool {
 	for _, part := range strings.Split(setting, ",") {
-		if strings.TrimSpace(part) == PGStatStatements {
+		if preloadEntryMatches(strings.TrimSpace(part)) {
 			return true
 		}
 	}
 	return false
+}
+
+// preloadEntryMatches reports whether one comma-separated entry is
+// pg_stat_statements: the bare name, the name with its .so suffix, or any path
+// whose final segment is either of those two.
+func preloadEntryMatches(entry string) bool {
+	if entry == "" {
+		return false
+	}
+	if entry == PGStatStatements {
+		return true
+	}
+	base := entry[strings.LastIndexByte(entry, '/')+1:]
+	return base == PGStatStatements || base == PGStatStatements+".so"
 }
 
 // ClassifyStatementsSetup is R3.16's split.
@@ -111,28 +133,58 @@ func statementsSetupGap(err error) (string, bool) {
 	return "", false
 }
 
-func statementsSetupSample(state string, now time.Time) Sample {
+// statementsSetupSample is the sample the statements collector emits when its
+// own query reports the setup gap (R3.16, A3's S435).
+//
+// The database is a parameter because the caller is inside a per-database query
+// and knows which database it is reporting on. The sample used to carry only
+// `state`: R3.16's row asks for "a state label and datname when the database was
+// probed", and the settings collector's sample for the same metric
+// (setup.go's setupSamples) carries both, so the two producers of one R3.16
+// signal disagreed on the label set. On a two-database target where `app` lacks
+// pg_stat_statements and `postgres` has it, the metric answered "somewhere is
+// not ready"; with the label it answers which.
+//
+// SourceTime carries the collector's clock reading (the `now` the caller already
+// computed for IngestTime). clock.go's contract is that a zero SourceTime means
+// "the collector has no source clock to report", which is not true here: the
+// transaction opened against the instance and the query answered, with an error.
+// The query's own pg_catalog.now() is unreachable on this path — there are no
+// rows — so the collector's clock is the closest available source timestamp, and
+// the alternative was R13.11's skew check silently skipping the sample.
+func statementsSetupSample(state, database string, now time.Time) Sample {
+	labels := map[string]string{"state": state}
+	if database != "" {
+		labels["datname"] = database
+	}
 	return Sample{
 		Metric:     MetricStatementsSetup,
-		Labels:     map[string]string{"state": state},
+		Labels:     labels,
 		Value:      SetupGaugeValue(state),
+		SourceTime: now,
 		IngestTime: now,
 	}
 }
 
-func sharedPreloadSetting(rows map[string][]Row) (string, bool) {
-	for query, rs := range rows {
-		if !strings.Contains(query, "pg_catalog.pg_settings") || strings.Contains(query, "pg_file_settings") {
+// sharedPreloadSetting reads shared_preload_libraries out of one named query's
+// rows.
+//
+// The query is a parameter rather than a search. The previous shape ranged the
+// round's whole map[string][]Row looking for a key containing
+// "pg_catalog.pg_settings" and not "pg_file_settings", which makes the answer
+// depend on Go's map iteration order as soon as a round holds more than one
+// pg_settings-shaped query — and settings.go's round holds two queries, one per
+// settings view, so the substring test is the only thing separating them and the
+// iteration order picks which one is read. Indexing the map by the caller's
+// pg_settings projection is the same lookup with the ambiguity removed.
+func sharedPreloadSetting(rows map[string][]Row, query string) (string, bool) {
+	for _, r := range rows[query] {
+		name, _ := r.Get("name")
+		if name != "shared_preload_libraries" {
 			continue
 		}
-		for _, r := range rs {
-			name, _ := r.Get("name")
-			if name != "shared_preload_libraries" {
-				continue
-			}
-			setting, _ := r.Get("setting")
-			return setting, true
-		}
+		setting, _ := r.Get("setting")
+		return setting, true
 	}
 	return "", false
 }

@@ -19,6 +19,10 @@ const SequencesInterval = 5 * time.Minute
 // SequenceWarnRatio is R5.11's threshold: last_value / seqmax at or above this
 // is near exhaustion. 0.8 is below the point where an int4 serial wraps, and
 // above the utilisation of a sequence that has simply been used.
+//
+// A3's R5.11 ruling fixes the unit: this is a fraction in [0, 1], not a
+// percentage, so a dashboard that reads the row's "80%" literally and writes
+// `pgsi_sequence_utilization > 80` gets a series that never fires.
 const SequenceWarnRatio = 0.8
 
 // SequenceExportCap bounds the per-sequence series a round exports. A schema
@@ -35,10 +39,20 @@ const SequenceExportCap = 50
 // default serial/identity column is the type maximum — int4's 2147483647 is
 // the case this collector exists to catch. Utilization is computed in SQL as
 // numeric so the comparison is not a float64 division of a bigint.
-const sequenceQuery = `SELECT n.nspname AS schemaname, c.relname AS sequencename, pg_catalog.format_type(s.seqtypid, NULL) AS data_type, pg_catalog.pg_sequence_last_value(c.oid)::float8 AS last_value, s.seqmax::float8 AS max_value, CASE WHEN pg_catalog.pg_sequence_last_value(c.oid) IS NULL THEN NULL WHEN s.seqincrement > 0 AND s.seqmax > 0 THEN (pg_catalog.pg_sequence_last_value(c.oid)::numeric / s.seqmax::numeric)::float8 ELSE NULL END AS utilization, pg_catalog.now() AS pgsi_source_now FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace JOIN pg_catalog.pg_sequence s ON s.seqrelid = c.oid WHERE c.relkind = 'S' AND n.nspname <> 'pg_catalog' AND n.nspname <> 'information_schema'`
+//
+// seqcycle is selected alongside seqmax because the two together are what
+// `sequence_near_max` means. A cycling sequence at 93% of seqmax does not
+// exhaust: nextval wraps back to seqmin and keeps handing out values, so the
+// finding R5.11's row attaches to the metric ("Move the sequence to bigint
+// before nextval fails at the type maximum") is advice for a sequence that will
+// not fail. The metric is suppressed for cycling sequences and the utilisation
+// and last_value series are kept — the row's "find sequences … whose
+// last_value is at or above 80% of seqmax" clause still matches them, and
+// sequence_highest_utilization still reports the number.
+const sequenceQuery = `SELECT n.nspname AS schemaname, c.relname AS sequencename, pg_catalog.format_type(s.seqtypid, NULL) AS data_type, pg_catalog.pg_sequence_last_value(c.oid)::float8 AS last_value, s.seqmax::float8 AS max_value, s.seqcycle, CASE WHEN pg_catalog.pg_sequence_last_value(c.oid) IS NULL THEN NULL WHEN s.seqincrement > 0 AND s.seqmax > 0 THEN (pg_catalog.pg_sequence_last_value(c.oid)::numeric / s.seqmax::numeric)::float8 ELSE NULL END AS utilization, pg_catalog.now() AS pgsi_source_now FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace JOIN pg_catalog.pg_sequence s ON s.seqrelid = c.oid WHERE c.relkind = 'S' AND n.nspname <> 'pg_catalog' AND n.nspname <> 'information_schema'`
 
 var sequenceColumns = []string{
-	"schemaname", "sequencename", "data_type", "last_value", "max_value", "utilization", SourceNowColumn,
+	"schemaname", "sequencename", "data_type", "last_value", "max_value", "seqcycle", "utilization", SourceNowColumn,
 }
 
 // Metric names, unprefixed. The naming table is the document (R14.7); these
@@ -67,7 +81,7 @@ func NewSequencesCollector(opener SQLOpener, cfg SQLConfig) *SequencesCollector 
 		Interval:   SequencesInterval,
 		Source:     SourceSQL,
 		Cost:       CostStandard,
-		AppliesTo:  func(major int) bool { return major >= 13 && major <= 18 },
+		AppliesTo:  AppliesToMajors(),
 		Scope:      ScopePrimary,
 		ViewGroups: []string{"sequences"},
 	}
@@ -106,7 +120,7 @@ type sequenceRow struct {
 	schema, name, dataType string
 	last, util             float64
 	source                 time.Time
-	near                   bool
+	near, cycle            bool
 }
 
 func sequenceSamples(rows []Row, now time.Time) []Sample {
@@ -133,6 +147,11 @@ func sequenceSamples(rows []Row, now time.Time) []Sample {
 			continue
 		}
 		dataType, _ := row.Get("data_type")
+		// An absent or unparseable seqcycle reads as not-cycling, which is the
+		// safe direction: the worst it can do is keep a near_max the row's own
+		// wording already justifies.
+		cycleRaw, _ := row.Get("seqcycle")
+		cycleValue, _ := parseValue(cycleRaw)
 		var source time.Time
 		if raw, ok := row.Get(SourceNowColumn); ok {
 			source, _ = parseTimestamp(raw)
@@ -144,7 +163,8 @@ func sequenceSamples(rows []Row, now time.Time) []Sample {
 		parsed = append(parsed, sequenceRow{
 			schema: schema, name: name, dataType: dataType,
 			last: last, util: util, source: source,
-			near: util >= SequenceWarnRatio,
+			near:  util >= SequenceWarnRatio,
+			cycle: cycleValue != 0,
 		})
 	}
 
@@ -158,16 +178,22 @@ func sequenceSamples(rows []Row, now time.Time) []Sample {
 		return parsed[i].name < parsed[j].name
 	})
 
+	// R5.11's "one unlabelled sequence_highest_utilization" summarises the
+	// sequences the round read, so with none there is nothing to summarise and
+	// the sample is skipped rather than emitted as 0: a 0 is a real reading (a
+	// sequence at 0% of its maximum produces exactly that value), and a cluster
+	// with no sequences at all is a different fact from a cluster whose one
+	// sequence has never been called. Skipping also keeps the sample off the
+	// R13.11 skew check with a real source timestamp instead of a zero one.
 	out := make([]Sample, 0, 1+3*SequenceExportCap)
-	high := Sample{
-		Metric:     MetricSequenceHighest,
-		Value:      highest,
-		IngestTime: now,
-	}
 	if len(parsed) > 0 {
-		high.SourceTime = parsed[0].source
+		out = append(out, Sample{
+			Metric:     MetricSequenceHighest,
+			Value:      highest,
+			SourceTime: parsed[0].source,
+			IngestTime: now,
+		})
 	}
-	out = append(out, high)
 
 	n := 0
 	for _, r := range parsed {
@@ -186,8 +212,11 @@ func sequenceSamples(rows []Row, now time.Time) []Sample {
 		out = append(out,
 			Sample{Metric: MetricSequenceUtilization, Labels: labels, Value: r.util, SourceTime: r.source, IngestTime: now},
 			Sample{Metric: MetricSequenceLastValue, Labels: cloneLabels(labels), Value: r.last, SourceTime: r.source, IngestTime: now},
-			Sample{Metric: MetricSequenceNearMax, Labels: cloneLabels(labels), Value: 1, SourceTime: r.source, IngestTime: now},
 		)
+		if r.cycle {
+			continue
+		}
+		out = append(out, Sample{Metric: MetricSequenceNearMax, Labels: cloneLabels(labels), Value: 1, SourceTime: r.source, IngestTime: now})
 	}
 	return out
 }

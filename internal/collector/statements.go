@@ -507,9 +507,15 @@ func (c *StatementsCollector) CollectStatements(ctx context.Context, tgt Target)
 			// collector failure. The settings collector names the cause
 			// (not preloaded vs not created) once it has read the GUC.
 			if state, ok := statementsSetupGap(qerr); ok {
+				// The database is the one this transaction opened on
+				// (R2.8's SQLConfig.Database): the query that failed ran
+				// there, so it is the database whose setup is being reported
+				// not-ready. R3.16 asks for "a state label and datname when
+				// the database was probed", and the settings collector's
+				// sample for the same metric already carries both.
 				return nil, Result{
 					RoundTrips: trips,
-					Samples:    []Sample{statementsSetupSample(state, c.cfg.Now())},
+					Samples:    []Sample{statementsSetupSample(state, c.cfg.Database, c.cfg.Now())},
 				}, nil
 			}
 			return nil, Result{RoundTrips: trips},

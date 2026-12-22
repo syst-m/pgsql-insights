@@ -252,8 +252,12 @@ func (c *SettingsCollector) Collect(ctx context.Context, tgt Target) (Result, er
 
 	samples := joinSamples(settings, extensions)
 	// R3.16: shared_preload_libraries is already in this round's pg_settings
-	// rows, so the setup classification costs no extra query.
-	if setting, ok := sharedPreloadSetting(settings.rows); ok {
+	// rows, so the setup classification costs no extra query. The query is
+	// named, not searched: rnd.settings[0] is the pg_settings projection
+	// (settingsViews lists it ahead of pg_file_settings, whose rows carry a
+	// `name` column too), and handing it to sharedPreloadSetting is what stops
+	// the answer depending on the rows map's iteration order.
+	if setting, ok := sharedPreloadSetting(settings.rows, rnd.settings[0].Query); ok {
 		samples = append(samples, setupSamples(setting, probes, now)...)
 	}
 	return Result{
