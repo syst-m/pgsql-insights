@@ -240,13 +240,13 @@ func (s *Store) PutSystemSeries(ctx context.Context, rows []dto.SystemMetricSeri
 	if err != nil {
 		return fmt.Errorf("store: prepare system series: %w", err)
 	}
-	defer seriesStmt.Close()
+	defer func() { _ = seriesStmt.Close() }()
 
 	sampleStmt, err := tx.PrepareContext(ctx, insertSystemSampleSQL)
 	if err != nil {
 		return fmt.Errorf("store: prepare system sample: %w", err)
 	}
-	defer sampleStmt.Close()
+	defer func() { _ = sampleStmt.Close() }()
 
 	for _, r := range rows {
 		first, last := s.systemSeriesSpan(r.Points)

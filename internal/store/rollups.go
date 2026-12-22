@@ -373,7 +373,7 @@ func (s *Store) PutDimensionRollups(ctx context.Context, rows []DimensionRollup)
 		return nil
 	}
 	for _, r := range rows {
-		if err := r.Dimensions.validate(); err != nil {
+		if err := r.validate(); err != nil {
 			return fmt.Errorf("store: put dimension rollups: %w", err)
 		}
 	}

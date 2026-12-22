@@ -218,7 +218,7 @@ func TestFingerprintIsStableAndURLSafe(t *testing.T) {
 		t.Errorf("fingerprint %q is not lowercase hex", fp)
 	}
 	for _, r := range fp {
-		if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f')) {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
 			t.Fatalf("fingerprint %q contains %q, not a hex digit", fp, r)
 		}
 	}

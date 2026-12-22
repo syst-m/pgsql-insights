@@ -353,13 +353,13 @@ func TestQueryListProjection(t *testing.T) {
 		if v.Namespace != "prod" || v.Cluster != "pg" {
 			t.Errorf("%s: scope = %s/%s, want prod/pg", tt.db, v.Namespace, v.Cluster)
 		}
-		if v.TimesCalled != tt.calls || v.LoadColumns.TotalExecTimeMs != tt.totalMs {
+		if v.TimesCalled != tt.calls || v.TotalExecTimeMs != tt.totalMs {
 			t.Errorf("%s: calls/total = %d/%v, want %d/%v",
-				tt.db, v.TimesCalled, v.LoadColumns.TotalExecTimeMs, tt.calls, tt.totalMs)
+				tt.db, v.TimesCalled, v.TotalExecTimeMs, tt.calls, tt.totalMs)
 		}
-		if v.LoadColumns.AvgExecTimeMs != tt.avgMs || v.LoadColumns.AvgRowsReturned != tt.avgRows {
+		if v.AvgExecTimeMs != tt.avgMs || v.AvgRowsReturned != tt.avgRows {
 			t.Errorf("%s: avgMs/avgRows = %v/%v, want %v/%v (the two averages must not be interchangeable)",
-				tt.db, v.LoadColumns.AvgExecTimeMs, v.LoadColumns.AvgRowsReturned, tt.avgMs, tt.avgRows)
+				tt.db, v.AvgExecTimeMs, v.AvgRowsReturned, tt.avgMs, tt.avgRows)
 		}
 		// The correlated subquery's answer, not MAX()'s: db1's group holds
 		// 1111111111 (100 ms) and 9999999999 (60 ms), and the DTO wants the
@@ -402,7 +402,7 @@ func TestQueryListDenominatorIgnoresDBFilter(t *testing.T) {
 	if views[0].Database != "db1" {
 		t.Fatalf("row is for %s, want db1", views[0].Database)
 	}
-	got := views[0].LoadColumns.LoadByTotalTime
+	got := views[0].LoadByTotalTime
 	// 160 of a 200 ms cluster total (160 in db1 + 40 in db2). A denominator
 	// taken from the filtered rows would say 100.
 	if math.Abs(got-80) > 1e-9 {

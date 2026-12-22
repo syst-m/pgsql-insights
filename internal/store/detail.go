@@ -555,8 +555,8 @@ func foldOne(datname, usename string, rows []detailSource) detailPair {
 		p.rowsReturned += r.rowsReturned
 		p.sharedHit += r.sharedHit
 		p.sharedRead += r.sharedRead
-		switch {
-		case p.rows == 0:
+		switch p.rows {
+		case 0:
 			p.minMs, p.maxMs = r.minExecMs, r.maxExecMs
 		default:
 			if r.minExecMs < p.minMs {

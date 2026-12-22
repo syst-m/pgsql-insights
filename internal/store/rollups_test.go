@@ -544,17 +544,17 @@ func TestTags(t *testing.T) {
 			t.Errorf("namespace/cluster = %q/%q, want prod/pg", got.Namespace, got.Cluster)
 		}
 		// b0 and b1 summed: 10+5 calls, 50+25 ms, 20+10 cpu, 5+1 io, 100+50 rows.
-		if got.LoadColumns.TimesCalled != 15 || !sameFloat(got.LoadColumns.TotalExecTimeMs, 75) {
+		if got.TimesCalled != 15 || !sameFloat(got.TotalExecTimeMs, 75) {
 			t.Errorf("load = %d calls / %v ms, want 15 calls / 75 ms (two minutes summed)",
-				got.LoadColumns.TimesCalled, got.LoadColumns.TotalExecTimeMs)
+				got.TimesCalled, got.TotalExecTimeMs)
 		}
-		if !sameFloat(got.LoadColumns.AvgExecTimeMs, 5) || !sameFloat(got.LoadColumns.AvgRowsReturned, 10) {
+		if !sameFloat(got.AvgExecTimeMs, 5) || !sameFloat(got.AvgRowsReturned, 10) {
 			t.Errorf("averages = %v ms / %v rows, want 5 ms / 10 rows (75/15 and 150/15)",
-				got.LoadColumns.AvgExecTimeMs, got.LoadColumns.AvgRowsReturned)
+				got.AvgExecTimeMs, got.AvgRowsReturned)
 		}
-		if !sameFloat(got.LoadColumns.LoadByCPUMs, 30) || !sameFloat(got.LoadColumns.LoadByIOWaitMs, 6) {
+		if !sameFloat(got.LoadByCPUMs, 30) || !sameFloat(got.LoadByIOWaitMs, 6) {
 			t.Errorf("cpu/io = %v / %v, want 30 / 6",
-				got.LoadColumns.LoadByCPUMs, got.LoadColumns.LoadByIOWaitMs)
+				got.LoadByCPUMs, got.LoadByIOWaitMs)
 		}
 		// LockWaitMs is the column R3.2 withholds per query and R3.7 grants at
 		// this level; the TagView field is the row's own, passed through undivided.
@@ -574,19 +574,19 @@ func TestTags(t *testing.T) {
 	t.Run("the percentage is against the row's own cluster", func(t *testing.T) {
 		// prod/pg carries 200 ms of query load, and t1 there accounts for 75 ms.
 		got := oneTag(api.ListQuery{Cluster: "pg"}, t1)
-		if !sameFloat(got.LoadColumns.LoadByTotalTime, 37.5) ||
-			!sameFloat(got.LoadColumns.PctLoadByQueries, 37.5) {
+		if !sameFloat(got.LoadByTotalTime, 37.5) ||
+			!sameFloat(got.PctLoadByQueries, 37.5) {
 			t.Errorf("t1 in prod/pg: loadByTotalTime/pctLoadByQueries = %v/%v, want 37.5/37.5 (100 * 75 / 200)",
-				got.LoadColumns.LoadByTotalTime, got.LoadColumns.PctLoadByQueries)
+				got.LoadByTotalTime, got.PctLoadByQueries)
 		}
 		// The same tag in prod/pg2, which carries 50 ms of its own query load and
 		// 12.5 ms of t1's, so 25%. Pooling the two clusters (250 ms) would answer
 		// 5% for both rows — the number that belongs to neither, which is why the
 		// GROUP BY carries the cluster and why one tag is two rows.
 		got = oneTag(api.ListQuery{Cluster: "pg2"}, t1)
-		if !sameFloat(got.LoadColumns.LoadByTotalTime, 25) {
+		if !sameFloat(got.LoadByTotalTime, 25) {
 			t.Errorf("t1 in prod/pg2: loadByTotalTime = %v, want 25 (100 * 12.5 / 50)",
-				got.LoadColumns.LoadByTotalTime)
+				got.LoadByTotalTime)
 		}
 	})
 
@@ -595,12 +595,12 @@ func TestTags(t *testing.T) {
 		// is absent. loadColumns answers 0 rather than dividing by zero, and the
 		// row's own load still reports honestly.
 		got := oneTag(api.ListQuery{Cluster: "pg3"}, t3)
-		if !sameFloat(got.LoadColumns.LoadByTotalTime, 0) {
-			t.Errorf("loadByTotalTime = %v, want 0 (no query load in prod/pg3)", got.LoadColumns.LoadByTotalTime)
+		if !sameFloat(got.LoadByTotalTime, 0) {
+			t.Errorf("loadByTotalTime = %v, want 0 (no query load in prod/pg3)", got.LoadByTotalTime)
 		}
-		if !sameFloat(got.LoadColumns.TotalExecTimeMs, 5) {
+		if !sameFloat(got.TotalExecTimeMs, 5) {
 			t.Errorf("totalExecTimeMs = %v, want 5 — the row's own load is not the denominator",
-				got.LoadColumns.TotalExecTimeMs)
+				got.TotalExecTimeMs)
 		}
 	})
 
@@ -638,12 +638,12 @@ func TestTags(t *testing.T) {
 		// and the denominator (both prod/pg query rows are at b0) stays 200 ms, so
 		// the percentage moves for one reason.
 		got := oneTag(api.ListQuery{Cluster: "pg", From: timeFromUnix(b0), To: timeFromUnix(b0)}, t1)
-		if got.LoadColumns.TimesCalled != 10 || !sameFloat(got.LoadColumns.TotalExecTimeMs, 50) {
+		if got.TimesCalled != 10 || !sameFloat(got.TotalExecTimeMs, 50) {
 			t.Errorf("t1 in a b0-only window = %d calls / %v ms, want 10 / 50",
-				got.LoadColumns.TimesCalled, got.LoadColumns.TotalExecTimeMs)
+				got.TimesCalled, got.TotalExecTimeMs)
 		}
-		if !sameFloat(got.LoadColumns.LoadByTotalTime, 25) {
-			t.Errorf("loadByTotalTime = %v, want 25 (100 * 50 / 200)", got.LoadColumns.LoadByTotalTime)
+		if !sameFloat(got.LoadByTotalTime, 25) {
+			t.Errorf("loadByTotalTime = %v, want 25 (100 * 50 / 200)", got.LoadByTotalTime)
 		}
 		// A window the rows are not in answers with nothing, not with zeros.
 		// A window of exactly b1 keeps only t1's second minute — and it is the only
