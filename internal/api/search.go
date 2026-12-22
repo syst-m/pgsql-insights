@@ -31,7 +31,7 @@
 // server.go:815's `VersionResponse`: a body declared beside the handler that
 // serves it, documented as `api.VersionResponse`, and openapi_schemas.go carries
 // the entry for it in the same table. R8.2's search route needs the same shape
-// for the same reason R8.2's `/active-queries` does (openapi_annotations.go:2273
+// for the same reason R8.2's `/active-queries` does (openapi_annotations.go:2307
 // gives that route's argument at length): one response carrying more than one
 // list cannot be one envelope, and widening the shared generic with a
 // search-only field would put a per-route field in the shared type.
@@ -40,7 +40,7 @@
 // give is one of the four routes' answers, so a fifth interface would be a second
 // name for four existing methods — and the Config field that carries it would
 // have to be populated from all four, which is the wiring the four accessors
-// already do (clusters.go:211, databases.go:208, users.go:171, queries.go:273).
+// already do (clusters.go:211, databases.go:208, users.go:171, queries.go:308).
 // Reading them directly also means the route answers with real data on a binary
 // that already wires those four, which is every `cmd/pgsi` process that serves
 // the API: a `SearchSource` left unset while the other four are set would give a
@@ -48,12 +48,12 @@
 //
 // SORT AND CURSOR, stated rather than skipped. R8.4's `?sort=` vocabulary is
 // per-route and the four classes have four vocabularies (clusters.go:41,
-// databases.go:86, users.go:62, queries.go:67), so no single `sort` value means
+// databases.go:86, users.go:62, queries.go:84), so no single `sort` value means
 // something different-but-valid in all four — except `name`, which is the one key
 // every class's sort-key function resolves to that class's own name or identity:
 // clusters.go:103 has an explicit `case SortName`, and for the other three the
 // key function's default *is* the identity (databases.go:115's
-// `databaseIdentity`, users.go:97's `userIdentity`, queries.go:122's
+// `databaseIdentity`, users.go:97's `userIdentity`, queries.go:141's
 // `queryIdentity`). So `searchQuerySpec` declares exactly one key, and the
 // docblock in paging.go:145's `QuerySpec` — "a key the parser accepts but the
 // switch omits does not fail to compile, it sorts on the identity alone" — is
@@ -114,9 +114,9 @@ const SearchPath = "/api/v1/search"
 // restated. Each field is exactly the body the matching route serves, so the
 // route's own envelope cannot disagree with the search route's copy of it:
 // clusters.go:141's return type, databases.go:74's DatabasesEnvelope, users.go:57's
-// UsersEnvelope and queries.go:219's dto.QueriesResponse (which is R3.2's rows
+// UsersEnvelope and queries.go:254's dto.QueriesResponse (which is R3.2's rows
 // plus R3.1's `pgStatStatements`, and is the queries route's body type rather
-// than `dto.Envelope[dto.QueryView]` for the reason queries.go:213 gives).
+// than `dto.Envelope[dto.QueryView]` for the reason queries.go:248 gives).
 type SearchResponse struct {
 	// Query is the term the request asked for, echoed back trimmed of the
 	// whitespace the client trimmed too. It is in the body because a palette
@@ -263,7 +263,7 @@ func searchQueries(rows []dto.QueryView, q string) []dto.QueryView {
 // report "no databases" for a store that could not be read, the exact lie every
 // list route's docblock argues a 503 prevents. The one exception is the queries
 // section's *second* read (R3.1's presence rows), which degrades to the empty
-// list on error exactly as queries.go:386 does, for the reason that file gives: a
+// list on error exactly as queries.go:421 does, for the reason that file gives: a
 // caption-sized field must not 503 a working list.
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	q, err := parseSearchQuery(r.URL.Query())
@@ -312,7 +312,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	resp.Users = pageUsers(searchUsers(urows, q.Q), q.ListQuery, now)
 
 	// Queries, and the presence read beside it. The presence error degrades rather
-	// than 503s, for the reason queries.go:386 gives.
+	// than 503s, for the reason queries.go:421 gives.
 	qrows, err := s.querySource().QueryList(ctx, q.ListQuery)
 	if err != nil {
 		writeErrorBody(w, http.StatusServiceUnavailable,

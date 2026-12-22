@@ -77,7 +77,7 @@ it cites publishes a different set of metric names than the fixture it cites bes
   `MetricFamilies` map holds exactly four OS keys (R5.3's) and ten DB keys (R5.2's), and the
   fixture's fourteen rows carry the same fourteen groups. The route's sort contract:
   `internal/api/system.go:103`'s `systemListQuerySpec` whitelists `group`, `promql`, `value`
-  with `group` as the default, and `internal/api/openapi_annotations.go:2706` cites that range
+  with `group` as the default, and `internal/api/openapi_annotations.go:2740` cites that range
   (`internal/api/system.go:99-106`) for the same claim — the range covers the declaration at
   `internal/api/system.go:103`, so the cite covers what the annotation asserts. The nullable-sort
   fix: `internal/api/system.go:134`'s `sortableNullableFloat` returns a single space for a nil

@@ -382,7 +382,7 @@ export async function fetchQueries(
     // `parseQueriesResponse` — because the wire body has a third key the generic
     // envelope does not carry. Since `ae9cc86` the fixture's presence rows are the
     // json's four, not the `[]` the builder's default used to hand back; the live
-    // route still answers `[]` (`internal/api/queries.go:218`).
+    // route still answers `[]` (`internal/api/queries.go:253`).
     await delay(cfg);
     return FIXTURE_QUERIES;
   }

@@ -56,7 +56,7 @@
 //     string is not a time, so the not-known rule omits it. status.conditions[] is
 //     the CR's own timestamped record of the same transitions, which is why the
 //     class is implemented over conditions. The
-//     `internal/api/openapi_annotations.go:3528-3532` sample — reason
+//     `internal/api/openapi_annotations.go:3562-3566` sample — reason
 //     "ClusterHealthy", detail `Cluster pgs-db moved to phase "Cluster in healthy
 //     state" from "Cluster is starting up" (phaseReason: InstancesAreUp)` —
 //     describes the from→to shape the phase field would produce once it has a
@@ -213,7 +213,7 @@ type clusterCondition struct {
 // analogue of the docblock's "a Kubernetes event's `.reason`" example. The other
 // three classes have no reason field in the CR, so the value is written here, and
 // three of the four values are the ones
-// `internal/api/openapi_annotations.go:3510-3530` documents for the API surface
+// `internal/api/openapi_annotations.go:3544-3564` documents for the API surface
 // (BackupSucceeded, Unfence, RoleChanged) plus its symmetric failure partner.
 //
 // One departure, in EventFencing's favour: the openapi sample's `Unfence`

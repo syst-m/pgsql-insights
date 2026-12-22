@@ -261,7 +261,7 @@ func parseListQuery(q url.Values, spec QuerySpec) (ListQuery, error) {
 var listParams = []string{"namespace", "cluster", "db", "from", "to", "limit", "sort", "cursor"}
 
 // rejectUnknownParams answers R8.5's InvalidRequest for the first query key that
-// is not in listParams.
+// is in neither listParams nor `extra`.
 //
 // parseListQuery cannot do this by itself. A key it never reads is invisible to
 // it: `?limt=5` parses as "no limit" and answers 200 with the default page, which
@@ -272,9 +272,18 @@ var listParams = []string{"namespace", "cluster", "db", "from", "to", "limit", "
 // than a list written per file: findings.go had its own copy before this function
 // existed, and a per-file list is the second copy of R8.4's parameter set that
 // the parser above exists to prevent. A route that adopts it should drop its own.
-func rejectUnknownParams(q url.Values) error {
+//
+// `extra` is the allowance for a route whose parameter set is not R8.4's alone.
+// R10.7's query-detail route adds `?user=`, and R10.7 says so in the ruling's own
+// scope note: the route's set is "R10.7's own parameter set, not an R8.4
+// amendment", R8.4 having `?db=` and no `?user=`. The allowance is a parameter
+// rather than a widened listParams because it is one route's addition and
+// listParams is R8.4's set, which every list route shares; widening the shared
+// list would let `?user=` through on all of them and make the check accept a key
+// no route reads.
+func rejectUnknownParams(q url.Values, extra ...string) error {
 	for key := range q {
-		if !slices.Contains(listParams, key) {
+		if !slices.Contains(listParams, key) && !slices.Contains(extra, key) {
 			return fmt.Errorf("unknown parameter %q", key)
 		}
 	}

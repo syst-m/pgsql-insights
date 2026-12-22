@@ -60,7 +60,7 @@
 // papering over it: the store groups by (dim_hash, namespace, cluster), so one tag
 // running in two clusters is two rows whose only on-wire distinction used to be their
 // load numbers, and a fleet-wide request whose two rows happened to share every
-// sorted value yielded one key that pageRows' cursor step (internal/api/paging.go:293)
+// sorted value yielded one key that pageRows' cursor step (internal/api/paging.go:302)
 // could place on at most one page. R8.10's "two consecutive pages never overlap or
 // drop a row" failed for it. The pair removes that failure.
 //
@@ -167,7 +167,7 @@ func parseTagsQuery(q url.Values) (TagsQuery, error) {
 }
 
 // tagIdentity is a tag row's unique key: R8.4's pair, then the hash. The same three
-// fields queryIdentity composes (queries.go:122), and the pair is what keys it.
+// fields queryIdentity composes (queries.go:141), and the pair is what keys it.
 func tagIdentity(v dto.TagView) string { return v.Namespace + "/" + v.Cluster + "/" + v.TagHash }
 
 // tagSortKey returns the string a tag row sorts on for one key, with the identity

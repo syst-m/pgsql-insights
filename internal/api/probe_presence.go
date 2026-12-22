@@ -1,7 +1,7 @@
 // The wired ExtensionPresenceSource: R3.1's per-database presence report derived
 // from the settings collector's probe inventory.
 //
-// The seam this implements is `internal/api/queries.go:315`
+// The seam this implements is `internal/api/queries.go:350`
 // (`ExtensionPresenceSource`), and the `Config.ExtensionPresence` field that
 // defaults to `emptyPresenceSource`; this file is what gets assigned to that
 // field once a collector exists, and it is the second of the two halves that

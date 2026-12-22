@@ -92,7 +92,7 @@ func parseUsersQuery(q url.Values) (UsersQuery, error) {
 }
 
 // userIdentity is a row's unique key: R8.4's pair, then the role name. The same three
-// fields queryIdentity composes (queries.go:122), and the pair is what makes the key
+// fields queryIdentity composes (queries.go:141), and the pair is what makes the key
 // unique rather than merely distinct. See databases.go:36-51 for the ruling.
 func userIdentity(v dto.UserView) string { return v.Namespace + "/" + v.Cluster + "/" + v.UserName }
 

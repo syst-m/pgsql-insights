@@ -85,7 +85,7 @@ type Config struct {
 	// same role whose sink-less StoreSize is documented below.
 	//
 	// A2's annotation for this route
-	// (internal/api/openapi_annotations.go:2111) records this field and the gate
+	// (internal/api/openapi_annotations.go:2145) records this field and the gate
 	// in Handler as R8.6's implementation. It cites the file by line and does not
 	// quote it: a quoted sentence in a sibling's file is a second contract with no
 	// checker, so it rots the day they rewrite the sentence, whereas a line cite
@@ -185,7 +185,7 @@ type Config struct {
 	// producers: R3.2's rows come from the Phase 3 query store, R3.1's rows from
 	// the collector's per-database `pg_extension` probe (A1's `6e88618` fan-out,
 	// which is what finally fills the `database` half that
-	// openapi_annotations.go:4154's `required: [namespace, cluster, database]`
+	// openapi_annotations.go:4188's `required: [namespace, cluster, database]`
 	// asked for). A process can run one producer and not the other, and one field
 	// per interface is what lets it — the reason QueryDetail and QueryPlans are
 	// separate fields too.

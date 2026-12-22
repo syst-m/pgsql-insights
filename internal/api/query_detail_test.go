@@ -52,9 +52,9 @@ import (
 // ---------------------------------------------------------------------------
 
 // stubQueryDetail is a QueryDetailSource with a fixed answer, recording the
-// triple it was asked for so the tests can assert the handler read the
-// fingerprint out of the *path* and the pair out of the query string rather than
-// re-deriving them (the stubQueries pattern).
+// triple it was asked for — and R10.7's two optionals beside it — so the tests
+// can assert the handler read the fingerprint out of the *path* and the pair out
+// of the query string rather than re-deriving them (the stubQueries pattern).
 type stubQueryDetail struct {
 	view dto.QueryDetailView
 	err  error
@@ -63,11 +63,14 @@ type stubQueryDetail struct {
 	lastNamespace   string
 	lastCluster     string
 	lastFingerprint string
+	lastDB          string
+	lastUser        string
 }
 
-func (st *stubQueryDetail) QueryDetail(_ context.Context, namespace, cluster, fingerprint string) (dto.QueryDetailView, error) {
+func (st *stubQueryDetail) QueryDetail(_ context.Context, namespace, cluster, fingerprint, db, user string) (dto.QueryDetailView, error) {
 	st.called++
 	st.lastNamespace, st.lastCluster, st.lastFingerprint = namespace, cluster, fingerprint
+	st.lastDB, st.lastUser = db, user
 	return st.view, st.err
 }
 
@@ -213,6 +216,13 @@ func TestQueryDetailRouteRegistered(t *testing.T) {
 			st.lastNamespace, st.lastCluster, st.lastFingerprint,
 			row.Namespace, row.Cluster, row.Fingerprint)
 	}
+	// The two optionals are absent from this request, so both must arrive empty:
+	// "" is R10.7's no-parameter case, and a handler that invented a value for one
+	// would send the store a filter this request never named.
+	if st.lastDB != "" || st.lastUser != "" {
+		t.Errorf("source asked for db=%q user=%q, want both empty for a request naming neither",
+			st.lastDB, st.lastUser)
+	}
 }
 
 func TestQueryDetailBodyCarriesTheListRow(t *testing.T) {
@@ -286,21 +296,34 @@ func TestQueryDetailEmptySourceIsNotFound(t *testing.T) {
 }
 
 func TestQueryDetailParameterValidation(t *testing.T) {
-	// The two parameter failures, both checked before readiness so a malformed
+	// The parameter failures — the missing required pair and the closed set R8.4
+	// and R10.7 between them define — all checked before readiness so a malformed
 	// request never gets the "try again later" answer for something that will
 	// never succeed. The server is not ready in this test on purpose: a 503 here
 	// would mean the checks were reordered, which is the bug the test exists for.
 	st := &stubQueryDetail{err: errShouldNotBeCalled}
 	s := New(Config{Listen: "127.0.0.1:0", QueryDetail: st})
 
+	// The fixture row's own fingerprint, spelled once. Five of the rows ask for
+	// the same query under five different query strings and the first asks for a
+	// blank one; a row that carried another fingerprint would be testing six
+	// requests for no reason.
+	const fp = "843923b9a0257cf80f1dff554e7dc8fdfc05f489328e8376513124dfb42996e3"
 	cases := []struct {
 		target string
 		want   string
 	}{
 		{"/api/v1/insights/queries/%20", "fingerprint is required"},
-		{"/api/v1/insights/queries/843923b9a0257cf80f1dff554e7dc8fdfc05f489328e8376513124dfb42996e3", "namespace and cluster are required"},
-		{"/api/v1/insights/queries/843923b9a0257cf80f1dff554e7dc8fdfc05f489328e8376513124dfb42996e3?namespace=open-webui", "namespace and cluster are required"},
-		{"/api/v1/insights/queries/843923b9a0257cf80f1dff554e7dc8fdfc05f489328e8376513124dfb42996e3?cluster=open-webui-pg", "namespace and cluster are required"},
+		{"/api/v1/insights/queries/" + fp, "namespace and cluster are required"},
+		{"/api/v1/insights/queries/" + fp + "?namespace=open-webui", "namespace and cluster are required"},
+		{"/api/v1/insights/queries/" + fp + "?cluster=open-webui-pg", "namespace and cluster are required"},
+		// R10.7's `?user=` is the one key the route has that R8.4's set does not,
+		// so the guard has to let it through — and still answer for the near miss
+		// beside it. `userx` is `user` misspelled and `limt` is `limit`: each is a
+		// key no route reads, and the route the two live on is the one whose
+		// parameter set is not R8.4's alone.
+		{"/api/v1/insights/queries/" + fp + "?namespace=open-webui&cluster=open-webui-pg&userx=appuser", `unknown parameter "userx"`},
+		{"/api/v1/insights/queries/" + fp + "?namespace=open-webui&cluster=open-webui-pg&limt=5", `unknown parameter "limt"`},
 	}
 	for _, tc := range cases {
 		rec := do(t, s, http.MethodGet, tc.target)
@@ -322,6 +345,69 @@ func TestQueryDetailParameterValidation(t *testing.T) {
 	}
 	if st.called != 0 {
 		t.Errorf("source called %d times for malformed requests, want 0", st.called)
+	}
+}
+
+// TestQueryDetailOptionalFilters is R10.7's `?db=` and `?user=` end to end: the
+// handler reads both off the query string and hands both to the source, which is
+// what the store's detailSources filters on (R10.7, R8.4).
+//
+// This is the row the audit filed as G4. The two parameters were documented in
+// three places — this handler's docblock, the store's, and web's Query Detail
+// page, which computes the pair from the row it opened — and implemented in none:
+// the handler read only `namespace` and `cluster`, so a viewer who arrived
+// through R10.6's `user` filter got a header naming the fingerprint's
+// highest-load user instead of the one they filtered by. The test's shape follows
+// the failure: it asserts the *values the handler forwards*, not only the status,
+// because every case below answers 200 and only the pair separates the filtered
+// row from the unfiltered one.
+func TestQueryDetailOptionalFilters(t *testing.T) {
+	const fp = "843923b9a0257cf80f1dff554e7dc8fdfc05f489328e8376513124dfb42996e3"
+	st := &stubQueryDetail{view: dto.QueryDetailView{}}
+	s := newQueryDetailServer(t, st)
+
+	cases := []struct {
+		name, query, wantDB, wantUser string
+	}{
+		{"both", "?namespace=open-webui&cluster=open-webui-pg&db=app&user=appuser", "app", "appuser"},
+		{"user alone", "?namespace=open-webui&cluster=open-webui-pg&user=appuser", "", "appuser"},
+		{"db alone", "?namespace=open-webui&cluster=open-webui-pg&db=app", "app", ""},
+		{"neither", "?namespace=open-webui&cluster=open-webui-pg", "", ""},
+		// Surrounding space is the client's formatting, not part of either value:
+		// the same TrimSpace the required pair gets, so `?user= appuser ` is the
+		// same filter rather than a different one the store has no row for.
+		{"trimmed", "?namespace=open-webui&cluster=open-webui-pg&db=%20app%20&user=%20appuser%20", "app", "appuser"},
+		{"repeated", "?namespace=open-webui&cluster=open-webui-pg&db=app&db=app&user=appuser&user=appuser", "app", "appuser"},
+	}
+	for _, tc := range cases {
+		st.called = 0
+		rec := do(t, s, http.MethodGet, "/api/v1/insights/queries/"+fp+tc.query)
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s: GET = %d, want 200\nbody: %s", tc.name, rec.Code, rec.Body.String())
+			continue
+		}
+		if st.called != 1 {
+			t.Errorf("%s: source called %d times, want 1", tc.name, st.called)
+		}
+		if st.lastDB != tc.wantDB || st.lastUser != tc.wantUser {
+			t.Errorf("%s: source asked for db=%q user=%q, want db=%q user=%q",
+				tc.name, st.lastDB, st.lastUser, tc.wantDB, tc.wantUser)
+		}
+	}
+
+	// The filter narrows the row; it does not widen the parameter set. `db` is one
+	// of R8.4's eight and arrives through the shared guard, `user` is R10.7's own
+	// addition and is the reason the guard takes an allowance — so both are
+	// accepted together and an empty `user=` is the no-filter case rather than a
+	// filter matching nobody.
+	for _, tc := range []struct{ name, query string }{
+		{"neither optional is required", "?namespace=open-webui&cluster=open-webui-pg"},
+		{"an empty user is not a filter", "?namespace=open-webui&cluster=open-webui-pg&user="},
+		{"an empty db is not a filter", "?namespace=open-webui&cluster=open-webui-pg&db="},
+	} {
+		if rec := do(t, s, http.MethodGet, "/api/v1/insights/queries/"+fp+tc.query); rec.Code != http.StatusOK {
+			t.Errorf("%s: GET = %d, want 200\nbody: %s", tc.name, rec.Code, rec.Body.String())
+		}
 	}
 }
 
@@ -454,10 +540,12 @@ func TestQueryDetailRouteIsDocumented(t *testing.T) {
 		if !strings.Contains(item, "$ref: '#/components/schemas/QueryDetailView'") {
 			t.Errorf("%s's responses do not $ref QueryDetailView", QueryDetailPath)
 		}
-		// The three parameters are inline, not $refs: the shared Namespace and
-		// Cluster components say required: false and this route requires both, so
-		// a $ref here would document an optional parameter the handler rejects.
-		for _, p := range []string{"name: fingerprint", "name: namespace", "name: cluster"} {
+		// Four of the five parameters are inline, not $refs: the shared Namespace
+		// and Cluster components say required: false and this route requires both,
+		// so a $ref there would document an optional parameter the handler rejects.
+		// `user` is inline for the same reason R10.7 gives for it — no shared
+		// component exists for a parameter one route has.
+		for _, p := range []string{"name: fingerprint", "name: namespace", "name: cluster", "name: user"} {
 			if !strings.Contains(item, p) {
 				t.Errorf("%s's parameters do not include an inline %q", QueryDetailPath, p)
 			}
@@ -465,6 +553,16 @@ func TestQueryDetailRouteIsDocumented(t *testing.T) {
 		if strings.Contains(item, "$ref: '#/components/parameters/Namespace'") ||
 			strings.Contains(item, "$ref: '#/components/parameters/Cluster'") {
 			t.Errorf("%s $refs the shared Namespace/Cluster parameters, which are optional; this route requires both",
+				QueryDetailPath)
+		}
+		// `db` is the exception, and it goes the other way: R10.7's `?db=` is
+		// optional here exactly as R8.4 makes it optional on the list, so the
+		// shared component's required: false is correct rather than a parameter
+		// the handler rejects. R8.4's own set defines it and the entry should cite
+		// that definition rather than re-spell it (R16.8's argument on a
+		// parameter rather than a type).
+		if !strings.Contains(item, "$ref: '#/components/parameters/DB'") {
+			t.Errorf("%s does not $ref the shared DB parameter, which R8.4's set defines and R10.7 reuses",
 				QueryDetailPath)
 		}
 	}

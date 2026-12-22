@@ -423,7 +423,7 @@ func TestRecordLatencySamples(t *testing.T) {
 // is built from the samples the store holds, not from the statement counters alone.
 //
 // detail_test.go's TestDetailPairLatency tests the pure render and this test covers
-// the line that joins the read to it — the call site in queryDetail, which is where
+// the line that joins the read to it — the call site in QueryDetail, which is where
 // a wrong pair (db2's samples on a db1 page) or a dropped argument would show up.
 func TestQueryDetailServesHistogram(t *testing.T) {
 	s, now, fp := detailFixture(t)
@@ -438,9 +438,9 @@ func TestQueryDetailServesHistogram(t *testing.T) {
 		t.Fatalf("RecordLatencySamples: %v", err)
 	}
 
-	d, err := s.queryDetail(ctx, "prod", "pg", fp, "db1", "")
+	d, err := s.QueryDetail(ctx, "prod", "pg", fp, "db1", "")
 	if err != nil {
-		t.Fatalf("queryDetail: %v", err)
+		t.Fatalf("QueryDetail: %v", err)
 	}
 	if !d.Latency.Sampled {
 		t.Error("Latency.Sampled = false, want true (the pair has samples)")
@@ -472,9 +472,9 @@ func TestQueryDetailServesHistogram(t *testing.T) {
 			*d.Latency.P50Ms, *d.Latency.P95Ms, *d.Latency.P99Ms)
 	}
 	// The db2 page gets db2's one sample, not db1's two.
-	d2, err := s.queryDetail(ctx, "prod", "pg", fp, "db2", "")
+	d2, err := s.QueryDetail(ctx, "prod", "pg", fp, "db2", "")
 	if err != nil {
-		t.Fatalf("queryDetail(db2): %v", err)
+		t.Fatalf("QueryDetail(db2): %v", err)
 	}
 	if d2.Latency.Sampled {
 		t.Error("db2 Latency.Sampled = true, want false (no samples recorded for that pair)")

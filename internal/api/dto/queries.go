@@ -19,7 +19,7 @@
 //
 // QueryDetailView still has no `points` field, and the reason is no longer the
 // import direction. It is that the detail chart is served by the route that
-// already exists: series.go's own doc states that carrying all five values per
+// already exists: series.go's own doc states that carrying all six values per
 // point "is what lets one response serve both R10.6's row sparkline and R10.7's
 // Query Detail chart", and a batch of one fingerprint is legal
 // (`MaxBatchFingerprints` is 50). Inlining the array into the detail body would

@@ -64,6 +64,23 @@ const QueriesPath = "/api/v1/insights/queries"
 // clusters.go with the values this route needs ("namespace", "pgMajor"), and a
 // second const with the same value in the same package is the duplication this
 // project's charter exists to prevent.
+//
+// The four load columns below are the same rule stated the other way round.
+// `pctLoadByQueries`, `avgRowsReturned`, `loadByCPUMs` and `loadByIOWaitMs` are
+// consted in tags.go, which needed them for R3.7's rollup and lists them
+// exhaustively; this route reads those declarations rather than restating them,
+// exactly as it reads SortNamespace and SortPGMajor from clusters.go. Only
+// `recommendations` is declared here, and only this route has it: R3.2's row
+// carries the list, R3.7's rollup does not.
+//
+// Five keys entered the set in one edit and for one reason.
+// web/src/components/QueryTable.tsx makes `pctLoadByQueries`,
+// `avgRowsReturned`, `loadByCPUMs`, `loadByIOWaitMs` and `recommendations`
+// sortable in the UI, and the route had a key for none of them, so a click on
+// one of those headers ordered only the page of a paged list the client already
+// held — G9 in docs/parity-burndown.md. The two sets now agree on the rule the
+// table states for itself: a column the UI can sort on is a key the API accepts,
+// so the order is decided before the page is cut and not after it.
 const (
 	SortFingerprint     = "fingerprint"
 	SortQuery           = "query"
@@ -73,6 +90,7 @@ const (
 	SortAvgExecTimeMs   = "avgExecTimeMs"
 	SortTotalExecTimeMs = "totalExecTimeMs"
 	SortTimesCalled     = "timesCalled"
+	SortRecommendations = "recommendations"
 )
 
 // queryListQuerySpec is this route's R8.4 vocabulary, handed to the shared
@@ -84,8 +102,9 @@ const (
 var queryListQuerySpec = QuerySpec{
 	Sorts: []string{
 		SortFingerprint, SortQuery, SortDatabase, SortNamespace, SortCluster,
-		SortLoadByTotalTime, SortAvgExecTimeMs, SortTotalExecTimeMs, SortTimesCalled,
-		SortPGMajor,
+		SortLoadByTotalTime, SortPctLoadByQueries, SortAvgExecTimeMs,
+		SortTotalExecTimeMs, SortAvgRowsReturned, SortTimesCalled, SortLoadByCPUMs,
+		SortLoadByIOWaitMs, SortRecommendations, SortPGMajor,
 	},
 	// R3.2 ranks the Queries table by *most* expensive first, so the default is
 	// totalExecTimeMs descending — the answer clusters.go:36 gave for this route
@@ -157,12 +176,28 @@ func querySortKey(qv dto.QueryView, key string) string {
 		primary = qv.Database
 	case SortLoadByTotalTime:
 		primary = sortableFloat(qv.LoadByTotalTime)
+	case SortPctLoadByQueries:
+		primary = sortableFloat(qv.PctLoadByQueries)
 	case SortAvgExecTimeMs:
 		primary = sortableFloat(qv.AvgExecTimeMs)
 	case SortTotalExecTimeMs:
 		primary = sortableFloat(qv.TotalExecTimeMs)
+	case SortAvgRowsReturned:
+		primary = sortableFloat(qv.AvgRowsReturned)
 	case SortTimesCalled:
 		primary = fmt.Sprintf("%09d", qv.TimesCalled)
+	case SortLoadByCPUMs:
+		primary = sortableFloat(qv.LoadByCPUMs)
+	case SortLoadByIOWaitMs:
+		primary = sortableFloat(qv.LoadByIOWaitMs)
+	case SortRecommendations:
+		// The row's recommendation *count*, not its text: R3.2's column is a
+		// number and the DTO serves the list it counts, so the key sorts on `len`
+		// the way every other count column sorts. A row with none — every row of
+		// the fixture until R7.1's advisor exists — ties on this key and falls
+		// through to the identity tiebreaker, which is the same order the table's
+		// own header click would give it.
+		primary = fmt.Sprintf("%09d", len(qv.Recommendations))
 	case SortPGMajor:
 		// QueryView's pgMajor is a plain int, not ClusterView's nullable one:
 		// R3.2's row is produced by a collector that has already resolved the
@@ -286,7 +321,7 @@ func (s *Server) querySource() QueryListSource {
 // R3.1's rows come from the collector's `pg_extension` probe, which is a
 // metric-plane producer (internal/collector/settings.go's extensionSamples, whose
 // S119 fan-out is what finally supplies the `database` half that
-// openapi_annotations.go:4154's `required: [namespace, cluster, database]` asked
+// openapi_annotations.go:4188's `required: [namespace, cluster, database]` asked
 // for) with no store behind it. One field per interface is what lets a build serve
 // the rows without the presence report or the report without the rows — the way
 // QueryDetail and QueryPlans are split from Queries for the same reason, and for

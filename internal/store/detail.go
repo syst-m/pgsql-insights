@@ -1,7 +1,7 @@
 // detail.go is R10.7's Query Detail: the object behind
 // GET /api/v1/insights/queries/{fingerprint}?namespace=&cluster=.
 //
-// The route's contract (api/query_detail.go:88-91) has two halves: not-found for
+// The route's contract (api/query_detail.go:86-89) has two halves: not-found for
 // a triple with no row, and — for a triple that has one — a view whose embedded
 // QueryView "agrees with the row the list route would have shown for the same
 // triple". The second half is why this file calls topn.go's queryRows instead of
@@ -31,13 +31,13 @@
 // The ruling also adds optional ?db= and ?user= to the route, because "omitting
 // them entirely is not enough: R10.6's Queries table filters on `user`, so a viewer
 // filtered to `appuser` who opens a row whose highest-load user is `postgres` would
-// get a detail page whose header contradicts the filter they arrived through". The
-// shipped interface has three parameters and the ruling says so
-// ("The route's shipped signature (query_detail.go:93, (ctx, namespace, cluster,
-// fingerprint)) implements the no-parameter case and needs the two optionals added
-// to implement the filtered one"), so QueryDetail implements the shipped three and
-// the selection logic lives behind two extra parameters: adding them to the
-// interface becomes a signature change with no logic change behind it.
+// get a detail page whose header contradicts the filter they arrived through".
+// QueryDetail takes all five as parameters (query_detail.go:93, ctx, namespace,
+// cluster, fingerprint, db, user), and an empty db or user is the no-parameter
+// case: detailSources applies neither filter and the selection above picks the
+// highest-load pair itself. What the two optionals change is the candidate set,
+// never the rule that picks from it, so one function serves both cases and the
+// pair selection stays one implementation for the three routes that use it.
 //
 // # Why five queries
 //
@@ -228,23 +228,8 @@ func (p detailPair) view(namespace, cluster, fingerprint string) dto.QueryView {
 	}.view(0)
 }
 
-// QueryDetail implements api.QueryDetailSource: the detail view of one row.
-func (s *Store) QueryDetail(ctx context.Context, namespace, cluster, fingerprint string) (dto.QueryDetailView, error) {
-	return s.queryDetail(ctx, namespace, cluster, fingerprint, "", "")
-}
-
-// queryDetail is QueryDetail with R10.7's two optional parameters filled in.
-//
-// db and user are empty for the shipped three-parameter route, which is the
-// ruling's no-parameter case: the pair selection picks the highest-load pair. Set
-// either and the same code narrows the candidate set before the selection, which is
-// the filtered case the ruling adds — the filter names the row, so a viewer who
-// arrived through R10.6's `user` filter gets a header that agrees with it instead
-// of one that contradicts it.
-func (s *Store) queryDetail(
-	ctx context.Context,
-	namespace, cluster, fingerprint, db, user string,
-) (dto.QueryDetailView, error) {
+// QueryDetail implements api.QueryDetailSource: the detail view of one row, db and user being R10.7's two optionals (requirements.md R10.7).
+func (s *Store) QueryDetail(ctx context.Context, namespace, cluster, fingerprint, db, user string) (dto.QueryDetailView, error) {
 	// The route has no ?from=/?to= (R8.4's window set governs list endpoints, and
 	// R10.7's route has no window parameter), so the detail asks the store's own
 	// window — the same s.window(zero, zero) the list uses when its caller omits
@@ -519,7 +504,7 @@ func (s *Store) detailPlanChanges(ctx context.Context, namespace, cluster, finge
 //
 // pairs[0] is therefore the row the route's header names, which is the answer the
 // ruling fixed and the reason this is a function with one job rather than an inline
-// loop in queryDetail: the same rule is applied by the list route's row set and by
+// loop in QueryDetail: the same rule is applied by the list route's row set and by
 // the detail's header, and a rule applied twice has to be written once.
 func foldPairs(rows []detailSource) []detailPair {
 	groups := map[[2]string][]detailSource{}

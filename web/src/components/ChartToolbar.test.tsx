@@ -234,7 +234,7 @@ describe("prometheusGraph", () => {
 
 describe("pgsiMetricsSystem", () => {
   it("uses the contract's parameter names, not Prometheus'", () => {
-    // `promqlQuery` (api/openapi.yaml:3535) with `query` as the alias; `startTime`
+    // `promqlQuery` (api/openapi.yaml:3569) with `query` as the alias; `startTime`
     // and `endTime` (:3579, :3592).
     const url = new URL(`https://pgsi.example${pgsiMetricsSystem("up", HOUR)}`);
     expect(url.pathname).toBe(PROMETHEUS_METRICS_SYSTEM_PATH);
@@ -245,7 +245,7 @@ describe("pgsiMetricsSystem", () => {
   });
 
   it("always emits both bounds, because one bound alone is a 400", () => {
-    // api/openapi.yaml:3585-3587: "Set with `endTime` or not at all: one bound
+    // api/openapi.yaml:3619-3621: "Set with `endTime` or not at all: one bound
     // alone is 400." A window with a zero start still gets a start.
     const url = new URL(`https://pgsi.example${pgsiMetricsSystem("up", { start: 0, end: 0 })}`);
     expect(url.searchParams.get("startTime")).toBe("1970-01-01T00:00:00.000Z");

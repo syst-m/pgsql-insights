@@ -59,7 +59,7 @@
 // one's rows are a catalogue, so ordering by identity is the order the page's tab strip
 // reads. `value` descending is the ranking R5.1's summary cards are drawn from.
 //
-// queries.go:140's `sortableFloat` takes a `float64`, and dto's value is `*float64`
+// queries.go:159's `sortableFloat` takes a `float64`, and dto's value is `*float64`
 // (dto/system.go:173) precisely so a family with no reading renders null rather than a
 // measured zero — the api/openapi.yaml `SystemGroupView` schema carries it as
 // `nullable: true` for the same reason. So this file renders the pointer itself, with a
@@ -125,7 +125,7 @@ func parseSystemQuery(q url.Values) (SystemQuery, error) {
 func systemIdentity(v dto.SystemGroupView) string { return v.Group }
 
 // sortableNullableFloat renders a nullable metric value as a sortable string: a space for
-// an absent reading, queries.go:140's sortableFloat for a present one.
+// an absent reading, queries.go:159's sortableFloat for a present one.
 //
 // The empty string is the rendering that first suggests itself and it is wrong. The caller
 // composes primary + "|" + identity, and "|" (0x7C) sorts above every digit, so "" yields

@@ -47,7 +47,7 @@
 // The interface is why the last two are separable at all. Every source interface in
 // this package is declared next to its handler — ActiveQueriesSource at
 // active_queries.go:120, EventsSource at events.go:225, TerminateSource at
-// sessions.go:141, QueryListSource at queries.go:250 — and server.go only declares
+// sessions.go:141, QueryListSource at queries.go:285 — and server.go only declares
 // the field typed by it. So the handler file is the interface's home, the field is
 // server.go's, and neither compiles without the other.
 //

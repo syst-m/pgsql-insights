@@ -203,7 +203,7 @@ func TestSearchFixtureIsCanonical(t *testing.T) {
 // the fixture's, byte for byte, keyed by identity. The sibling files have one
 // RowJSONMatchesFixture; this route has four sections, so it needs four
 // comparisons — and pairing by identity rather than by index is what keeps it a
-// projection test rather than a sort test, for the reason queries_test.go:236
+// projection test rather than a sort test, for the reason queries_test.go:237
 // gives.
 func TestSearchSectionJSONMatchesFixture(t *testing.T) {
 	fx, _ := loadSearchFixture(t)
@@ -606,7 +606,7 @@ func TestSearchSourceErrorsAreUnavailable(t *testing.T) {
 }
 
 // TestSearchPresenceErrorDegradesToEmpty is the one read that does not 503.
-// queries.go:386's rule — a caption-sized field must not 503 a working list —
+// queries.go:421's rule — a caption-sized field must not 503 a working list —
 // applies verbatim to the queries section's second read, and the test pins that
 // the route still answers 200 with an empty pgStatStatements.
 func TestSearchPresenceErrorDegradesToEmpty(t *testing.T) {

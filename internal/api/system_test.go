@@ -324,7 +324,7 @@ func TestSystemSourceErrorIsUnavailable(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // TestSystemQueryValidation is R8.4's parameter set for this route. The messages are the
-// ones api/openapi.yaml:2507 documents, so the documented and the emitted bodies agree, and
+// ones api/openapi.yaml:2541 documents, so the documented and the emitted bodies agree, and
 // the supported-sort list in the message is generated from the route's real vocabulary
 // (paging.go:166's parseListQuery joins spec.Sorts) — which makes this the test that fails
 // if a sort key is added to systemListQuerySpec (system.go:103) without being added to the
@@ -415,7 +415,7 @@ func TestSystemQueryAccepts(t *testing.T) {
 }
 
 // TestSystemSortableNullableFloat pins the one renderer this route adds that the shared
-// pager does not have: queries.go:140's sortableFloat takes a float64, and this route's
+// pager does not have: queries.go:159's sortableFloat takes a float64, and this route's
 // value is a *float64 (dto/system.go:173), so system.go:134 renders the pointer.
 //
 // The property that matters is not "nil renders as the empty string" — that is the

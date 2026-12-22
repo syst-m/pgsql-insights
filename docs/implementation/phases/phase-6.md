@@ -216,7 +216,7 @@ note says so explicitly. The WBS row in the [README](../README.md) is the task l
   `json:"installed,omitempty"` at `internal/api/dto/queries.go:298` is the contract, and
   `nullable: true` at `0cced62:internal/api/openapi_annotations.go:4043` is the defect — it adds a second
   not-known encoding the Go type cannot emit, in the same package whose handler rejects
-  `pgStatStatements: null` at `internal/api/queries.go:206` for exactly that reason. The ruling
+  `pgStatStatements: null` at `internal/api/queries.go:241` for exactly that reason. The ruling
   names no new requirement id, so it touches no R-number: R3.1's own sentence is what was ambiguous,
   and spec §11 rule 4 files it there.
 

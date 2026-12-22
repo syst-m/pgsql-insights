@@ -551,7 +551,7 @@ func TestQueryListOrderingAndLimit(t *testing.T) {
 // detail view's embedded QueryView must agree with the row the list route would
 // have shown for the same triple.
 //
-// It holds by construction rather than by test — queryDetail calls the same
+// It holds by construction rather than by test — QueryDetail calls the same
 // queryRows with one more equality and the same view() — which is exactly why the
 // test is worth having: it is the only thing that fails when someone gives the
 // detail its own mapping again, and the failure names the field that diverged.
@@ -564,9 +564,9 @@ func TestQueryListAgreesWithQueryDetail(t *testing.T) {
 		t.Fatalf("QueryList: %v", err)
 	}
 	for _, list := range views {
-		detail, err := s.queryDetail(ctx, list.Namespace, list.Cluster, list.Fingerprint, list.Database, "")
+		detail, err := s.QueryDetail(ctx, list.Namespace, list.Cluster, list.Fingerprint, list.Database, "")
 		if err != nil {
-			t.Fatalf("queryDetail(%s/%s/%s): %v", list.Namespace, list.Cluster, list.Fingerprint, err)
+			t.Fatalf("QueryDetail(%s/%s/%s): %v", list.Namespace, list.Cluster, list.Fingerprint, err)
 		}
 		if !reflect.DeepEqual(detail.QueryView, list) {
 			t.Errorf("detail's QueryView disagrees with the list row for %s:\nlist   %+v\ndetail %+v",

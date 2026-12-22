@@ -146,7 +146,7 @@ that lists settings under `CostStandard` and activity under `CostExpensive`. Rul
 A3 commit after this section was written; the ruling is in `requirements.md:78` and the row is closed.
 
 **Downstream (A3's S250, open).** The class vocabulary has four other copies and none of them moved
-with the enum: `60cedf8:api/openapi.yaml:6613` and `internal/api/openapi_annotations.go:6910` both render
+with the enum: `60cedf8:api/openapi.yaml:6613` and `internal/api/openapi_annotations.go:6944` both render
 `enum: [phase-transition, k8s-event, fencing, promotion, backup]` under a description that says the
 enum *is* the collector's own set, `web/src/api/types.ts:1104` still says "R5.9's five signal
 classes", and `web/src/pages/EventsTimeline.tsx:146` starts a five-entry legend. A2's and A6's

@@ -126,7 +126,7 @@ func TestQueryDetailNotFound(t *testing.T) {
 	ctx := context.Background()
 
 	const fp = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	_, err := s.QueryDetail(ctx, "prod", "pg", fp)
+	_, err := s.QueryDetail(ctx, "prod", "pg", fp, "", "")
 	if err == nil {
 		t.Fatal("QueryDetail on an empty store returned no error, want not-found")
 	}
@@ -148,7 +148,7 @@ func TestQueryDetailNotFound(t *testing.T) {
 	// has no row. R3.4's shape rule is enforced on the write side, so a read
 	// cannot tell "bad key" from "absent key" and must not try.
 	for _, bad := range []string{"", "not-a-hash", "ABC"} {
-		if _, err := s.QueryDetail(ctx, "prod", "pg", bad); !errors.Is(err, ErrUnknownFingerprint) {
+		if _, err := s.QueryDetail(ctx, "prod", "pg", bad, "", ""); !errors.Is(err, ErrUnknownFingerprint) {
 			t.Errorf("QueryDetail(%q) err = %v, want ErrUnknownFingerprint", bad, err)
 		}
 	}
@@ -168,7 +168,7 @@ func TestQueryDetailHeaderPair(t *testing.T) {
 	ctx := context.Background()
 
 	// The no-parameter case: the highest-load pair is (db1, appuser).
-	d, err := s.QueryDetail(ctx, "prod", "pg", fp)
+	d, err := s.QueryDetail(ctx, "prod", "pg", fp, "", "")
 	if err != nil {
 		t.Fatalf("QueryDetail: %v", err)
 	}
@@ -185,22 +185,22 @@ func TestQueryDetailHeaderPair(t *testing.T) {
 		{"db1", "db1"},
 		{"db2", "db2"},
 	} {
-		d, err := s.queryDetail(ctx, "prod", "pg", fp, tc.db, "")
+		d, err := s.QueryDetail(ctx, "prod", "pg", fp, tc.db, "")
 		if err != nil {
-			t.Fatalf("queryDetail(db=%s): %v", tc.db, err)
+			t.Fatalf("QueryDetail(db=%s): %v", tc.db, err)
 		}
 		if d.Database != tc.want {
-			t.Errorf("queryDetail(db=%s).Database = %q, want %q", tc.db, d.Database, tc.want)
+			t.Errorf("QueryDetail(db=%s).Database = %q, want %q", tc.db, d.Database, tc.want)
 		}
 	}
 
 	// A filter that matches nothing is a not-found, not an empty detail page: the
 	// candidate set is empty, and the same 404 the missing fingerprint gets is the
 	// honest answer for a missing (db, user) pair.
-	if _, err := s.queryDetail(ctx, "prod", "pg", fp, "db1", "postgres"); !errors.Is(err, ErrUnknownFingerprint) {
-		t.Errorf("queryDetail(user=postgres) err = %v, want ErrUnknownFingerprint", err)
+	if _, err := s.QueryDetail(ctx, "prod", "pg", fp, "db1", "postgres"); !errors.Is(err, ErrUnknownFingerprint) {
+		t.Errorf("QueryDetail(user=postgres) err = %v, want ErrUnknownFingerprint", err)
 	}
-	if _, err := s.queryDetail(ctx, "prod", "nosuchcluster", fp, "", ""); !errors.Is(err, ErrUnknownFingerprint) {
+	if _, err := s.QueryDetail(ctx, "prod", "nosuchcluster", fp, "", ""); !errors.Is(err, ErrUnknownFingerprint) {
 		t.Errorf("QueryDetail(cluster=nosuchcluster) err = %v, want ErrUnknownFingerprint", err)
 	}
 }
@@ -227,7 +227,7 @@ func TestQueryDetailPlansAndChanges(t *testing.T) {
 	planJSON := json.RawMessage(`[{"Plan":{"Node Type":"Seq Scan","Relation Name":"invoices"}}]`)
 
 	// --- the db1 pair (the unfiltered detail) ---------------------------------
-	d, err := s.QueryDetail(ctx, "prod", "pg", fp)
+	d, err := s.QueryDetail(ctx, "prod", "pg", fp, "", "")
 	if err != nil {
 		t.Fatalf("QueryDetail: %v", err)
 	}
@@ -241,9 +241,9 @@ func TestQueryDetailPlansAndChanges(t *testing.T) {
 	}
 
 	// --- the db2 pair (the filtered detail) -----------------------------------
-	d2, err := s.queryDetail(ctx, "prod", "pg", fp, "db2", "")
+	d2, err := s.QueryDetail(ctx, "prod", "pg", fp, "db2", "")
 	if err != nil {
-		t.Fatalf("queryDetail(db=db2): %v", err)
+		t.Fatalf("QueryDetail(db=db2): %v", err)
 	}
 	// Two samples, newest first: the DESC order is checkable here because db2 has
 	// one pod, so the two rows have distinct captured_at and no tie is possible.
@@ -322,7 +322,7 @@ func TestQueryDetailWindowFallback(t *testing.T) {
 		t.Fatalf("QueryList over the default window = %d rows, want 0 (both snapshots are 30 d old)", len(views))
 	}
 
-	d, err := s.QueryDetail(ctx, "prod", "pg", fp)
+	d, err := s.QueryDetail(ctx, "prod", "pg", fp, "", "")
 	if err != nil {
 		t.Fatalf("QueryDetail: %v", err)
 	}
@@ -704,7 +704,7 @@ func TestFoldOneStddev(t *testing.T) {
 //
 // QueryDetail's shipped signature has three parameters and the ruling adds two
 // optionals that the interface does not carry yet, so the only way to exercise
-// them is through queryDetail — which is what the fixture's callers do — and
+// them is through QueryDetail — which is what the fixture's callers do — and
 // through this direct read, which is where the SQL is. The assertion is the row
 // set and its order: the ORDER BY is the tie-break half of the ruling (datname,
 // then usename, then pod so a group's row order is fixed for the fold), and a

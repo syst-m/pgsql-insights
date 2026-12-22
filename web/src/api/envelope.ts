@@ -1495,7 +1495,7 @@ export function toFleetResponse(env: Envelope<ClusterView>, extras: Record<strin
  *  The default of `[]` keeps the envelope-only call sites — `emptyEnvelope`, the
  *  fixture before its `-update`, every test that builds a page from an envelope
  *  alone — compiling and answering `[]`, which is what the live route answers today
- *  (`internal/api/queries.go:218`); `parseQueriesResponse` above is the arm that
+ *  (`internal/api/queries.go:253`); `parseQueriesResponse` above is the arm that
  *  supplies real rows. */
 export function toQueriesResponse(
   env: Envelope<QueryView>,

@@ -37,6 +37,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -470,7 +471,8 @@ func TestQueriesPresenceErrorDegradesToEmpty(t *testing.T) {
 // the const block without being added to the document.
 func TestQueryListQueryValidation(t *testing.T) {
 	const sorts = "fingerprint, query, database, namespace, cluster, loadByTotalTime, " +
-		"avgExecTimeMs, totalExecTimeMs, timesCalled, pgMajor"
+		"pctLoadByQueries, avgExecTimeMs, totalExecTimeMs, avgRowsReturned, " +
+		"timesCalled, loadByCPUMs, loadByIOWaitMs, recommendations, pgMajor"
 
 	tests := []struct {
 		target string
@@ -650,6 +652,27 @@ func TestQuerySortKeys(t *testing.T) {
 		// four PG 17 rows rank ai-api-gateway/… < cookbook/… < freeidp/…, so
 		// descending starts at the freeidp row (4e3b7f20), not at the
 		// lexically-largest fingerprint.
+		// The five G9 keys, and the four load ones read the way the existing rows
+		// above do — the row the value picks, not the row the key names. Three of
+		// the four start ascending at 943e2f6c because that row carries the
+		// smallest of all three columns (7.1%, 1180.9 ms, 14023.7 ms); the fifth
+		// starts at 598d9680 on the way down, whose 288700.1 ms of IO wait is
+		// more than twice the next row's.
+		{SortPctLoadByQueries, "943e2f6c", "a615c7e5"},
+		// avgRowsReturned ties three rows at 1, so ascending falls through to the
+		// identity tiebreaker and opens on cookbook — the same order the row's own
+		// namespace gives it. Descending is 943e2f6c, which returns 100 rows on
+		// average and has no rival at any other value.
+		{SortAvgRowsReturned, "598d9680", "943e2f6c"},
+		{SortLoadByCPUMs, "943e2f6c", "843923b9"},
+		{SortLoadByIOWaitMs, "943e2f6c", "598d9680"},
+		// recommendations ties *every* fixture row at zero — R7.1's advisor does
+		// not exist yet and G7 files that as deferred, not as a missing field — so
+		// the key degenerates to the identity order and both ends match the
+		// SortNamespace row above. That is the honest reading of a column nothing
+		// populates: the order is defined, and today it carries no information.
+		{SortRecommendations, "0c8a03bf", "943e2f6c"},
+
 		{SortPGMajor, "16f40dfa", "4e3b7f20"},
 	}
 	for _, tt := range tests {
@@ -676,6 +699,72 @@ func TestQuerySortKeys(t *testing.T) {
 				t.Errorf("sort=%q desc=%v is not deterministic across two calls", tt.key, desc)
 			}
 		}
+	}
+}
+
+// TestQuerySortKeysAreExhaustive pins the two halves of this route's sort
+// vocabulary against each other, the way findings_test.go does for its own: every
+// key queryListQuerySpec accepts must be a case in querySortKey, and every case
+// must be a key the parser accepts. TestQuerySortKeys above checks one row per
+// key against a hand-written expectation; this checks the set itself, and it is
+// the half G9 needed — the route gained `pctLoadByQueries`, `avgRowsReturned`,
+// `loadByCPUMs`, `loadByIOWaitMs` and `recommendations` as accepted keys, and a
+// key accepted by the parser with no case behind it does not error, it sorts on
+// the row identity alone and answers with a page ordered by hash.
+//
+// The probe is otherwise a zero-value QueryView with a non-empty fingerprint,
+// which is what makes the first loop able to tell a handled key from an unhandled
+// one: an unhandled key leaves `primary` at the fingerprint it was given, so the
+// string it returns is the identity alone. No handled key can coincide with it —
+// the four load columns and pgMajor render a zero as a padded number, and `query`
+// and `database` render the empty template — and the probe's fingerprint cannot be
+// empty, or the fall-through key would be indistinguishable from the unhandled
+// ones as well.
+func TestQuerySortKeysAreExhaustive(t *testing.T) {
+	probe := dto.QueryView{Fingerprint: "probe"}
+	unsorted := probe.Fingerprint + "|" + queryIdentity(probe)
+	for _, key := range queryListQuerySpec.Sorts {
+		// SortFingerprint is exempt the way findings_test.go exempts SortNamespace:
+		// it has no case because its primary *is* the fall-through value, so a
+		// probe renders it identically whether or not the block names it.
+		if key != SortFingerprint && querySortKey(probe, key) == unsorted {
+			t.Errorf("sort key %q has no case in querySortKey", key)
+		}
+	}
+
+	// The monotonicity loop, over the real fixture rather than hand-built rows:
+	// ascending the keys must not decrease and descending must not increase. Every
+	// key appends the row identity, so no two rows ever compare equal and a tie
+	// cannot mask a key that reads the wrong field.
+	for _, key := range queryListQuerySpec.Sorts {
+		for _, desc := range []bool{false, true} {
+			rows := loadQueryFixture(t)
+			sortQueries(rows, key, desc)
+			for i := 1; i < len(rows); i++ {
+				a, b := querySortKey(rows[i-1], key), querySortKey(rows[i], key)
+				if a > b != desc {
+					t.Errorf("sortQueries(%q, desc=%t): %q then %q is out of order", key, desc, a, b)
+				}
+			}
+		}
+	}
+
+	// The other direction: a key declared here and handled above must also be
+	// *accepted* by the parser. This is the half that catches a const added to the
+	// block and never listed — the failure the route's own parse wrapper hides,
+	// since it reads the list from the spec rather than from the block.
+	for _, key := range []string{SortFingerprint, SortQuery, SortDatabase, SortCluster,
+		SortLoadByTotalTime, SortPctLoadByQueries, SortAvgExecTimeMs, SortTotalExecTimeMs,
+		SortAvgRowsReturned, SortTimesCalled, SortLoadByCPUMs, SortLoadByIOWaitMs,
+		SortRecommendations, SortPGMajor, SortNamespace} {
+		if !slices.Contains(queryListQuerySpec.Sorts, key) {
+			t.Errorf("sort key %q is handled but not declared in queryListQuerySpec", key)
+		}
+	}
+
+	// The default must be a member of the set the parser validates against.
+	if !slices.Contains(queryListQuerySpec.Sorts, queryListQuerySpec.Default) {
+		t.Fatalf("default %q is not in the sort vocabulary", queryListQuerySpec.Default)
 	}
 }
 

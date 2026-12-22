@@ -313,7 +313,7 @@ func TestUsersQueryValidation(t *testing.T) {
 		{UsersPath + "?limit=abc", `invalid limit: "abc" is not an integer`},
 		{UsersPath + "?sort=bogus", `invalid sort: "bogus" (supported: ` + sorts + `; prefix "-" for descending)`},
 		{UsersPath + "?sort=-bogus", `invalid sort: "-bogus" (supported: ` + sorts + `; prefix "-" for descending)`},
-		// `user` is the key the *queries* route uses (queries.go:70's SortUser); this
+		// `user` is the key the *queries* route uses (queries.go:87's SortUser); this
 		// route's spelling is `userName`, and rejecting `user` is the assertion that
 		// the two vocabularies were not quietly merged into one.
 		{UsersPath + "?sort=user", `invalid sort: "user" (supported: ` + sorts + `; prefix "-" for descending)`},

@@ -43,7 +43,7 @@
 // uses them the way QueryView's always did. The cost this section used to name and
 // defer is gone: the store groups by (dim_hash, namespace, cluster), so `openwebui`
 // in two clusters is two rows, and a fleet-wide request whose two rows shared every
-// sorted value used to yield one cursor key that pageRows' step (internal/api/paging.go:293)
+// sorted value used to yield one cursor key that pageRows' step (internal/api/paging.go:302)
 // could place on at most one page. Two rows that differ only by cluster differ in the key.
 //
 // What the ruling leaves open is population, and that is the store's half: rollups.go's
@@ -78,7 +78,7 @@ type DatabasesEnvelope = dto.Envelope[dto.DatabaseView]
 // (users.go:62, client_addresses.go:79), not here, because a sort key belongs with the
 // route whose vocabulary contains it. The ten keys this route needs all exist
 // already: SortDatabase, SortLoadByTotalTime, SortAvgExecTimeMs,
-// SortTotalExecTimeMs and SortTimesCalled come from queries.go:70-75, and
+// SortTotalExecTimeMs and SortTimesCalled come from queries.go:87-92, and
 // SortPctLoadByQueries, SortAvgRowsReturned, SortLoadByCPUMs, SortLoadByIOWaitMs and
 // SortLockWaitMs from tags.go:129-133. Re-declaring any of them here would be a
 // second answer to "what does ?sort=avgExecTimeMs mean" — the duplication
@@ -111,7 +111,7 @@ func parseDatabasesQuery(q url.Values) (DatabasesQuery, error) {
 }
 
 // databaseIdentity is a row's unique key: R8.4's pair plus the dimension — the same
-// three fields queryIdentity composes (queries.go:122), and the pair is what keys it.
+// three fields queryIdentity composes (queries.go:141), and the pair is what keys it.
 func databaseIdentity(v dto.DatabaseView) string {
 	return v.Namespace + "/" + v.Cluster + "/" + v.Database
 }

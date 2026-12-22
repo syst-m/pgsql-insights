@@ -28,11 +28,11 @@
 //
 // The aggregate route takes them as scope: `SystemQuery = ListQuery`, and a missing pair
 // means "every cluster I know about" (system.go:108-112). Here they are required, for the
-// reason query_detail.go:79-86 gives for its own route: the response's rows are labelled
+// reason query_detail.go:155-159 gives for its own route: the response's rows are labelled
 // with the pair (R9.3's identity triple), and a server that has not been told which
 // cluster to answer for cannot fill in a label it is about to publish. R8.2 spells this
 // route with one path parameter, so the pair arrives as query parameters — the same
-// choice query_detail.go:79-81 documents for `/insights/queries/{fingerprint}`, which has
+// choice query_detail.go:155-156 documents for `/insights/queries/{fingerprint}`, which has
 // the same shape for the same reason.
 //
 // # Why the metric check runs before the readiness gate
@@ -40,7 +40,7 @@
 // The path parameter is validated against `dto.MetricFamilies` (dto/system.go:100), a
 // static table — the check needs no data, so it is answerable whether or not discovery has
 // finished, and it belongs with the other parameter checks, which every route's handler
-// runs first (system.go:203-209 states the order and query_detail.go:66-86 follows it).
+// runs first (system.go:203-209 states the order and query_detail.go:135-147 follows it).
 // The answer is 404 `NotFound`, not 400: the vocabulary is the route's set of valid
 // resource names, and asking for a family that is not one of the fourteen is asking about
 // something that does not exist, which is what R8.3's house rule — quoted in

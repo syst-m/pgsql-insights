@@ -95,7 +95,7 @@ func readFixture(t *testing.T, path string, into any) {
 // Pinning to the type the route returns, rather than to the generic envelope it
 // stopped returning, is the point. While this test named Envelope[QueryView], a
 // field could exist on the body GET /insights/queries writes — and did, in
-// internal/api/queries.go:211 — and be absent from the fixture with every test in
+// internal/api/queries.go:246 — and be absent from the fixture with every test in
 // the package green. The fixture has to be the canonical encoding of the response
 // the handler builds, not of a type it no longer builds; the five sibling
 // assertion tests in this file were switched to the same type in this commit for

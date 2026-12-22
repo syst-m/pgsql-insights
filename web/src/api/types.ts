@@ -1301,7 +1301,7 @@ export interface FleetResponse {
  *
  *  `pgStatStatements` is required here because the schema requires it and the Go
  *  field carries no `omitempty`. The live route answers `[]` on every request
- *  today (`internal/api/queries.go:218`), which is requirements.md:306's stated
+ *  today (`internal/api/queries.go:253`), which is requirements.md:306's stated
  *  reason the R10.27 "not installed" screen stays unreachable from this route
  *  until real rows arrive — the spec's own consequence, restated, not a new claim. */
 export interface QueryResponse {

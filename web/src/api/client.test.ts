@@ -964,7 +964,7 @@ describe("parseExtensionPresenceView", () => {
 
 describe("parseQueriesResponse", () => {
   /* The named body behind GET /api/v1/insights/queries — `dto.QueriesResponse`,
-   * published as `required: [data, meta, pgStatStatements]` (openapi.yaml:3618).
+   * published as `required: [data, meta, pgStatStatements]` (openapi.yaml:3652).
    * The fixture is the contract's own bytes, so the happy path below is the
    * object the Go test marshals, not a second copy of it written here. */
 

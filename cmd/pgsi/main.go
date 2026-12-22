@@ -943,8 +943,8 @@ func runServe(args []string) int {
 		// `internal/store/rollups.go:572-574` proves *Store answers all three, but
 		// nothing assigned them, so a SQLite-backed pgsi served emptyDatabasesSource,
 		// emptyUsersSource and emptyClientAddressesSource on
-		// `api/openapi.yaml:2139`, `api/openapi.yaml:2276` and
-		// `api/openapi.yaml:2400` while holding the rows. The memory profile leaves
+		// `api/openapi.yaml:2386`, `api/openapi.yaml:2521` and
+		// `api/openapi.yaml:2648` while holding the rows. The memory profile leaves
 		// all three nil and each accessor applies its documented empty source,
 		// exactly as the four lines above do for theirs.
 		cfg.Databases = bundle.databases

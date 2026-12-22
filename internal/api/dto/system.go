@@ -17,9 +17,9 @@
 //
 // The route landed in the same commit as this file's first half, so the two halves
 // of R16.8's pairing are one change: `api/openapi.yaml` now carries the `paths`
-// entry at api/openapi.yaml:2507 and the schema above at api/openapi.yaml:6134.
+// entry at api/openapi.yaml:2541 and the schema above at api/openapi.yaml:6168.
 // Splitting them is what the `RecommendationView` precedent was — its route is
-// still planned (internal/api/dto/queries.go:717, schema at api/openapi.yaml:5018)
+// still planned (internal/api/dto/queries.go:717, schema at api/openapi.yaml:5052)
 // — and R10.10's ruling says the page renders R10.12's unavailable state until the
 // handler exists. It does now, so the four artifacts move as one change.
 //
