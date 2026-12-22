@@ -793,10 +793,10 @@ CONTENT_EXEMPT = {
     ("docs/implementation/phases/phase-4.md", "internal/api/dto/queries.go", "624-624"):
         "the string `TagsSource` exists nowhere in internal/api/dto/queries.go at the worktree (grep "
         "count 0), so no line of that file can satisfy the claim; :624 is `type TagView struct {`",
-    ("docs/implementation/phases/phase-6-record-r3.10.md", "internal/collector/statements.go", "511-511"):
+    ("docs/implementation/phases/phase-6-record-r3.10.md", "internal/collector/statements.go", "520-520"):
         "the record's `COMMIT` is SQL uppercase and the file has no uppercase COMMIT token (grep count "
-        "0); :511 is `// R3.10: plans are captured here, on this transaction and before the commit`, "
-        "which says the word in prose and in lowercase",
+        "0); :520 is `// R3.10: plans are captured here, on this transaction and before the commit; "
+        "plans.go owns the strategy.`, which says the word in prose and in lowercase",
     ("docs/implementation/phases/phase-8.md", "internal/collector/bloat.go", "258-258"):
         ":258 is `Cost:      CostStandard,`; the claim is the lowercase string `standard`, which the "
         "identifier does not contain (capital S) and the file writes only in comments (:23)",
@@ -989,6 +989,10 @@ CODE_CITE_BASELINE = {
     # scripts/cardinality-check.py: (1, 0, 0) row drained; measured (0, 0, 0) 2026-12-18.
     # scripts/check-parity-matrix.py: (0, 1, 0) drained -- the :694 cite now names its package.
     "scripts/recrawl-cites.py": (0, 0, 2),
+    # web/src/components/StatePanel.tsx: (1, 0, 0), opened by this commit's deletion of the §5 copy
+    # 8589f5c resurrected: line 279 cites requirements.md line 425, §7.1's opening paragraph at HEAD,
+    # which the deletion moves to line 375 and leaves blank at 425. A4-owned, so baselined here.
+    "web/src/components/StatePanel.tsx": (1, 0, 0),
     # web/src/pages/Alerts.test.tsx: (2, 0, 0) row drained; measured (0, 0, 0) 2026-12-18.
     # web/src/pages/Alerts.tsx: (3, 0, 0) row drained; measured (0, 0, 0) 2026-12-18.
     # web/src/pages/EventsTimeline.test.tsx: (4, 0, 0) row drained; measured (0, 0, 0).
@@ -1383,9 +1387,9 @@ dump(status_bad, lambda rel, n, rid, cell: f"  {rel}:{n} {rid}: {cell!r}")
 # damage without turning this commit into a rewrite of prose it did not write. Entries are
 # (file, line): a fix deletes its line, and so does any edit that moves the row -- an exemption
 # that expires when the line moves re-reports the row instead of silently passing it, which is
-# the direction worth failing in. The §11 rows at requirements.md:848-856 are missing a
+# the direction worth failing in. The eight §11 rows at requirements.md:843-850 are missing a
 # column outright (the Reviewer cell absorbed the Scope cell's `-> docs/reviews/...` suffix);
-# :845, the data row of that table that has five cells against its header's five, needs no
+# :841, the ninth data row of that table, has five cells against its header's five and needs no
 # exemption -- the count here said nine until A5 measured it, which is the cost of writing a
 # number in a comment instead of deriving it from the set below. IMPLEMENTATION.md's D12 row was
 # the ninth entry: three pipes whose role -- separator or text -- was a judgement, not a
