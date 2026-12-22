@@ -3,6 +3,8 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -88,8 +90,163 @@ func TestFindingsRoute(t *testing.T) {
 		t.Fatalf("envelope = %+v", env)
 	}
 
-	bad := do(t, s, http.MethodGet, FindingsPath+"?sort=kind")
+	// An unknown key is still InvalidRequest. This used to be `?sort=kind`, which
+	// the route rejected for want of a `sort` vocabulary — the defect PR #9's
+	// handler shipped. `kind` is a sort key now, so the unknown key has to be one
+	// no route can have: `pgsi` is the prefix the comment grammar and the metric
+	// family use, and its presence in a query string is a typo either way.
+	bad := do(t, s, http.MethodGet, FindingsPath+"?pgsi=1")
 	if bad.Code != http.StatusBadRequest {
 		t.Fatalf("unknown param = %d, want 400", bad.Code)
+	}
+}
+
+// TestFindingsRoutePaging is the regression for that defect: the route takes
+// R8.4's parameter set plus R8.10's cursor (R8.4, R8.10), pages the way every
+// other list route pages, and still rejects a key that is in neither.
+func TestFindingsRoutePaging(t *testing.T) {
+	fleet := []dto.FindingView{
+		{Namespace: "db", Cluster: "pg", Pod: "pg-1", Kind: "sequence_exhaustion",
+			Severity: "warning", Summary: "sequence public.orders_id_seq is at 93%", Action: "move to bigint"},
+		{Namespace: "db", Cluster: "pg", Pod: "pg-1", Kind: "xmin_horizon",
+			Severity: "warning", Summary: "replication_slot 1 holds the xmin horizon", Action: "drop the slot"},
+		{Namespace: "db", Cluster: "pg", Pod: "pg-1", Kind: "statements_setup", Database: "app",
+			Severity: "warning", Summary: "pg_stat_statements is not ready in database app", Action: "CREATE EXTENSION"},
+		{Namespace: "db", Cluster: "pg", Pod: "pg-2", Kind: "statements_setup", Database: "app",
+			Severity: "warning", Summary: "pg_stat_statements is not preloaded in database app", Action: "add to the Cluster parameter"},
+		{Namespace: "db", Cluster: "pg", Pod: "pg-2", Kind: "sequence_exhaustion",
+			Severity: "warning", Summary: "sequence public.users_id_seq is at 88%", Action: "move to bigint"},
+	}
+	s := New(Config{
+		Listen:   "127.0.0.1:0",
+		Findings: func(string, string) []dto.FindingView { return fleet },
+	})
+	s.readiness.SetListening(true)
+
+	page := func(query string) FindingsEnvelope {
+		t.Helper()
+		rec := do(t, s, http.MethodGet, FindingsPath+query)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET findings%s = %d, body %s", query, rec.Code, rec.Body.String())
+		}
+		var env FindingsEnvelope
+		if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+			t.Fatalf("decode %s: %v", query, err)
+		}
+		return env
+	}
+
+	// Page 1 of 2: the limit is honoured, `total` is the pre-cut match count (D18)
+	// and `nextCursor` is minted rather than left empty. The old handler returned
+	// `truncated: false` and no cursor on every page, so the envelope advertised
+	// R8.4's paging fields while the handler refused to page.
+	first := page("?limit=2")
+	if first.Meta.Total != 5 || len(first.Data) != 2 {
+		t.Fatalf("page 1: total = %d, len(data) = %d, want 5 and 2", first.Meta.Total, len(first.Data))
+	}
+	if !first.Meta.Truncated || first.Meta.NextCursor == "" {
+		t.Fatalf("page 1: truncated = %v, nextCursor = %q, want both set",
+			first.Meta.Truncated, first.Meta.NextCursor)
+	}
+
+	// Page 2 and page 3 through the cursor the server minted. Two consecutive
+	// pages must neither overlap nor drop a row (R8.10), so the three pages
+	// together are the whole fleet and each row appears exactly once.
+	seen := map[string]int{}
+	for _, f := range first.Data {
+		seen[f.Summary]++
+	}
+	second := page("?limit=2&cursor=" + url.QueryEscape(first.Meta.NextCursor))
+	if len(second.Data) != 2 {
+		t.Fatalf("page 2: len(data) = %d, want 2", len(second.Data))
+	}
+	if !second.Meta.Truncated {
+		t.Fatalf("page 2: truncated = false with one row left")
+	}
+	for _, f := range second.Data {
+		seen[f.Summary]++
+	}
+	third := page("?limit=2&cursor=" + url.QueryEscape(second.Meta.NextCursor))
+	if len(third.Data) != 1 {
+		t.Fatalf("page 3: len(data) = %d, want 1", len(third.Data))
+	}
+	if third.Meta.Truncated || third.Meta.NextCursor != "" {
+		t.Fatalf("page 3: truncated = %v, nextCursor = %q, want false and empty",
+			third.Meta.Truncated, third.Meta.NextCursor)
+	}
+	for _, f := range third.Data {
+		seen[f.Summary]++
+	}
+	for _, want := range fleet {
+		if seen[want.Summary] != 1 {
+			t.Errorf("%q appears %d times across the three pages, want 1", want.Summary, seen[want.Summary])
+		}
+	}
+
+	// The sort vocabulary is accepted in both directions and the default is the
+	// one findingsListQuerySpec names.
+	for _, q := range []string{"?sort=kind", "?sort=-severity", "?sort=summary", "?sort=database"} {
+		if env := page(q); env.Meta.Total != 5 || len(env.Data) != 5 {
+			t.Fatalf("%s: %d rows, want 5", q, len(env.Data))
+		}
+	}
+	// A key the vocabulary does not carry is rejected by the parser.
+	if rec := do(t, s, http.MethodGet, FindingsPath+"?sort=podish"); rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown sort = %d, want 400", rec.Code)
+	}
+
+	// R8.10's limit rules and R8.5's InvalidRequest for the cursor.
+	for _, bad := range []string{
+		"?limit=0", "?limit=501", "?limit=abc", "?cursor=!!!not-base64!!!",
+		"?pgsi=1", "?limit=1&pgsi=1", "?namespace=db&cluster=pg&cursor=nonsense",
+	} {
+		if rec := do(t, s, http.MethodGet, FindingsPath+bad); rec.Code != http.StatusBadRequest {
+			t.Errorf("GET findings%s = %d, want 400 (body %s)", bad, rec.Code, rec.Body.String())
+		}
+	}
+
+	// A server with no source answers an empty page, not `data: null`: the old
+	// handler normalised that by hand before pageRows, and pageRows does it now
+	// for every route rather than one.
+	empty := New(Config{Listen: "127.0.0.1:0"})
+	empty.readiness.SetListening(true)
+	rec := do(t, empty, http.MethodGet, FindingsPath+"?limit=5")
+	var env FindingsEnvelope
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if rec.Code != http.StatusOK || env.Data == nil || len(env.Data) != 0 ||
+		env.Meta.Total != 0 || env.Meta.Truncated {
+		t.Fatalf("empty findings: %d, data %+v, meta %+v", rec.Code, env.Data, env.Meta)
+	}
+}
+
+// TestFindingsSortKeysAreExhaustive pins the two halves of the sort vocabulary
+// against each other: every key findingsListQuerySpec accepts must be a case in
+// findingSortKey, and every case must be a key the parser accepts. A key in the
+// spec with no case does not error — it sorts on the identity alone — and a case
+// the spec omits is dead code that reads like a live sort.
+func TestFindingsSortKeysAreExhaustive(t *testing.T) {
+	v := dto.FindingView{Namespace: "db", Cluster: "pg", Pod: "pg-1", Kind: "xmin_horizon",
+		Severity: "warning", Summary: "s", Evidence: "e", Action: "a", Database: "app",
+		InstanceRole: "primary"}
+	// A key the switch has no case for leaves `primary` at its zero value, the
+	// namespace, so that is the string every unhandled key collapses to.
+	// SortNamespace is exempt: the namespace *is* its primary.
+	unsorted := v.Namespace + "|" + findingIdentity(v)
+	for _, key := range findingsListQuerySpec.Sorts {
+		if key != SortNamespace && findingSortKey(v, key) == unsorted {
+			t.Errorf("sort key %q has no case in findingSortKey", key)
+		}
+	}
+	for _, key := range []string{SortNamespace, SortCluster, SortPod, SortInstanceRole,
+		SortKind, SortSeverity, SortSummary, SortEvidence, SortAction, SortDatabase} {
+		if !slices.Contains(findingsListQuerySpec.Sorts, key) {
+			t.Errorf("sort key %q is handled but not declared in findingsListQuerySpec", key)
+		}
+	}
+	// The default must be a member of the set the parser validates against.
+	if !slices.Contains(findingsListQuerySpec.Sorts, findingsListQuerySpec.Default) {
+		t.Fatalf("default %q is not in the sort vocabulary", findingsListQuerySpec.Default)
 	}
 }

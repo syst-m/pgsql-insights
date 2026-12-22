@@ -255,6 +255,32 @@ func parseListQuery(q url.Values, spec QuerySpec) (ListQuery, error) {
 	return out, nil
 }
 
+// listParams is R8.4's parameter set, spelled once. These are the keys
+// parseListQuery reads and none others; rejectUnknownParams below is the check
+// that a request sent no others.
+var listParams = []string{"namespace", "cluster", "db", "from", "to", "limit", "sort", "cursor"}
+
+// rejectUnknownParams answers R8.5's InvalidRequest for the first query key that
+// is not in listParams.
+//
+// parseListQuery cannot do this by itself. A key it never reads is invisible to
+// it: `?limt=5` parses as "no limit" and answers 200 with the default page, which
+// is the accept-and-ignore convention openapi.yaml states for `db` on /clusters.
+// Ignoring a *known* parameter a route has no use for is a documented decision
+// per route; silently ignoring an *unknown* one hides a client typo. So the check
+// is opt-in per route, and the set it checks against is this one variable rather
+// than a list written per file: findings.go had its own copy before this function
+// existed, and a per-file list is the second copy of R8.4's parameter set that
+// the parser above exists to prevent. A route that adopts it should drop its own.
+func rejectUnknownParams(q url.Values) error {
+	for key := range q {
+		if !slices.Contains(listParams, key) {
+			return fmt.Errorf("unknown parameter %q", key)
+		}
+	}
+	return nil
+}
+
 // pageRows pages already-filtered rows into R8.4's envelope: sort, cut at the
 // cursor, cut at the limit, mint the next cursor.
 //
