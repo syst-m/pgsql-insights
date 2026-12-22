@@ -20,7 +20,7 @@
 // requirements.md:314 now carries A3's ruling on the field-name divergence I raised
 // from the dto commit (`A3's S153`): two vocabularies decide a field's spelling by what
 // it names — a tag dimension takes the name with `_name` dropped (`user`, at
-// dto/queries.go:646-648), and a field naming a column read from `pg_stat_activity` or
+// dto/queries.go:665-667), and a field naming a column read from `pg_stat_activity` or
 // `pg_roles` takes the column's camelCase form (`userName`, at dto/sessions.go:103 and
 // dto/dimensions.go:119). Both are correct inside their own vocabulary, so neither is
 // renamed.

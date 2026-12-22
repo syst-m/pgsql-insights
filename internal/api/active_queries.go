@@ -13,7 +13,7 @@
 // and R3.11 is not this route. requirements.md:316 is R3.11: "Detect **plan
 // changes**: keep plan hashes per fingerprint and surface a plan-change event
 // when the hash changes for a stable fingerprint" — an R3 statement-plane feature
-// whose API surface is the `planChanges` array on the query detail (dto/queries.go:494's
+// whose API surface is the `planChanges` array on the query detail (dto/queries.go:508's
 // PlanChangeView), not a session list. The route's real ids are R4.1 and R4.2
 // (requirements.md:326-327) with R10.8 (:419) as the page, which is what
 // web/src/routes.ts:214 has always said: `page: "active", requirement: "R10.8",

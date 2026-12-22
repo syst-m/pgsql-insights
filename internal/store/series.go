@@ -152,6 +152,7 @@ func (r seriesRow) point() dto.QuerySeriesPoint {
 		SharedBlocksHit:      r.sharedHit,
 		SharedBlocksRead:     r.sharedRead,
 		IOTimeSeconds:        fptr(r.ioWaitMs / msPerSecond),
+		Calls:                r.calls,
 	}
 	// Recognised before it is converted: a code is not a duration, so there is
 	// nothing to divide and the field stays nil.

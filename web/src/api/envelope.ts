@@ -415,7 +415,7 @@ export function parseQueryDetailView(raw: unknown): QueryDetailView {
  *  every field. Two of the seven are separately marked `nullable: true`
  *  (`ae05c96:api/openapi.yaml:2958` and `:2968`), because R8.3's ruling at `7cecc49` —
  *  shipped in Go by A1's `d0ea2c4` — made `lockTimeSeconds` and `ioTimeSeconds`
- *  `*float64` (`dto/series.go:75-76`): the wire says "no value" with `null`, not
+ *  `*float64` (`dto/series.go:81-82`): the wire says "no value" with `null`, not
  *  with a sentinel number. So a null is a contract break for five fields and the
  *  documented answer for two, which is what the two entry points below encode.
  *  The four plain metric fields are `number` because Go types them `float64` —

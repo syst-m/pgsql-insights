@@ -29,7 +29,7 @@
 //     calling the per-family additions a mapping rather than a ceiling.
 //
 // The spec's sentence wins over a sibling file's prose, and the shipped precedent agrees
-// with the spec: dto/series.go:96's QuerySeries carries the whole label set on the series
+// with the spec: dto/series.go:111's QuerySeries carries the whole label set on the series
 // object and leaves its Points as `{timestamp, value}` pairs. That is also the shape
 // Prometheus itself has — a series is a label set plus its samples, and the labels are not
 // repeated per sample — so R5.7's "stable instance identity" is one label set per series,
@@ -49,7 +49,7 @@
 //
 // # Why `value` is a plain float64 here and a pointer in both siblings
 //
-// R8.3's ruling at 7cecc49 — the one dto/series.go:53-64 recites — makes a value a pointer
+// R8.3's ruling at 7cecc49 — the one dto/series.go:59-70 recites — makes a value a pointer
 // when its *source* can be absent, so the wire says "no value" with `null` instead of
 // minting a sentinel number. That is why `SystemGroupView.Value` is `*float64` (a family
 // can exist with no reading: R5.3's degraded-with-a-note state) and why
@@ -119,7 +119,7 @@ type SystemMetricSeries struct {
 	InstanceRole string `json:"instanceRole,omitempty"`
 
 	// Points is `[]`, never null, for an instance the source has no minutes for — the
-	// house rule both siblings state (dto/series.go:92-95, and FleetEnvelope's array
+	// house rule both siblings state (dto/series.go:107-110, and FleetEnvelope's array
 	// before it): an absent array and an empty one mean the same thing to the UI, and the
 	// API says "none" with `[]`.
 	Points []SystemSeriesPoint `json:"points"`

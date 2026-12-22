@@ -73,7 +73,7 @@ func TestSQLConfigThreadsToTheOpener(t *testing.T) {
 
 	opener := &budgetOpener{}
 	reg, err := newRegistry((*kube.Client)(nil), opener, collector.Overrides{},
-		collector.SQLConfig{StatementTimeout: wantTimeout}, collector.LogSourceOff)
+		collector.SQLConfig{StatementTimeout: wantTimeout}, collector.LogSourceOff, false)
 	if err != nil {
 		t.Fatalf("newRegistry: %v", err)
 	}
@@ -151,7 +151,7 @@ func TestPollCostBudget(t *testing.T) {
 
 	opener := &budgetOpener{}
 	reg, err := newRegistry((*kube.Client)(nil), opener, collector.Overrides{},
-		collector.SQLConfig{StatementTimeout: 5 * time.Second}, collector.LogSourceOff)
+		collector.SQLConfig{StatementTimeout: 5 * time.Second}, collector.LogSourceOff, false)
 	if err != nil {
 		t.Fatalf("newRegistry: %v", err)
 	}

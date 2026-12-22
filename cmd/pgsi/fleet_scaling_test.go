@@ -405,7 +405,7 @@ func r132Measure(t testing.TB, n int) r132Figures {
 	all, sql, _ := r132Fleet(t, n)
 
 	reg, err := newRegistry((*kube.Client)(nil), &budgetOpener{}, collector.Overrides{},
-		collector.SQLConfig{StatementTimeout: 5 * time.Second}, collector.LogSourceOff)
+		collector.SQLConfig{StatementTimeout: 5 * time.Second}, collector.LogSourceOff, false)
 	if err != nil {
 		t.Fatalf("newRegistry: %v", err)
 	}
@@ -581,7 +581,7 @@ func BenchmarkFleetScaling(b *testing.B) {
 		b.Run(tc.name, func(b *testing.B) {
 			_, targets, _ := r132Fleet(b, tc.clusters)
 			reg, err := newRegistry((*kube.Client)(nil), &budgetOpener{}, collector.Overrides{},
-				collector.SQLConfig{StatementTimeout: 5 * time.Second}, collector.LogSourceOff)
+				collector.SQLConfig{StatementTimeout: 5 * time.Second}, collector.LogSourceOff, false)
 			if err != nil {
 				b.Fatalf("newRegistry: %v", err)
 			}

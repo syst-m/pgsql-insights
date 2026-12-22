@@ -6,7 +6,7 @@ package dto
 // R3.7 (requirements.md:98) names four per-dimension rollups — "by database, by
 // user, by application name, by client address" — and R10.3 (requirements.md:416)
 // names the four pages that render them: Databases, Users, Tags, Client Addresses.
-// Tags is already served — TagView (queries.go:634), testdata/api/tags.json, read
+// Tags is already served — TagView (queries.go:653), testdata/api/tags.json, read
 // by internal/store/rollups.go:492 — because R3.12's tag page is the same rollup
 // shape wearing R3.12's dimension set. The three structs here are the other three,
 // and R8.2 gives each its own route:
@@ -95,7 +95,7 @@ type DatabaseView struct {
 // vocabularies and what the field names decides which applies. A field naming an
 // R3.12 tag dimension takes the dimension name with the `_name` suffix dropped —
 // application, user, database (`internal/api/dto/queries.go:334`,
-// `internal/api/dto/queries.go:648`); a field naming a column read from
+// `internal/api/dto/queries.go:667`); a field naming a column read from
 // pg_stat_activity or pg_roles takes the column's camelCase form — applicationName,
 // userName, database (`internal/api/dto/sessions.go:101-103`, `internal/api/dto/dimensions.go:71`,
 // `internal/api/dto/dimensions.go:119`). `database` is the one spelling both print,

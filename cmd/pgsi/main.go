@@ -769,7 +769,7 @@ func runServe(args []string) int {
 		reg, err := newRegistry(kc, opener, collector.Overrides{
 			Intervals: pre.intervals,
 			Disabled:  collector.DisabledFromFlag(*sf.disableCollector),
-		}, sqlCfg, logSource)
+		}, sqlCfg, logSource, *sf.allowAnalyzeWrite)
 		if err != nil {
 			log.Error("collector registry", "error", err.Error())
 			return 2
@@ -943,8 +943,8 @@ func runServe(args []string) int {
 		// `internal/store/rollups.go:572-574` proves *Store answers all three, but
 		// nothing assigned them, so a SQLite-backed pgsi served emptyDatabasesSource,
 		// emptyUsersSource and emptyClientAddressesSource on
-		// `api/openapi.yaml:2386`, `api/openapi.yaml:2521` and
-		// `api/openapi.yaml:2648` while holding the rows. The memory profile leaves
+		// `api/openapi.yaml:2389`, `api/openapi.yaml:2524` and
+		// `api/openapi.yaml:2651` while holding the rows. The memory profile leaves
 		// all three nil and each accessor applies its documented empty source,
 		// exactly as the four lines above do for theirs.
 		cfg.Databases = bundle.databases
@@ -1402,7 +1402,17 @@ func openStoreFile(path string, cfg store.Config) (sinkBundle, error) {
 // pins — and that is the requirement's own requirement: "when off, the card
 // renders `not configured` rather than `0`" is a claim about a value no collector
 // produced, so a registered collector emitting 0 would fail it.
-func newRegistry(kc *kube.Client, opener collector.SQLOpener, ov collector.Overrides, sqlCfg collector.SQLConfig, logSource collector.LogSource) (*collector.Registry, error) {
+//
+// The allowAnalyzeWrite argument is R3.10's --allow-analyze-write, and it is
+// here because the statements collector's plan sampler is built below and is the
+// flag's second reader. The first is api.Config.AllowAnalyzeWrite, which answers
+// the requested /explain path; until now the registry always built
+// collector.PlanConfig{Now: sqlCfg.Now}, so the collector half of R3.10's
+// sentence read the zero value false and only SELECTs were ever analyzed
+// whatever the operator passed. It is passed as a value and not as the flag
+// pointer for the same reason sqlCfg is: the registry takes what it needs, not
+// the flagset the value came from.
+func newRegistry(kc *kube.Client, opener collector.SQLOpener, ov collector.Overrides, sqlCfg collector.SQLConfig, logSource collector.LogSource, allowAnalyzeWrite bool) (*collector.Registry, error) {
 	pooler, err := collector.NewPoolerCollector(kc.GetDirect, collector.PoolerConfig{})
 	if err != nil {
 		return nil, err
@@ -1470,7 +1480,7 @@ func newRegistry(kc *kube.Client, opener collector.SQLOpener, ov collector.Overr
 			collector.NewReplicationCollector(opener, sqlCfg),
 			collector.NewSequencesCollector(opener, sqlCfg),
 			collector.NewSettingsCollector(opener, sqlCfg),
-			collector.NewStatementsCollector(opener, sqlCfg).WithPlanSampler(collector.NewPlanSampler(collector.PlanConfig{Now: sqlCfg.Now})),
+			collector.NewStatementsCollector(opener, sqlCfg).WithPlanSampler(collector.NewPlanSampler(collector.PlanConfig{Now: sqlCfg.Now, AllowAnalyzeWrite: allowAnalyzeWrite})),
 			collector.NewWALCollector(opener, sqlCfg),
 			collector.NewXminCollector(opener, sqlCfg),
 		)

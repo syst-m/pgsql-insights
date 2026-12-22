@@ -207,7 +207,7 @@ func TestFingerprintByQueryIDsEmptyInputIsNotAnError(t *testing.T) {
 // empty-cluster branch of the builder.
 //
 // The two filters are optional for the reason every other store read makes them
-// optional (series.go:241-246): an unscoped caller means "all of them", not "the
+// optional (series.go:242-247): an unscoped caller means "all of them", not "the
 // row whose namespace is the empty string". A caller that built the query without a
 // cluster therefore gets the cross-cluster answer rather than no answer — which is
 // why the four scoped tests above are the ones that matter for R4.7, and this one

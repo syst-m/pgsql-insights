@@ -43,7 +43,7 @@
 // names, and `clientAddress` is a column-derived name (the `client_address` column of
 // `pg_stat_activity`, camelCased) — the same vocabulary that gives UserView `userName`
 // (dto/dimensions.go:119) and SessionView its own spelling (dto/sessions.go:101-103).
-// No existing route sorts on it: TagView's dimension set (dto/queries.go:646-648) has
+// No existing route sorts on it: TagView's dimension set (dto/queries.go:665-667) has
 // no address member, so there is no const to reuse and no risk of forking one. The
 // string is `clientAddress`, matching the json tag at dto/dimensions.go:171 exactly —
 // the rule every route follows, that a sort key is the field's wire spelling and not a

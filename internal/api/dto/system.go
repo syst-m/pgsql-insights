@@ -17,9 +17,9 @@
 //
 // The route landed in the same commit as this file's first half, so the two halves
 // of R16.8's pairing are one change: `api/openapi.yaml` now carries the `paths`
-// entry at api/openapi.yaml:2541 and the schema above at api/openapi.yaml:6168.
+// entry at api/openapi.yaml:2544 and the schema above at api/openapi.yaml:6185.
 // Splitting them is what the `RecommendationView` precedent was — its route is
-// still planned (internal/api/dto/queries.go:717, schema at api/openapi.yaml:5052)
+// still planned (internal/api/dto/queries.go:736, schema at api/openapi.yaml:5055)
 // — and R10.10's ruling says the page renders R10.12's unavailable state until the
 // handler exists. It does now, so the four artifacts move as one change.
 //
@@ -158,7 +158,7 @@ func IsMetricFamily(name string) bool {
 //     value: R5.3's degraded-with-a-note state ("Never render a blank chart
 //     without saying why") has to be representable, and R8.3's ruling at 7cecc49
 //     — the same one that made `QuerySeriesPoint.LockTimeSeconds` a pointer
-//     (internal/api/dto/series.go:96) — is that the wire says "no value" with
+//     (internal/api/dto/series.go:111) — is that the wire says "no value" with
 //     `null`, not with a sentinel number. No `omitempty`: omitting the key and
 //     sending `null` are different statements, and the nullable one is the one
 //     the requirement asks for.

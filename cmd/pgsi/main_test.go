@@ -84,7 +84,7 @@ func TestNewRegistryShapes(t *testing.T) {
 	// driver existed, plus k8s-events, kept reachable so a process with no
 	// clientset (D9's `api` role, or --discover=false) still has what it had then.
 	t.Run("nil opener", func(t *testing.T) {
-		reg, err := newRegistry((*kube.Client)(nil), nil, collector.Overrides{}, collector.SQLConfig{}, collector.LogSourceOff)
+		reg, err := newRegistry((*kube.Client)(nil), nil, collector.Overrides{}, collector.SQLConfig{}, collector.LogSourceOff, false)
 		if err != nil {
 			t.Fatalf("newRegistry(nil opener): %v", err)
 		}
@@ -128,7 +128,7 @@ func TestNewRegistryShapes(t *testing.T) {
 	// collectors, because pooler-clients needs an opener (SHOW CLIENTS is a psql
 	// round-trip) and so belongs to this shape rather than to shape 1.
 	t.Run("with opener", func(t *testing.T) {
-		reg, err := newRegistry((*kube.Client)(nil), fakeSQLOpener{}, collector.Overrides{}, collector.SQLConfig{}, collector.LogSourceOff)
+		reg, err := newRegistry((*kube.Client)(nil), fakeSQLOpener{}, collector.Overrides{}, collector.SQLConfig{}, collector.LogSourceOff, false)
 		if err != nil {
 			t.Fatalf("newRegistry(fake opener): %v", err)
 		}
@@ -166,7 +166,7 @@ func TestNewRegistryShapes(t *testing.T) {
 // exercises the three-entry list, not a single-entry one.
 func TestNewRegistryAppliesOverrides(t *testing.T) {
 	disabled := collector.Overrides{Disabled: []string{collector.CollectorPooler, collector.CollectorK8sEvents, collector.CollectorInventory}}
-	reg, err := newRegistry((*kube.Client)(nil), nil, disabled, collector.SQLConfig{}, collector.LogSourceOff)
+	reg, err := newRegistry((*kube.Client)(nil), nil, disabled, collector.SQLConfig{}, collector.LogSourceOff, false)
 	if err != nil {
 		t.Fatalf("newRegistry(disabled): %v", err)
 	}
@@ -177,7 +177,7 @@ func TestNewRegistryAppliesOverrides(t *testing.T) {
 	interval := collector.Overrides{Intervals: map[string]time.Duration{
 		collector.CollectorPooler: 90 * time.Second,
 	}}
-	reg, err = newRegistry((*kube.Client)(nil), nil, interval, collector.SQLConfig{}, collector.LogSourceOff)
+	reg, err = newRegistry((*kube.Client)(nil), nil, interval, collector.SQLConfig{}, collector.LogSourceOff, false)
 	if err != nil {
 		t.Fatalf("newRegistry(interval override): %v", err)
 	}
@@ -213,10 +213,10 @@ func TestNewRegistryOverrideNamesAnUnregisteredCollector(t *testing.T) {
 	ov := collector.Overrides{Intervals: map[string]time.Duration{
 		collector.CollectorWAL: 30 * time.Second,
 	}}
-	if _, err := newRegistry((*kube.Client)(nil), nil, ov, collector.SQLConfig{}, collector.LogSourceOff); err == nil {
+	if _, err := newRegistry((*kube.Client)(nil), nil, ov, collector.SQLConfig{}, collector.LogSourceOff, false); err == nil {
 		t.Error("newRegistry with a wal interval and no opener: err = nil, want an error (wal is not registered without an opener)")
 	}
-	if _, err := newRegistry((*kube.Client)(nil), fakeSQLOpener{}, ov, collector.SQLConfig{}, collector.LogSourceOff); err != nil {
+	if _, err := newRegistry((*kube.Client)(nil), fakeSQLOpener{}, ov, collector.SQLConfig{}, collector.LogSourceOff, false); err != nil {
 		t.Errorf("newRegistry with a wal interval and an opener: err = %v, want nil (wal is registered with an opener)", err)
 	}
 }

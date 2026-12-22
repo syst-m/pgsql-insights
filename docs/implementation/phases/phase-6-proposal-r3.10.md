@@ -53,7 +53,7 @@ The row at `docs/implementation/phases/phase-6.md:231` is the assignment of this
 Phase 6, and it explains its own presence there ("The row lives here rather than in §3.7 because
 §3.7 says so in as many words"). Everything the requirement names is missing from the tree:
 there is no code path that produces a `PlanSampleView` — the dto type exists
-(`internal/api/dto/queries.go:442`) and its docblock names R3.10 as its reason for existing, but
+(`internal/api/dto/queries.go:451`) and its docblock names R3.10 as its reason for existing, but
 `internal/collector/statements.go` built rows with `Plan` left nil, and its docblock said so.
 
 ## 3. Assumptions adopted without asking
@@ -104,7 +104,7 @@ needs; `NULL` is the only type-compatible, plan-neutral argument. Nothing in eit
 setter, and a `rowWithPlan` helper; the capture call is inserted between the last view query and
 the `COMMIT`, and the round's `RoundTrips` grows by the sampler's own count. A collector built
 without a sampler — every deployment built before this file existed, including
-`cmd/pgsi/main.go:1408` — still issues exactly its two view queries and leaves every row's
+`cmd/pgsi/main.go:1418` — still issues exactly its two view queries and leaves every row's
 `Plan` nil, which `TestStatementsWithoutASamplerIssueNoPlanQueries` pins.
 
 Scored `5/6` on `spec-implement ship rubric` (`noul ship` not run — no NPU; A5's own P(yes) `0.90`).

@@ -19,7 +19,7 @@
 //
 // QueryDetailView still has no `points` field, and the reason is no longer the
 // import direction. It is that the detail chart is served by the route that
-// already exists: series.go's own doc states that carrying all six values per
+// already exists: series.go's own doc states that carrying all seven values per
 // point "is what lets one response serve both R10.6's row sparkline and R10.7's
 // Query Detail chart", and a batch of one fingerprint is legal
 // (`MaxBatchFingerprints` is 50). Inlining the array into the detail body would
@@ -404,8 +404,17 @@ type LatencyView struct {
 	// this field is what tells the UI to render that label.
 	//
 	// It is a field rather than a constant in the UI because it is not constant:
-	// when the percentiles above are populated from a real distribution, the
-	// histogram is not sampled and the label must not appear.
+	// it is true exactly when the histogram below has samples, and false when it
+	// has none. What this slot used to say — "when the percentiles above are
+	// populated from a real distribution, the histogram is not sampled and the
+	// label must not appear" — describes Cloud SQL, where p50/p95/p99 come from a
+	// full per-execution DISTRIBUTION and the sampled histogram is the fallback
+	// for a query that has no such set. Here the two are the same rows: the
+	// percentiles are computed from the durations the buckets are built from, so
+	// the case that sentence names never occurs, and clearing the label whenever
+	// percentiles are present would remove the warning in the one state that
+	// produces them. Ruled by A1 rather than left as the store's reading; the
+	// field's contract is a bool the store sets, unchanged either way.
 	Sampled bool `json:"sampled"`
 
 	// Buckets is R3.9's named bucket set, and R9.13's accounted histogram.
@@ -460,8 +469,13 @@ type HistogramBucket struct {
 // R3.10 also rules that "`EXPLAIN ANALYZE` is **never** run automatically (it
 // executes the statement); it is available on explicit user request, and only for
 // `SELECT`s unless `--allow-analyze-write=true`." A sample captured that way is
-// MethodAnalyze, so the automatic and the requested cases are distinguishable in
-// the list rather than being conflated into one "here is the plan" field.
+// MethodAnalyze — but the method no longer separates the automatic capture from
+// the requested one. The collector now analyzes every SELECT automatically and
+// the flag decides every other statement, so it is the flag's value that
+// distinguishes the two cases, not the method. What Method still separates is
+// what the plan contains: an executed statement's actual timings, against
+// explain and prepare_execute's planner estimates — and that is the conflation
+// this field exists to prevent.
 type PlanSampleView struct {
 	// CapturedAt is when the plan was captured (A6 asked for `captured_at`; the
 	// dto convention is camelCase — `generatedAt`, `lastSuccessTime`,
@@ -549,8 +563,13 @@ const (
 	// MethodAnalyze is `EXPLAIN ANALYZE`, which R3.10 says is "never run
 	// automatically (it executes the statement)" and is "available on explicit
 	// user request, and only for `SELECT`s unless --allow-analyze-write=true".
-	// A sample with this method was asked for; nothing in Phase 3 produces it
-	// without a user asking.
+	// The collector now produces it for every SELECT it captures a plan for, and
+	// for a non-SELECT only when --allow-analyze-write is set; the requested path
+	// in internal/api/explain.go applies the same rule, so the automatic and the
+	// requested path cannot disagree about when a write may be executed. What this
+	// slot used to claim — that a sample with this method had been asked for, and
+	// that nothing in Phase 3 produced it without a user asking — stopped being
+	// true when the collector was wired to the flag.
 	MethodAnalyze = "analyze"
 )
 

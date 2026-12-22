@@ -23,15 +23,21 @@ package dto
 
 import "time"
 
-// QuerySeriesPoint is one minute of one fingerprint's series. The six values
-// are R9.4's aggregate family members, named from the member list in
+// QuerySeriesPoint is one minute of one fingerprint's series. Six of its seven
+// values are R9.4's aggregate family members, named from the member list in
 // promql_catalogue.go rather than re-invented here: execution_time, rows,
-// shared_blocks_hit, shared_blocks_read, lock_time, io_time.
+// shared_blocks_hit, shared_blocks_read, lock_time, io_time. The seventh is
+// Calls, and it is not one of them — R9.4's list has no call-count member and
+// promql_catalogue.go carries no such entry. It is here because this type is
+// the per-minute form of the row R3.2 labels `Times called` (queries.go's
+// TimesCalled), and the store has always had the number — query_rollup.calls,
+// selected by seriesSQL and scanned into seriesRow.calls — with no field to
+// put it in.
 //
-// Carrying all six per point is what lets one response serve both R10.6's row
+// Carrying all seven per point is what lets one response serve both R10.6's row
 // sparkline and R10.7's Query Detail chart, and it is why the route takes no
 // `metric=` parameter — R8.11's signature does not name one, and a per-metric
-// request would need six requests per page to fill one table of sparklines,
+// request would need seven requests per page to fill one table of sparklines,
 // which is the R10.14 budget spent on the wrong thing.
 //
 // io_time is the member the requirements.md ruling at 5668cb3 admitted to the
@@ -74,6 +80,15 @@ type QuerySeriesPoint struct {
 	SharedBlocksRead     float64  `json:"sharedBlocksRead"`
 	LockTimeSeconds      *float64 `json:"lockTimeSeconds"`
 	IOTimeSeconds        *float64 `json:"ioTimeSeconds"`
+
+	// Calls is the minute's execution count: query_rollup.calls, the per-minute
+	// counterpart of QueryView.TimesCalled (R3.2's `Times called`). int64 and not
+	// *float64 — the column is INTEGER NOT NULL with no sentinel to encode, which
+	// is the same reason Rows is a plain float64 and not one of the *float64 that
+	// R8.3's ruling at 7cecc49 reserves for the two fields whose source can be
+	// absent. A count has no "no value" to spell, so a pointer here would carry
+	// nothing the type does not already carry.
+	Calls int64 `json:"calls"`
 }
 
 // QuerySeries is one requested fingerprint's answer.

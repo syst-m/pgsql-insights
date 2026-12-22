@@ -31,7 +31,7 @@
 // server.go:815's `VersionResponse`: a body declared beside the handler that
 // serves it, documented as `api.VersionResponse`, and openapi_schemas.go carries
 // the entry for it in the same table. R8.2's search route needs the same shape
-// for the same reason R8.2's `/active-queries` does (openapi_annotations.go:2307
+// for the same reason R8.2's `/active-queries` does (openapi_annotations.go:2310
 // gives that route's argument at length): one response carrying more than one
 // list cannot be one envelope, and widening the shared generic with a
 // search-only field would put a per-route field in the shared type.

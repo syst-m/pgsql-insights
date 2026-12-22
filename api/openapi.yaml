@@ -1936,6 +1936,7 @@ paths:
                         sharedBlocksRead: 12
                         lockTimeSeconds: 0.0031
                         ioTimeSeconds: 0.0412
+                        calls: 10
                       - timestamp: "2026-11-21T09:12:00Z"
                         executionTimeSeconds: 0.3907
                         rows: 1180
@@ -1943,6 +1944,7 @@ paths:
                         sharedBlocksRead: 8
                         lockTimeSeconds: 0.0028
                         ioTimeSeconds: 0.0388
+                        calls: 9
                   # The cluster-aggregate shape: both of those absent, one point.
                   - fingerprint: "16f40dfa87b8ed58dbd080ef6fb5dd75ce0e241a769324801abf9e782c0ae001"
                     queryid: "8102393847562019384"
@@ -1958,6 +1960,7 @@ paths:
                         sharedBlocksRead: 3
                         lockTimeSeconds: 0.0009
                         ioTimeSeconds: 0.0021
+                        calls: 10
                   # The never-seen shape: points is [], never null (R8.3).
                   - fingerprint: "a615c7e522e65cc4e994046cca1ce5e82abcdc940b2ba35d54f644bb98e0fc66"
                     queryid: "2337850198475623110"
@@ -5340,8 +5343,8 @@ components:
     QuerySeriesPoint:
       type: object
       description: |
-        One minute of one fingerprint's series. The six values are R9.4's six
-        aggregate family members, named from the member list in
+        One minute of one fingerprint's series. Six of the seven values are the
+        six R9.4 aggregate family members, named from the member list in
         `internal/api/promql_catalogue.go` rather than re-invented here:
         `execution_time`, `rows`, `shared_blocks_hit`, `shared_blocks_read`,
         `lock_time`, `io_time`. (The route carries one entry that is *derived*
@@ -5351,16 +5354,25 @@ components:
         requirements.md ruling at 5668cb3 as the sum of the two block-time
         counters, the value R3.2's Load by IO wait column publishes as
         `loadByIOWaitMs` on a list row — and it is a field of this object as
-        of that ruling, which is why the schema has six members and not five.)
+        of that ruling, which is why the schema has six R9.4 members and not five.)
 
-        All six are `number` — `float64` in Go, or `*float64` where the value can be
+        The seventh value, `calls`, is not one of them — the family has no
+        call-count member and the PromQL catalogue has no such entry. It is the
+        per-minute form of `QueryView.timesCalled` (R3.2's `Times called`, the
+        `query_rollup.calls` column), which this route had no field for until
+        parity burndown row G2 named the gap.
+
+        Six of the seven are `number` — `float64` in Go, or `*float64` where the value can be
         absent (see the nullability note below) — because that is the type the R9.4
         family carries: a per-minute delta derived from a cumulative counter (R3.3)
         is not necessarily integral even when the underlying count is.
+        The seventh is `integer` (`int64`): the store's column is INTEGER NOT NULL
+        with no sentinel to encode, so it is not one of the two `*float64` the
+        nullability note below is about — a count has no "no value" to spell.
         The bucket is one minute because R8.11 says "the per-minute series"; the
         range parameter selects the window, never the resolution (R10.15).
 
-        **Nullability (R8.3, ruled at 7cecc49):** two of the six carry `nullable: true` —
+        **Nullability (R8.3, ruled at 7cecc49):** two of the seven carry `nullable: true` —
         `QuerySeriesPoint.LockTimeSeconds` and `QuerySeriesPoint.IOTimeSeconds`
         (`internal/api/dto/series.go`, named rather than line-cited: the two lines
         have moved twice in three commits and no CI tool checks a Go line cite). The
@@ -5369,7 +5381,7 @@ components:
         the store — it is a milliseconds value assigned undivided to a seconds-typed
         field — and a consumer that has to mint its own constant to honour a convention
         the contract never states is the evidence the convention belongs in the contract.
-        The other four are never absent and carry no `nullable:` key. The document's rule
+        The other five are never absent and carry no `nullable:` key. The document's rule
         for choosing between its two absence encodings, stated here so the next fixed-shape
         record does not have to rediscover it: a record whose members all exist at the
         requirement level carries every key and writes `null` for the ones with no value;
@@ -5383,6 +5395,7 @@ components:
         - sharedBlocksRead
         - lockTimeSeconds
         - ioTimeSeconds
+        - calls
       properties:
         timestamp:
           type: string
@@ -5417,6 +5430,9 @@ components:
           type: number
           nullable: true
           description: 'R9.4 `io_time` for the minute, in seconds.'
+        calls:
+          type: integer
+          description: 'R3.2''s `Times called` for the minute — `query_rollup.calls`.'
       example:
         timestamp: "2026-11-21T09:12:00Z"
         executionTimeSeconds: 0.4182
@@ -5425,6 +5441,7 @@ components:
         sharedBlocksRead: 12
         lockTimeSeconds: 0.0031
         ioTimeSeconds: 0.0412
+        calls: 10
 
     # ---- Query list (R8.2, R10.4) ------------------------------------------
 
@@ -7222,7 +7239,7 @@ components:
           description: |
             The per-minute series, in time order. `[]`, never null, for an
             instance the source has no minutes for — the house rule both
-            siblings state (dto/series.go:92-95, and FleetEnvelope's array
+            siblings state (dto/series.go:107-110, and FleetEnvelope's array
             before it).
           items:
             $ref: '#/components/schemas/SystemSeriesPoint'
@@ -7250,7 +7267,7 @@ components:
         R9.3's wording is what closes it.
 
         `value` is a plain number here and a `*float64` in both sibling point
-        types. R8.3's ruling (recited at dto/series.go:53-64) makes a value a
+        types. R8.3's ruling (recited at dto/series.go:59-70) makes a value a
         pointer when its *source* can be absent; a minute with no reading
         produces no point rather than a point with no value, and a family with
         no readings at all produces no series at all (the route answers

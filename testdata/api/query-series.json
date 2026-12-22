@@ -17,7 +17,8 @@
           "sharedBlocksHit": 48200,
           "sharedBlocksRead": 12,
           "lockTimeSeconds": 0.0031,
-          "ioTimeSeconds": 0.0412
+          "ioTimeSeconds": 0.0412,
+          "calls": 10
         },
         {
           "timestamp": "2026-11-21T09:12:00Z",
@@ -26,7 +27,8 @@
           "sharedBlocksHit": 47910,
           "sharedBlocksRead": 8,
           "lockTimeSeconds": 0.0028,
-          "ioTimeSeconds": 0.0388
+          "ioTimeSeconds": 0.0388,
+          "calls": 9
         }
       ]
     },
@@ -45,7 +47,8 @@
           "sharedBlocksHit": 2140,
           "sharedBlocksRead": 3,
           "lockTimeSeconds": 0.0009,
-          "ioTimeSeconds": 0.0021
+          "ioTimeSeconds": 0.0021,
+          "calls": 10
         }
       ]
     },

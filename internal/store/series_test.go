@@ -556,6 +556,9 @@ func TestSeriesPointConversion(t *testing.T) {
 		if !sameFloat(p.SharedBlocksHit, 7) || !sameFloat(p.SharedBlocksRead, 2) {
 			t.Errorf("sharedBlocksHit/Read = %v/%v, want 7/2", p.SharedBlocksHit, p.SharedBlocksRead)
 		}
+		if p.Calls != 7 {
+			t.Errorf("calls = %d, want 7 (the row's own count, passed through undivided)", p.Calls)
+		}
 	})
 
 	t.Run("the sentinel is not divided", func(t *testing.T) {

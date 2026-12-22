@@ -93,7 +93,7 @@ GROUP BY queryid
 // Empty input returns an empty map and no error rather than running the query.
 // whereBuilder.in would render `AND 0` for the empty list (SQLite rejects `IN ()`)
 // and answer no rows anyway; returning early says the same thing without a round
-// trip, which is the choice series.go:230-235 makes for the identical case.
+// trip, which is the choice series.go:231-236 makes for the identical case.
 func (s *Store) FingerprintByQueryIDs(ctx context.Context, namespace, cluster string, queryIDs []string) (map[string]string, error) {
 	out := make(map[string]string, len(queryIDs))
 	if len(queryIDs) == 0 {

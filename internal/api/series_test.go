@@ -91,6 +91,7 @@ func testPoint(t *testing.T) QuerySeriesPoint {
 		SharedBlocksRead:     12,
 		LockTimeSeconds:      ptr(0.0031),
 		IOTimeSeconds:        ptr(0.0412),
+		Calls:                10,
 	}
 }
 
@@ -188,7 +189,7 @@ func TestQuerySeriesJSONFieldNames(t *testing.T) {
 		`"pod":"onepg-1","instanceRole":"primary","datname":"appdb","usename":"app",` +
 		`"points":[{"timestamp":"2026-11-21T09:12:00Z","executionTimeSeconds":0.4182,` +
 		`"rows":1200,"sharedBlocksHit":48200,"sharedBlocksRead":12,"lockTimeSeconds":0.0031,` +
-		`"ioTimeSeconds":0.0412}]}],` +
+		`"ioTimeSeconds":0.0412,"calls":10}]}],` +
 		`"meta":{"total":1,"truncated":false,"generatedAt":"2026-11-21T09:12:03Z"}}`
 	if string(b) != want {
 		t.Errorf("body =\n%s\nwant\n%s", b, want)

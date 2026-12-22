@@ -312,7 +312,7 @@ type authoredProse struct {
 	// lastSuccessTime and InstanceView's startedAt, both `*time.Time` with `omitempty`
 	// and both now stripped here. What the document keeps is three: ClusterView's
 	// pgMajor (`*int`, dto/clusters.go:165) and QuerySeriesPoint's lockTimeSeconds and
-	// ioTimeSeconds (`*float64`, dto/series.go:75-76) — none of the three carries
+	// ioTimeSeconds (`*float64`, dto/series.go:81-82) — none of the three carries
 	// `omitempty`. The emitter used to derive the key from `*T`, which rendered it
 	// onto LatencyView's three `*float64` percentiles as well. Their own entry
 	// description says why not: `omitempty` already spells "no p95" as an absent
