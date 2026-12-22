@@ -84,7 +84,7 @@ A1's `cmd/pgsi` change, not a collector change.
 
 **`quoteSQLLiteral` lands in a file A5 does not own.** `internal/collector/sql.go` is A1's
 (`bf94d08:docs/agents.md:57`); the helper is unexported and appended at that file's line 623
-(`internal/collector/sql.go:623`) so no cited line in that file moves. The alternative — one quoting expression per collector — would have put two
+(`internal/collector/sql.go:650`) so no cited line in that file moves. The alternative — one quoting expression per collector — would have put two
 copies of the same escape rule in two files that both build their SQL through this one.
 
 ## Answers to the proposal's open questions
