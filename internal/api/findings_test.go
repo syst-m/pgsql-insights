@@ -226,6 +226,10 @@ func TestFindingsRoutePaging(t *testing.T) {
 // findingSortKey, and every case must be a key the parser accepts. A key in the
 // spec with no case does not error — it sorts on the identity alone — and a case
 // the spec omits is dead code that reads like a live sort.
+//
+// The rows are written so that no two of them share a sorted value on any key:
+// the identity is the tiebreaker and a test that fed it two rows the key could not
+// separate would pass whichever way the sort went.
 func TestFindingsSortKeysAreExhaustive(t *testing.T) {
 	v := dto.FindingView{Namespace: "db", Cluster: "pg", Pod: "pg-1", Kind: "xmin_horizon",
 		Severity: "warning", Summary: "s", Evidence: "e", Action: "a", Database: "app",
@@ -237,6 +241,30 @@ func TestFindingsSortKeysAreExhaustive(t *testing.T) {
 	for _, key := range findingsListQuerySpec.Sorts {
 		if key != SortNamespace && findingSortKey(v, key) == unsorted {
 			t.Errorf("sort key %q has no case in findingSortKey", key)
+		}
+	}
+	// sortFindings is the named instantiation the handler's pager runs through, and
+	// the same per-key loop the queries, tags and databases routes test their own
+	// wrapper with: sorted ascending the keys must not decrease, and descending
+	// must not increase.
+	rows := []dto.FindingView{
+		{Namespace: "db", Cluster: "pg-b", Pod: "pg-2", Kind: "statements_setup",
+			Severity: "warning", Summary: "setup in b", Database: "app"},
+		{Namespace: "db", Cluster: "pg-a", Pod: "pg-1", Kind: "sequence_exhaustion",
+			Severity: "warning", Summary: "sequence a", InstanceRole: "primary"},
+		{Namespace: "db", Cluster: "pg-a", Pod: "pg-3", Kind: "xmin_horizon",
+			Severity: "warning", Summary: "xmin a", InstanceRole: "secondary"},
+	}
+	for _, key := range findingsListQuerySpec.Sorts {
+		for _, desc := range []bool{false, true} {
+			got := slices.Clone(rows)
+			sortFindings(got, key, desc)
+			for i := 1; i < len(got); i++ {
+				a, b := findingSortKey(got[i-1], key), findingSortKey(got[i], key)
+				if a > b != desc {
+					t.Errorf("sortFindings(%q, desc=%t): %q then %q is out of order", key, desc, a, b)
+				}
+			}
 		}
 	}
 	for _, key := range []string{SortNamespace, SortCluster, SortPod, SortInstanceRole,
