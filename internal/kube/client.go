@@ -103,8 +103,8 @@ func BuildConfig(cfg Config) (*rest.Config, error) {
 			if cfg.ClientCertFile == "" || cfg.ClientKeyFile == "" {
 				return nil, errors.New("--client-cert and --client-key must be set together")
 			}
-			rc.TLSClientConfig.CertFile = cfg.ClientCertFile
-			rc.TLSClientConfig.KeyFile = cfg.ClientKeyFile
+			rc.CertFile = cfg.ClientCertFile
+			rc.KeyFile = cfg.ClientKeyFile
 		}
 	case inCluster():
 		var err error
@@ -185,7 +185,7 @@ func New(cfg Config) (*Client, error) {
 	if rc.CAFile != "" || len(rc.CAData) > 0 {
 		// An explicit cluster CA (from the kubeconfig we did load) is trusted
 		// normally; skipping verification is only for the no-CA case.
-		tlsCfg.InsecureSkipVerify = rc.TLSClientConfig.Insecure
+		tlsCfg.InsecureSkipVerify = rc.Insecure
 	}
 	c := &Client{
 		cfg:       cfg,

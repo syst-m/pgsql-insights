@@ -116,7 +116,7 @@ func TestBuildConfigFromKubeconfig(t *testing.T) {
 		if rc.Host != "https://tunnel.example:9443" {
 			t.Errorf("host = %q, want https://tunnel.example:9443", rc.Host)
 		}
-		if !rc.TLSClientConfig.Insecure {
+		if !rc.Insecure {
 			t.Error("insecure = false, want true (the tunnel cluster sets insecure-skip-tls-verify)")
 		}
 	})
@@ -139,7 +139,7 @@ func TestBuildConfigExplicitAPIServer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildConfig: %v", err)
 	}
-	if rc.Host != "https://tunnel.example:9443" || rc.BearerToken != "tok" || !rc.TLSClientConfig.Insecure {
+	if rc.Host != "https://tunnel.example:9443" || rc.BearerToken != "tok" || !rc.Insecure {
 		t.Errorf("config = %+v, want host/token/insecure from the flags", rc)
 	}
 

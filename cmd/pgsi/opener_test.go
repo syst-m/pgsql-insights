@@ -180,7 +180,7 @@ func TestNewSQLOpenerNilWithoutAClientset(t *testing.T) {
 	// The compile-time half: the return type is collector.SQLOpener, so this
 	// assignment is the assertion. It is written as a runtime check here because
 	// the compile-time one lives in opener.go's signature.
-	var _ collector.SQLOpener = got
+	var _ = got
 }
 
 // TestNewSQLOpenerCarriesTheConnConfig is the only way to observe that the

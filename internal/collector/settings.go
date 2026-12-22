@@ -252,13 +252,12 @@ func (c *SettingsCollector) Collect(ctx context.Context, tgt Target) (Result, er
 
 	samples := joinSamples(settings, extensions)
 	// R3.16: shared_preload_libraries is already in this round's pg_settings
-	// rows, so the setup classification costs no extra query. The query is
-	// named, not searched: rnd.settings[0] is the pg_settings projection
-	// (settingsViews lists it ahead of pg_file_settings, whose rows carry a
-	// `name` column too), and handing it to sharedPreloadSetting is what stops
-	// the answer depending on the rows map's iteration order.
-	if setting, ok := sharedPreloadSetting(settings.rows, rnd.settings[0].Query); ok {
-		samples = append(samples, setupSamples(setting, probes, now)...)
+	// rows, so the setup classification costs no extra query. The query is named
+	// by view rather than found by substring — see settingsRound.queryFor.
+	if q, ok := rnd.queryFor(pgversion.ViewSettings); ok {
+		if setting, ok := sharedPreloadSetting(settings.rows, q); ok {
+			samples = append(samples, setupSamples(setting, probes, now)...)
+		}
 	}
 	return Result{
 		Samples:    samples,
@@ -391,6 +390,24 @@ type settingsRound struct {
 	settings    []viewProjection
 	enumeration viewProjection
 	probe       viewProjection
+}
+
+// queryFor returns the SQL text the round built for one of the settings group's
+// views, so a caller that wants pg_settings' rows can name the query instead of
+// searching the results map for a key that looks like it.
+//
+// The settings group holds two projections — pg_settings and pg_file_settings — and
+// both queries mention pg_catalog.pg_settings, which is why the old
+// sharedPreloadSetting substring search was ambiguous. The view is the key the
+// round already keeps; the query text is derived from the matrix, so a caller that
+// asks by view cannot accidentally read the file-settings projection.
+func (r settingsRound) queryFor(view pgversion.View) (string, bool) {
+	for _, vp := range r.settings {
+		if vp.view == view {
+			return vp.Query, true
+		}
+	}
+	return "", false
 }
 
 // projections builds every query this round runs, for the target's major, reusing the

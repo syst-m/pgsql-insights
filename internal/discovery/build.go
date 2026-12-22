@@ -117,7 +117,7 @@ func BuildCluster(in ClusterInputs) (dto.ClusterView, error) {
 		// "2026-09-23T08:44:48Z" in the distroless container. The fixture pins
 		// the UTC form, so the builder normalises instead of inheriting whatever
 		// TZ the pod happens to run in.
-		CreatedAt: in.Cluster.GetCreationTimestamp().Time.UTC(),
+		CreatedAt: in.Cluster.GetCreationTimestamp().UTC(),
 	}
 	if v.CredentialSource == "" {
 		// R1.8's fourth level: nothing configured. The field is never empty in

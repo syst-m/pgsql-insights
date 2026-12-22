@@ -30,7 +30,7 @@ func TestSequencesDescriptor(t *testing.T) {
 	if err := ValidateProjection(Projection{Query: sequenceQuery, Columns: sequenceColumns}); err != nil {
 		t.Errorf("sequence SQL is not a valid projection: %v", err)
 	}
-	for _, fn := range []string{"pg_catalog.format_type", "pg_catalog.pg_sequence_last_value", "pg_catalog.now"} {
+	for _, fn := range []string{"pg_catalog.format_type", "pg_catalog.pg_sequence_last_value", "pg_catalog.now", "s.seqcycle"} {
 		if !strings.Contains(sequenceQuery, fn) {
 			t.Errorf("sequence SQL does not schema-qualify %s", fn)
 		}
@@ -100,6 +100,93 @@ func TestSequencesCollectNearInt4(t *testing.T) {
 	if near != 1 || highest != 1 {
 		t.Errorf("near=%d highest=%d, want 1 and 1\n%v", near, highest, res.Samples)
 	}
+}
+
+// TestSequencesCyclingSequenceIsNotNearMax is R5.11's defect class: a cycling
+// int4 sequence at 93% of seqmax does not exhaust — nextval wraps back to seqmin
+// and keeps handing out values — so the finding the metric attaches to
+// ("Move the sequence to bigint before nextval fails at the type maximum") is
+// advice for a sequence that will not fail. The utilisation and last_value series
+// are kept; sequence_near_max is suppressed, which is what removes the finding.
+func TestSequencesCyclingSequenceIsNotNearMax(t *testing.T) {
+	rows := []Row{
+		{
+			"schemaname": "public", "sequencename": "cycle_int4_seq", "data_type": "integer",
+			"last_value": "2000000000", "max_value": "2147483647", "seqcycle": "t", "utilization": "0.931",
+			SourceNowColumn: fixedSourceNow,
+		},
+		{
+			"schemaname": "public", "sequencename": "plain_int4_seq", "data_type": "integer",
+			"last_value": "2000000000", "max_value": "2147483647", "seqcycle": "f", "utilization": "0.931",
+			SourceNowColumn: fixedSourceNow,
+		},
+	}
+	samples := sequenceSamples(rows, fixedClock)
+	var near []string
+	var util, highest int
+	for _, s := range samples {
+		switch s.Metric {
+		case MetricSequenceNearMax:
+			near = append(near, s.Labels["sequencename"])
+		case MetricSequenceUtilization:
+			util++
+		case MetricSequenceHighest:
+			highest++
+		}
+	}
+	if len(near) != 1 || near[0] != "plain_int4_seq" {
+		t.Errorf("sequence_near_max series = %v, want [plain_int4_seq] (the cycling one is suppressed)", near)
+	}
+	if util != 2 || highest != 1 {
+		t.Errorf("utilization=%d highest=%d, want 2 and 1: %v", util, highest, samples)
+	}
+}
+
+// TestSequencesEmptyRoundEmitsNothing covers the other half of R5.11's export
+// contract: zero rows and "one sequence at 0%" both produce
+// sequence_highest_utilization = 0, and only the second is a reading. The sample
+// is skipped when the round parsed nothing.
+func TestSequencesEmptyRoundEmitsNothing(t *testing.T) {
+	if samples := sequenceSamples(nil, fixedClock); len(samples) != 0 {
+		t.Errorf("samples from zero rows = %v, want none", samples)
+	}
+	// A row whose utilization is NULL (a sequence nextval has never been called)
+	// parses to nothing either, and must not resurrect the 0.
+	neverUsed := []Row{{
+		"schemaname": "app", "sequencename": "unused_seq", "data_type": "integer",
+		"last_value": "", "max_value": "2147483647", "seqcycle": "f", "utilization": "",
+		SourceNowColumn: fixedSourceNow,
+	}}
+	if samples := sequenceSamples(neverUsed, fixedClock); len(samples) != 0 {
+		t.Errorf("samples from one never-called sequence = %v, want none", samples)
+	}
+	// One sequence at exactly 0% is a reading and does produce the gauge.
+	zero := []Row{{
+		"schemaname": "app", "sequencename": "zero_seq", "data_type": "integer",
+		"last_value": "0", "max_value": "2147483647", "seqcycle": "f", "utilization": "0",
+		SourceNowColumn: fixedSourceNow,
+	}}
+	// R5.11's ruling fixes the export set as the near set, so a 0% sequence
+	// contributes the summary only — its own utilization series is not exported.
+	samples := sequenceSamples(zero, fixedClock)
+	if len(samples) != 1 || samples[0].Metric != MetricSequenceHighest {
+		t.Fatalf("samples from a 0%% sequence = %v, want one sequence_highest_utilization", samples)
+	}
+	if samples[0].Value != 0 {
+		t.Errorf("highest = %v, want 0", samples[0].Value)
+	}
+	if !samples[0].SourceTime.Equal(mustSourceTime(t)) {
+		t.Errorf("SourceTime = %v, want %v", samples[0].SourceTime, mustSourceTime(t))
+	}
+}
+
+func mustSourceTime(t *testing.T) time.Time {
+	t.Helper()
+	ts, ok := parseTimestamp(fixedSourceNow)
+	if !ok {
+		t.Fatalf("parseTimestamp(%q) failed", fixedSourceNow)
+	}
+	return ts
 }
 
 func TestSequencesQueryErrorRollsBack(t *testing.T) {

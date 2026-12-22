@@ -716,7 +716,7 @@ func TestQueriesResponseWireKeys(t *testing.T) {
 	if !ok {
 		t.Fatal("ExtensionPresenceView has no Installed field")
 	}
-	if f.Type.Kind() != reflect.Ptr || f.Type.Elem().Kind() != reflect.Bool {
+	if f.Type.Kind() != reflect.Pointer || f.Type.Elem().Kind() != reflect.Bool {
 		t.Errorf("Installed is %s, want *bool (R3.1's two sources make `unknown` a real answer and bool has no encoding for it)", f.Type)
 	}
 	if tag := f.Tag.Get("json"); tag != "installed,omitempty" {

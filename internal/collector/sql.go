@@ -533,7 +533,7 @@ func validIdent(s string) bool {
 		return false
 	}
 	first := s[0]
-	if !(first == '_' || (first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z')) {
+	if first != '_' && (first < 'a' || first > 'z') && (first < 'A' || first > 'Z') {
 		return false
 	}
 	for i := 1; i < len(s); i++ {

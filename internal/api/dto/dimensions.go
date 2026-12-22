@@ -3,7 +3,7 @@ package dto
 // This file is the three R3.7 rollups that complete the set R10.3's page list
 // names.
 //
-// R3.7 (requirements.md:314) names four per-dimension rollups — "by database, by
+// R3.7 (requirements.md:98) names four per-dimension rollups — "by database, by
 // user, by application name, by client address" — and R10.3 (requirements.md:416)
 // names the four pages that render them: Databases, Users, Tags, Client Addresses.
 // Tags is already served — TagView (queries.go:634), testdata/api/tags.json, read

@@ -825,7 +825,7 @@ func (s *Server) Handler() http.Handler {
 	// wrapper and so is not recorded — correct on the merits, since the response
 	// came from auth and has no route latency to attribute to the pattern it was
 	// addressed to.
-	var h http.Handler = s.instrumentRequests(mux, s.cfg.HTTPMetrics)
+	h := s.instrumentRequests(mux, s.cfg.HTTPMetrics)
 	if s.cfg.CORS != nil {
 		h = s.cfg.CORS.Middleware(h)
 	}

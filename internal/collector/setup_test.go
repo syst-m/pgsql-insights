@@ -26,6 +26,30 @@ func TestClassifyStatementsSetup(t *testing.T) {
 	if LibraryPreloaded("pg_stat_statements_extra") || LibraryPreloaded("") {
 		t.Error("a different library or an empty list matched")
 	}
+	// R3.16: the GUC accepts the bare name and Postgres resolves it in pkglibdir,
+	// so a cluster built from a source package or a non-CNPG image writes the path
+	// instead. Matching only the bare string read every such cluster as
+	// not_preloaded — the gauge-0 state with "add it and restart" advice for a
+	// cluster that already has it preloaded.
+	for _, spelled := range []string{
+		"/usr/lib/postgresql/16/lib/pg_stat_statements",
+		"/usr/lib/postgresql/16/lib/pg_stat_statements.so",
+		"pg_stat_statements.so",
+		" auto_explain, /usr/lib/postgresql/16/lib/pg_stat_statements.so ",
+	} {
+		if !LibraryPreloaded(spelled) {
+			t.Errorf("LibraryPreloaded(%q) = false, want true", spelled)
+		}
+	}
+	for _, spelled := range []string{
+		"/usr/lib/postgresql/16/lib/pg_stat_statements_extra.so",
+		"/usr/lib/postgresql/16/lib",
+		" ",
+	} {
+		if LibraryPreloaded(spelled) {
+			t.Errorf("LibraryPreloaded(%q) = true, want false", spelled)
+		}
+	}
 	if SetupAction(SetupNotPreloaded) == "" || SetupAction(SetupNotCreated) == "" || SetupAction(SetupReady) != "" {
 		t.Errorf("actions = %q / %q / %q", SetupAction(SetupNotPreloaded), SetupAction(SetupNotCreated), SetupAction(SetupReady))
 	}
@@ -95,6 +119,19 @@ func TestStatementsCollectSetupGapIsNotAnError(t *testing.T) {
 	}
 	if res.Samples[0].Labels["state"] != SetupNotInstalled || res.Samples[0].Value != 0 {
 		t.Errorf("sample = %+v", res.Samples[0])
+	}
+	// A3's S435: R3.16's row asks for "a state label and datname when the database
+	// was probed", and the caller is inside a per-database query, so it knows the
+	// database it is reporting on. Without the label, a two-database target where
+	// `app` lacks pg_stat_statements and `postgres` has it answered "somewhere is
+	// not ready" — and disagreed with the settings collector, which labels it.
+	if res.Samples[0].Labels["datname"] != DefaultDatabase {
+		t.Errorf("sample datname = %q, want %q: %+v", res.Samples[0].Labels["datname"], DefaultDatabase, res.Samples[0])
+	}
+	// R13.11: a zero SourceTime means "this collector has no source clock", which
+	// is false here — the transaction opened and the query answered, with an error.
+	if !res.Samples[0].SourceTime.Equal(fixedClock) {
+		t.Errorf("sample SourceTime = %v, want %v", res.Samples[0].SourceTime, fixedClock)
 	}
 	if tx.rollbacks == 0 {
 		t.Error("the failed query's transaction was not rolled back")
