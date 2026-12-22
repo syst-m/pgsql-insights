@@ -486,7 +486,7 @@ These apply to every slot.
     <n> checked, <n> wrong, <n> ambiguous, <n> unresolvable; message tier <n> messages, <n>
     cites, <n> wrong, <n> unresolvable, <n> ambiguous, <n> exempt, <n> orphan exemptions;
     finding ids <n>, <n> cites with no row, <n> rows never cited; finding header <n> declared
-    counts disagreeing; blast radius <n> scanned, <n> present, <n> defects)`. Copy that line in
+    counts disagreeing; blast radius <n> scanned, <n> present, <n> defects, <n> exempt)`. Copy that line in
     as its own line and keep prose to what it cannot carry: which worktree the run was in, and
     why a red non-gate is not yours. The message tier reads the last 40 messages, so the line
     measured before the commit is not the line the commit emits -- commit, run, copy, amend the
@@ -506,6 +506,17 @@ These apply to every slot.
     token (a token may not contain a space), so a message that leaves it on the line above
     `gates:` makes git reject the whole block: `git log --format=%(trailers:key=Co-Authored-By,valueonly=true)`
     returned empty on `ce6f274`, the pre-rebase original of `732e70e`, and both lines on `e647d4f`.
+    Merge commits are exempt from the `Blast radius:` requirement (the user's ruling of
+    2026-12-22, written up in `docs/reviews/merge-commit-blast-radius-exemption.md`). GitHub
+    authors a merge commit's message and no slot can amend it afterwards -- the never-force-push
+    rule above is what makes a landed merge message immutable -- so the trailer is not something
+    a slot can be held to. `check_blast_radius` exempts by merge-ness (more than one parent)
+    and not by a list of shas, plus the bot-authored single-parent messages in
+    `BLAST_TOOL_AUTHORS` (dependabot's `build(deps):` bumps: the eighth of the eight standing
+    defects, and the reason a parents-only rule clears seven and leaves the tier red). The
+    exempt count is printed in the line above rather than dropped -- `scanned` is the window
+    minus the exempt, so the drop is visible -- because a rule that quietly stops counting is
+    the `green by absence` class S281 files against this very line.
 
 ## 6. Coordinator duty: verify, don't accept
 

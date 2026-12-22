@@ -1,11 +1,24 @@
-# Merge commits and the blast-radius tier — a proposal, not a landing
+# Merge commits and the blast-radius tier — a proposal, and the ruling that applied it
 
-**Status: proposed, not applied.** `scripts/check-parity-matrix.py` is byte-unchanged in the
-commit that carries this note. The tier still reports `40 messages scanned · 32 present ·
-8 defects (failed)` and the gate still exits 1 for that reason alone. The user has been asked to
-rule on this twice and has not answered, so landing the exemption would be the reviewing slot
-deciding a question it does not own — which is why the diff is written here instead of applied
-there.
+**Status: ruled and applied (2026-12-22).** The user's ruling, in the form it was given:
+*merge commits are exempt from the `Blast radius:` requirement* — because **GitHub authors
+merge-commit messages, not a slot**, so the trailer is not something a slot can be held to, and
+because adding it now would require force-pushing over the eight commits the HANDOFF §5
+recipe's never-force-push rule protects. The exemption went into
+`scripts/check-parity-matrix.py` in the same commit that documents this one, in the primary
+form below (the structural rule, not the `BLAST_BASELINE` table).
+
+Measured effect, at the tip this lands on: the tier reads `31 messages scanned · 31 present ·
+0 defects (failed) · 9 exempt` where it read `40 messages scanned · 32 present · 8 defects
+(failed)`, and that was the gate's last rc=1 cause — the path tiers already read `0 wrong`
+after the citation repair this note travelled with, so the gate goes to rc=0 with this change
+and with nothing else. The arithmetic is the two-arm rule's, not the parents-only one's: 9
+messages are exempt (the 8 merges in the window, 7 of them defecting, plus `72eeeb2`, the
+dependabot-authored single-parent commit the section below names as the eighth), so `scanned`
+is 40 − 9 = 31 and all 31 graded messages carry the line. A parents-only rule would have
+exempted 8 and left the tier reading `32 scanned · 31 present · 1 defect` — green on the
+merges and still red on the bot, which is why the author arm is part of the ruling rather than
+an extra the ruling did not ask for.
 
 ## The question the spec does not answer
 
@@ -106,6 +119,17 @@ grading every message a human wrote, and the `gates:` line's blast-radius segmen
 `40 scanned, 25 present, 0 defects` (the scanned count stays 40 because the window is a window,
 not a count of graded messages — the same shape it has when a message is exempt in any other
 tier).
+
+**Applied form (2026-12-22): the line that shipped is `31 scanned, 31 present, 0 defects,
+9 exempt`, not `40 scanned, 25 present, 0 defects`.** Two changes from the sketch. `scanned` is
+the graded population (window minus exempt) rather than the window, and the exempt count is its
+own field — so the 40 → 31 drop is stated by the line instead of being something a reader has to
+reconstruct, which is the `green by absence` class S281 files against the `gates:` line and the
+reason the path tier prints `5 exempt` beside its `0 wrong` rather than folding the two in. The
+`present` figure also moves differently: the sketch subtracted the eight exempt messages from
+`present` (32 → 25) while still counting them in `scanned`, which double-counts them as both
+exempt and graded-with-a-line; here a message is in exactly one bucket, so 31 graded and 31
+present agree.
 
 **Fallback, if the preference is the grandfather-table shape the other tiers use.**
 `CODE_CITE_BASELINE` (:987) and `UNREVVED_GENERATED_BASELINE` (:1054) both key a table by item

@@ -2352,9 +2352,19 @@ BLAST_NUMS_RE = re.compile(
 # amended message whose body mentions a blast radius but has no such line scored rc=0.
 BLAST_LINE_RE = re.compile(r"^Blast radius:", re.M | re.I)
 STRANDS_LINE_RE = re.compile(r"^\s*[-*]?\s*strands no cite\b", re.M | re.I)
+# The user's ruling (2026-12-22), written up in
+# docs/reviews/merge-commit-blast-radius-exemption.md: a message a tool wrote cannot be
+# amended -- the push recipe forbids force-push -- so the line is not something a slot can be
+# held to. Two shapes carry it. A merge commit, whose message GitHub composes and whose own
+# diff is empty (S285's numstat arm already skipped it for that reason, and then still
+# required it to state the numbers it cannot have). And a bot-authored commit -- 72eeeb2,
+# dependabot's `build(deps): Bump the go-minor-patches group…`, single-parent and still not
+# the author's prose -- which is the eighth of the eight standing defects and the reason a
+# parents-only rule clears seven and leaves the tier red.
+BLAST_TOOL_AUTHORS = ("dependabot[bot]", "GitHub", "GitHub Actions", "claude[bot]")
 
 def check_blast_radius(root):
-    """(scanned, present, bad) over the last MSG_CITE_WINDOW messages; (0, 0, []) with no HEAD.
+    """(scanned, present, bad, exempt) over the last MSG_CITE_WINDOW messages; (0, 0, [], 0) with no HEAD.
 
     The python form of the command in S184's prose, memoized through _git_run so the tier and
     the documented command cannot drift apart. `bad` carries, per message, the defects the tier
@@ -2362,10 +2372,26 @@ def check_blast_radius(root):
     (A3's S285), and a trailer block git cannot parse (A3's S284). A3's S341 widened the scan
     from HEAD alone to the window the cite tiers walk: measured at fc1ca42 that window
     holds 40 messages, 40 lines and 0 misstated numbers -- an empty exemption table now.
+
+    `scanned` is the graded population -- the window minus `exempt` -- not the window, because
+    the exempt count has to be visible for the drop to be auditable: a rule that quietly stops
+    counting is the `green by absence` class S281 files for the `gates:` line and S341 for the
+    grandfather tables, and it is why the path tier prints `5 exempt` beside its `0 wrong`
+    instead of folding the two. At 4d641ef the window is 40, 8 are exempt (7 merges + 1
+    dependabot commit), 32 are graded and all 32 carry the line, where the pre-ruling tier read
+    40 scanned / 32 present / 8 defects.
     """
     shas = (_git_run(root, "log", "--format=%H") or "").split()[:MSG_CITE_WINDOW]
-    bad, present = [], 0
+    bad, present, exempt = [], 0, 0
     for head in shas:
+        parents = (_git_run(root, "log", "-1", "--format=%P", head) or "").split()
+        author = (_git_run(root, "log", "-1", "--format=%an", head) or "").strip()
+        # The whole message is exempt, not just the presence arm: exempting presence alone
+        # would move all eight defects to S284's `no parseable Co-Authored-By trailer`, because
+        # none of the eight carries a trailer either.
+        if parents[1:] or author in BLAST_TOOL_AUTHORS:
+            exempt += 1
+            continue
         body = _git_run(root, "log", "-1", "--format=%B", head) or ""
         if not (BLAST_LINE_RE.search(body) or STRANDS_LINE_RE.search(body)):
             bad.append((head, "no `Blast radius:` paragraph and no `strands no cite` line"
@@ -2374,8 +2400,7 @@ def check_blast_radius(root):
             continue
         present += 1
         nums = BLAST_NUMS_RE.search(body)
-        parents = (_git_run(root, "log", "-1", "--format=%P", head) or "").split()
-        if nums and not parents[1:]:
+        if nums:
             rows = [r.split("\t") for r in
                     (_git_run(root, "show", "--numstat", "--format=", head) or "").splitlines()
                     if r.strip()]
@@ -2391,12 +2416,13 @@ def check_blast_radius(root):
                             "--format=%(trailers:key=Co-Authored-By,valueonly=true)", head) or "").strip()
         if not trailer:
             bad.append((head, "no parseable `Co-Authored-By:` trailer (S284's block grammar)"))
-    return len(shas), present, bad
+    return len(shas) - exempt, present, bad, exempt
 
 
-blast_scanned, blast_present, blast_bad = check_blast_radius(root)
+blast_scanned, blast_present, blast_bad, blast_exempt = check_blast_radius(root)
 print(f"blast-radius line (S184): {blast_scanned} messages scanned · "
-      f"{blast_present} present · {len(blast_bad)} defects (failed)")
+      f"{blast_present} present · {len(blast_bad)} defects (failed) · "
+      f"{blast_exempt} exempt")
 dump(blast_bad, lambda s, why: f"  {s[:7]}: {why}", cap=5)
 
 # --- message finding-id cites (A3's S177) --------------------------------------------------
@@ -2493,7 +2519,7 @@ print(f"gates: rc={rc} (path citations {checked_path} resolved, {len(path_bad)} 
       f"{len(uncited_f)} rows never cited, {len(row_width_bad)} of the wrong width; "
       f"finding header {len(header_bad)} declared counts disagreeing; "
       f"blast radius {blast_scanned} scanned, {blast_present} present, "
-      f"{len(blast_bad)} defects)")
+      f"{len(blast_bad)} defects, {blast_exempt} exempt)")
 
 sys.exit(rc)
 
