@@ -106,7 +106,7 @@ describe("the R3.2 column set", () => {
   it("is R3.2's thirteen columns in R3.2's order with R3.2's names, plus R10.6's sparkline last", () => {
     // `requirements.md:309` for the thirteen — the §9 6b "renders the R3.2 column
     // set exactly" assertion, the list and not a rendering of it — and
-    // `requirements.md:419` for the fourteenth. The order is the assertion: the
+    // `requirements.md:203` for the fourteenth. The order is the assertion: the
     // thirteen must keep R3.2's order, so R10.6's column is appended after them
     // rather than inserted among them, which is what lets this one test assert
     // both requirements' wordings at once.

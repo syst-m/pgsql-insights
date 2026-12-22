@@ -27,7 +27,7 @@
 // one for these two routes.
 //
 // WHY ONE TYPE FILLS TWO FIELDS.
-// `internal/api/server.go:214-226` explains at length why `ActiveQueries` is a
+// `internal/api/server.go:270-278` explains at length why `ActiveQueries` is a
 // separate field from `Queries` — the two routes "answer different questions from
 // different data" and "a deployment can serve one and not the other", so one
 // field per interface is what lets it. That argument separates the *fields*; it

@@ -183,7 +183,8 @@ func TestExportNameViewKeyCount(t *testing.T) {
 		// keys is 15 sources; the pair's own section header carries that argument.
 		wantViewKeys = 16
 		wantDotted   = 216
-		wantDotless  = 52
+		// 51 cnpg/pgbouncer keys plus R5.10's log_errors, R5.11 (4), R5.12 (2) and R3.16 (1).
+		wantDotless = 59
 	)
 	wantViews := []string{
 		"pg_database", "pg_file_settings", "pg_replication_slots",

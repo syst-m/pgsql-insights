@@ -27,7 +27,7 @@
 //
 // It sits in cmd/pgsi beside `budget_test.go` rather than in internal/collector
 // for the same reason that file does: the two things R13.2 measures are produced
-// by cmd/pgsi functions. `collectTargets` (`cmd/pgsi/targets.go:100`) is the only
+// by cmd/pgsi functions. `collectTargets` (`cmd/pgsi/targets.go:102`) is the only
 // production producer of the `[]collector.Target` slice the poller is handed —
 // `§4-D26` names it as such ("whose only production caller is
 // `collectTargets(disc.Inventory(), …)` (`cmd/pgsi/main.go:978`

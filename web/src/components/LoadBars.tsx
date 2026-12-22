@@ -37,7 +37,7 @@
  *
  * ── R10.19 interaction contract, for this chart type ──────────────────────
  *
- * R10.20's sibling R10.19 (`requirements.md:432`) requires the contract "stated
+ * R10.20's sibling R10.19 (`requirements.md:216`) requires the contract "stated
  * per chart type rather than left to the library default":
  *   - tooltip: the column name and the exact value, e.g. `Load by IO wait —
  *     842 ms`; a derived column also names its source, because "derived" is the

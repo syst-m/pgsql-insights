@@ -1,4 +1,4 @@
-/* R10.10's page shell (`requirements.md:423`, `web/src/routes.ts:283-293`).
+/* R10.10's page shell (`requirements.md:207`, `web/src/routes.ts:283-293`).
  *
  * The page grew its fetcher on this pass — R5.8's 1-minute poll — so the file
  * covers both halves of it: the shell and the inventories the requirement

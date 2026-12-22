@@ -1,6 +1,6 @@
 /* The Queries table (R10.6) — and the reason `useVirtualWindow` exists.
  *
- * `requirements.md:419` (R10.6) is one sentence with five features in it: "the
+ * `requirements.md:203` (R10.6) is one sentence with five features in it: "the
  * R3.2 table with sparklines per row (served by R8.11's batched endpoint, not 50
  * requests), inline load bars, filter chips (database, user, tag), search over
  * normalized text, and a saved-view concept". This file is the table; the chips

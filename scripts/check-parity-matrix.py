@@ -1383,9 +1383,9 @@ dump(status_bad, lambda rel, n, rid, cell: f"  {rel}:{n} {rid}: {cell!r}")
 # damage without turning this commit into a rewrite of prose it did not write. Entries are
 # (file, line): a fix deletes its line, and so does any edit that moves the row -- an exemption
 # that expires when the line moves re-reports the row instead of silently passing it, which is
-# the direction worth failing in. The eight §11 rows at requirements.md:843-850 are missing a
+# the direction worth failing in. The §11 rows at requirements.md:848-856 are missing a
 # column outright (the Reviewer cell absorbed the Scope cell's `-> docs/reviews/...` suffix);
-# :841, the ninth data row of that table, has five cells against its header's five and needs no
+# :845, the data row of that table that has five cells against its header's five, needs no
 # exemption -- the count here said nine until A5 measured it, which is the cost of writing a
 # number in a comment instead of deriving it from the set below. IMPLEMENTATION.md's D12 row was
 # the ninth entry: three pipes whose role -- separator or text -- was a judgement, not a

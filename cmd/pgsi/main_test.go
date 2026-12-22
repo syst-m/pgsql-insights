@@ -71,9 +71,11 @@ func TestNewRegistryShapes(t *testing.T) {
 		collector.CollectorPooler,
 		collector.CollectorPoolerClients,
 		collector.CollectorReplication,
+		collector.CollectorSequences,
 		collector.CollectorSettings,
 		collector.CollectorStatement,
 		collector.CollectorWAL,
+		collector.CollectorXmin,
 	}
 	sort.Strings(wantSQL)
 
