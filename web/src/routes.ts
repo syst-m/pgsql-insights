@@ -95,7 +95,8 @@ export type Page =
   | "poolers"
   | "recommendations"
   | "events"
-  | "alerts";
+  | "alerts"
+  | "findings";
 
 /** `implemented` — a component exists and renders real data.
  *  `planned` — the route resolves and renders `NotImplemented`, naming the
@@ -355,6 +356,27 @@ export const ROUTES: readonly Route[] = [
     component: AlertsPage,
     scope: "cluster",
     path: "/c/:ns/:name/alerts",
+    inNav: true,
+  },
+  // Findings is PR #9's route: `/api/v1/insights/findings` shipped with its Go DTO
+  // (`internal/api/dto/findings.go`, 850ff5d), its handler and its openapi entry,
+  // but no TypeScript counterpart; the mirror in `web/src/api/types.ts` landed in
+  // c26e552, per R16.8's pairing rule. Its parameter set is R8.4's and its cursor
+  // is R8.10's (32abaf7), and the route itself is named by R8.2's endpoint list
+  // (requirements.md:164). The page behind it is a Phase 2 requirement set —
+  // R5.11's xmin holders, R5.12's sequence exhaustion and R3.16's statement setup
+  // — whose row slipped out of its phase, so it carries `phase: "2"` and the
+  // planned-page shape `recommendations` set: no component until a page is
+  // built, which the table's own convention marks.
+  {
+    page: "findings",
+    title: "Findings",
+    requirement: "R5.11 · R5.12 · R3.16",
+    endpoint: "GET /api/v1/insights/findings",
+    phase: "2",
+    component: null,
+    scope: "cluster",
+    path: "/c/:ns/:name/findings",
     inNav: true,
   },
 ];

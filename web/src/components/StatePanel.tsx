@@ -276,7 +276,7 @@ export interface SystemPanelInput {
  *  about to happen", so `loading` is the honest answer. Here the fetcher is
  *  page-local — `useSystemFetch`, R5.8's poll included — so `system === null`
  *  names the frame before the first answer lands, and R10.12's rule that a
- *  panel defines each of its four states (`requirements.md:425`) picks
+ *  panel defines each of its four states (`requirements.md:209`) picks
  *  `unavailable` for it: a frame not yet arrived is a sentence, not a plot.
  *  A3's ruling on this row makes it the deliverable — "It renders R10.12's
  *  unavailable state rather than invented data … that state is the requirement,

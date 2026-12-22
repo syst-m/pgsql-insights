@@ -82,6 +82,13 @@ const R10_3_TITLES = [
 const R10_26_PAGES: readonly Page[] = ["alerts"];
 const R10_26_TITLES = ["Alerts"];
 
+/** The Findings page — the R5.11/R5.12/R3.16 requirement set that PR #9's
+ *  endpoint now serves. Like Alerts it is its own row rather than part of
+ *  R10.3's verbatim list, and like the `recommendations` row it is planned:
+ *  the route exists, the component does not yet. */
+const FINDINGS_PAGES: readonly Page[] = ["findings"];
+const FINDINGS_TITLES = ["Findings"];
+
 const CLUSTER = "freeidp/freeidp-pg";
 
 /** Every implemented route: the URL it mounts at, the payload it takes, and the
@@ -235,9 +242,17 @@ const FIXTURE_BY_PAGE: Partial<Record<Page, unknown>> = Object.fromEntries(
 );
 
 describe("the route table", () => {
-  it("has R10.3's fourteen pages plus R10.26's Alerts, with their titles", () => {
-    expect(ROUTES.map((r) => r.page)).toEqual([...R10_3_PAGES, ...R10_26_PAGES]);
-    expect(ROUTES.map((r) => r.title)).toEqual([...R10_3_TITLES, ...R10_26_TITLES]);
+  it("has R10.3's fourteen pages plus R10.26's Alerts and Findings, with their titles", () => {
+    expect(ROUTES.map((r) => r.page)).toEqual([
+      ...R10_3_PAGES,
+      ...R10_26_PAGES,
+      ...FINDINGS_PAGES,
+    ]);
+    expect(ROUTES.map((r) => r.title)).toEqual([
+      ...R10_3_TITLES,
+      ...R10_26_TITLES,
+      ...FINDINGS_TITLES,
+    ]);
   });
 
   it("gives every page a unique id and a unique path", () => {
@@ -395,6 +410,7 @@ describe("navFor", () => {
       "recommendations",
       "events",
       "alerts",
+      "findings",
     ]);
     // Query Detail is reachable by selecting a row, never from the nav.
     expect(nav.some((r) => r.page === "query-detail")).toBe(false);

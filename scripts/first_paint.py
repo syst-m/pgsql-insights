@@ -16,7 +16,7 @@ round-trips with urllib and opens no browser, so it produces no paint entry. Its
 `by: scripts/first_paint.py`, which is this file.
 
 **Which routes.** The routes measured here are the *browser's* routes, and the
-browser's route table is `web/src/routes.ts:186` (`ROUTES`) — A4's single
+browser's route table is `web/src/routes.ts:187` (`ROUTES`) — A4's single
 registration point for every page — parsed here rather than retyped. It cannot
 come from `scripts/latency-check.py`'s `ENDPOINTS`: that table lists the API
 surface (`GET /api/v1/clusters`, method-qualified), and R10.14's subject is a
@@ -43,7 +43,7 @@ exactly one is the load R10.14 budgets. The other fourteen also measure the
 shell rather than their page: FCP fires at the first paint of *anything*, and on
 the reference deployment that is the nav bar at 176 ms while the route's own
 fetch is still in flight. The script therefore gates `fleet` (`/`,
-`web/src/routes.ts:187-197`) and prints every other route beside it with
+`web/src/routes.ts:188-198`) and prints every other route beside it with
 `gated: false` — the same shape `latency-check.py` uses when it gates the
 `cached` rows and prints the `proxy` and `infra` ones. The row gets one number
 to cite and one place to get it from; it cannot answer "which route did you

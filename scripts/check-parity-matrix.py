@@ -989,10 +989,10 @@ CODE_CITE_BASELINE = {
     # scripts/cardinality-check.py: (1, 0, 0) row drained; measured (0, 0, 0) 2026-12-18.
     # scripts/check-parity-matrix.py: (0, 1, 0) drained -- the :694 cite now names its package.
     "scripts/recrawl-cites.py": (0, 0, 2),
-    # web/src/components/StatePanel.tsx: (1, 0, 0), opened by this commit's deletion of the §5 copy
-    # 8589f5c resurrected: line 279 cites requirements.md line 425, §7.1's opening paragraph at HEAD,
-    # which the deletion moves to line 375 and leaves blank at 425. A4-owned, so baselined here.
-    "web/src/components/StatePanel.tsx": (1, 0, 0),
+    # web/src/components/StatePanel.tsx: (1, 0, 0) row drained; measured (0, 0, 0) 2026-12-22.
+    # Opened by 8589f5c's resurrection of the §5 copy: line 279 cited requirements.md line 425,
+    # §7.1's opening paragraph, which c772f9d's deletion left blank. A4-owned, so retargeted in
+    # place to the R10.12 row at requirements.md line 209 and the row drained with this commit.
     # web/src/pages/Alerts.test.tsx: (2, 0, 0) row drained; measured (0, 0, 0) 2026-12-18.
     # web/src/pages/Alerts.tsx: (3, 0, 0) row drained; measured (0, 0, 0) 2026-12-18.
     # web/src/pages/EventsTimeline.test.tsx: (4, 0, 0) row drained; measured (0, 0, 0).
