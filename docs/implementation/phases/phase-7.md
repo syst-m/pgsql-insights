@@ -9,6 +9,17 @@ landed task 6, `internal/api/system_source.go` and its test: R5.3's S7 → `metr
 degraded-with-a-note source, written to replace the `emptySystemSource`; `f950e0c` mounted it, so
 `f950e0c:cmd/pgsi/main.go:616` now assigns both `System` and `SystemMetric` (A3's S236, fixed there by an A1 commit the row had assigned to A2; its two stale docblocks are A3's S245).
 
+**This commit lands the page half.** A4's: the page fetches the series half of R8.2's
+contract — `fetchSystemSeries` over `/api/v1/insights/system/{metric}` under R10.15's
+`range=custom` window — plots it through `web/src/components/SystemMetricChart.tsx` (one
+line per selected instance on the DB tabs, one per family summed across the cluster on the
+OS tab), and the chart toolbar's two downloads power from the plotted rows: the PNG rasters
+the plot, the CSV writes it. R5.1's cards and R5.5's replication card landed with the page
+itself; what this commit closes for them is R10.10's gate. What still keeps this page
+open are the two numbers no route serves: R5.5's `replicationInfo[]` topology source and
+R5.10's log-error numeric.
+
+
 R5.4's store half landed on the 2026-12-23 pass, which is the row that moves in the table below:
 `internal/store/database_guard.go` is the database-count guard, and the requirement's two numbers are
 now `internal/store/store.go`'s two `Config` fields. Its `File(s)` cell names what landed and what
@@ -20,7 +31,7 @@ R5.10's card value had before R5.1 named a carrier for it, and it is the reason 
 `implemented` on the strength of the rule rather than of a chart.
 
 Reviewed at `0cced62`, at `7c5000d` for task 8, at `50e25ac` + `b7397e4` for task 6, and at `f950e0c` for the mount. The
-entries below are R14.2's artifacts and A3 wrote all three; the page half is A4's and stays open. No
+entries below are R14.2's artifacts and A3 wrote all three; the page half is A4's and stayed open through all of them. No
 deviation rows in [deviations.md](../deviations.md) carry phase `7`.
 
 ## Owners
@@ -38,7 +49,7 @@ vacated (roster §3); the page half stays A4's.
 | 4 | The route's `paths` entry, its schema entry, and its removal from the planned list | R8.1b, R14.7 | `api/openapi.yaml`, `internal/api/openapi_annotations.go`, `api/x-planned-paths.yaml` | done |
 | 5 | The `{metric}` sibling route — one family's series | R8.2, R5.7 | `internal/api/system_metric.go`, `internal/api/dto/system_series.go`, `internal/api/dto/system_series_test.go`, `testdata/api/system-metric.json` | done |
 | 6 | The metrics source: S7, then `metrics.k8s.io`, then degraded-with-a-note | R5.3 | `internal/api/system_source.go`, `internal/api/system_source_test.go` | done |
-| 7 | The page: metric-group tabs, summary cards, chart toolbar, compare-5, PNG/CSV | R5.1, R5.5, R5.6, R10.10 | `web/src/pages/SystemInsights.tsx` (A4's) | in progress |
+| 7 | The page: metric-group tabs, summary cards, chart toolbar, compare-5, PNG/CSV | R5.1, R5.5, R5.6, R10.10 | `web/src/pages/SystemInsights.tsx` (A4's) | done |
 | 8 | Log-source ingestion behind `--log-source=off\|pods-log` | R5.10 | `internal/collector/logs.go`, `internal/collector/logs_test.go`, `cmd/pgsi/main.go`, `cmd/pgsi/config.go`, `cmd/pgsi/targets.go`, `cmd/pgsi/main_test.go`, `cmd/pgsi/targets_test.go`, `cmd/pgsi/activity_source.go`, `cmd/pgsi/activity_source_test.go`, `cmd/pgsi/budget_test.go`, `internal/collector/naming.go`, `internal/collector/naming_test.go` | done |
 | 9 | 30-day retention and 1-minute refresh for the system series | R5.8 | `internal/store/system_series.go`, `internal/store/system_series_test.go`, `internal/store/schema.go`, `internal/store/store.go`, `internal/store/retention.go` | done |
 
@@ -48,23 +59,26 @@ The eleven ids the §7.2 row at `requirements.md:416` claims — R5.1–R5.8, R5
 R10.10 — rowed once each. R5.2 now reads `validated`: that is the reviewer's word, and the
 evidence behind it is the DTO's ten DB families (`internal/api/dto/system.go:100`) checked
 row-by-row against `testdata/api/system.json` and both checked against the route that serves
-them. The three `in-progress` cells cannot read `validated` while their page halves are open,
-and R9.7's cell stays `implemented` for the reason in its own row and in A3's S230 — the file
-it cites publishes a different set of metric names than the fixture it cites beside it.
+them. This commit's page half closed the page-gated cells — R5.1, R5.3, R5.6, R5.7 and
+R10.10 flip to `implemented` — and the two cells that remain `in-progress` are each kept
+open by a clause that is not the page's: R5.5's `replicationInfo[]` source and R5.10's
+log-error numeric. R9.7's cell stays `implemented` for the reason in its own row and in
+A3's S230 — the file it cites publishes a different set of metric names than the fixture it
+cites beside it.
 
 | Req | Requirement (abridged) | File(s) | Status |
 |---|---|---|---|
-| R5.1 | Cloud SQL's summary-card set per cluster: CPU P99\|P50, peak connections, TXID utilization, disk utilization, log errors | `internal/api/system.go:83` serves the aggregate the cards read; the cards themselves are R10.10's page half | **in-progress** |
+| R5.1 | Cloud SQL's summary-card set per cluster: CPU P99\|P50, peak connections, TXID utilization, disk utilization, log errors | `internal/api/system.go:83` serves the aggregate the cards read; the cards themselves are R10.10's page half — `SUMMARY_CARDS` and `summaryCardValue` in `web/src/pages/SystemInsights.tsx`, which this commit un-gates: the card set was in place and what held the row was R10.10's plot. The Log errors card still prints `not configured`, per R5.10's own sentence, until the flag's route lands — A3's S274 stands | **implemented** |
 | R5.2 | The ten DB metric families: transactions, tuples, blocks, temp, deadlocks, backends, sizes, age, WAL, checkpoints | `internal/api/dto/system.go:100`, `testdata/api/system.json` | **validated** |
-| R5.3 | The four OS families (CPU, memory, disk, network) with S7 → `metrics.k8s.io` → degraded-with-a-note sourcing, and never a blank chart without a reason | `internal/api/dto/system.go:100` names the four; `internal/api/system_source.go:103`'s `SystemOSQueries` carries their PromQL and `internal/api/system_source.go:206`'s `Tier` picks the source, so the API half is written and only R10.10's page half keeps this row open | **in-progress** |
+| R5.3 | The four OS families (CPU, memory, disk, network) with S7 → `metrics.k8s.io` → degraded-with-a-note sourcing, and never a blank chart without a reason | `internal/api/dto/system.go:100` names the four; `internal/api/system_source.go:103`'s `SystemOSQueries` carries their PromQL and `internal/api/system_source.go:206`'s `Tier` picks the source, so the API half was written while R10.10's page half held the row — this commit's `web/src/components/SystemMetricChart.tsx` now draws the family totals the page's OS tab plots, and the row closes with it | **implemented** |
 | R5.4 | Database-count guard: Cloud SQL's 500-database collapse and its 50-database `tuple_size` floor, adopted as configurable limits | The store half is `internal/store/database_guard.go` — the two thresholds as `Config` fields defaulting to Cloud SQL's numbers, the collapse applied on the write path and again on the read path — with `internal/store/schema.go`'s `dimension_rollup` note on the `*` sentinel the collapsed row carries, and `internal/store/store.go`'s `DatabaseAggregateLimit` / `TupleSizeDatabaseLimit` pair behind them. The page half is still open. The route still carries no threshold — `internal/api/system.go:112`'s `SystemQuery` is the shared `ListQuery`, and the requirement puts the mechanism in the data rather than in the request | **implemented** |
-| R5.5 | Degenerate paths: an empty replication section on single-instance clusters, topology from S4's `replicationInfo[]` | page half, `web/src/pages/SystemInsights.tsx` — the `ReplicationSection` card and the `replicationView` / `ReplicationRow` / `ReplicationInfoEntry` set beside it, mounted between R5.1's cards and R5.2's tabs where R10.5 puts them. The card renders for all three shapes the fixture offers: the single-instance cluster R5.5's sentence names gets an empty table with the sentence that says why empty is correct there, a multi-instance cluster gets its pods primary-first with an unassigned role rendered as the null glyph, and a cluster with no instances at all gets its own layout rather than R10.13's blank box. The second clause's source is what keeps the row open: S4's `replicationInfo[]` has no DTO yet, so the array is an optional prop the page does not pass and `ReplicationInfoEntry` is the interim type the component's own docblock marks A2's standing ask — the topology renders from S1's instance list and names the missing source instead of inventing one | **in-progress** |
-| R5.6 | Chart toolbar parity: drag-to-zoom, Download PNG, Download CSV, and the Prometheus/Grafana deep link built from the panel's PromQL | `web/src/components/ChartToolbar.tsx` (new) and `web/src/components/ChartToolbar.test.tsx`, mounted per chart by `web/src/pages/SystemInsights.tsx`'s `GroupChart` — the four controls in one component, the link built from the row's `promql` as R10.10's ruling prescribes. It cannot read `implemented` yet on the strength of the page it sits on: no plot is mounted there, so the image PNG would export and the rows CSV would write both exist only as the component's own inputs (an injected exporter, a `CsvTable`), and the page renders the two controls disabled with their reasons in their `title`s | **in-progress** |
-| R5.7 | Compare up to 5 instances on one chart, on the R9.3 label contract | `internal/api/dto/system_series.go:112` carries the base set on every series; the chart that consumes it is R10.10's page half | **in-progress** |
+| R5.5 | Degenerate paths: an empty replication section on single-instance clusters, topology from S4's `replicationInfo[]` | page half, `web/src/pages/SystemInsights.tsx` — the `ReplicationSection` card and the `replicationView` / `ReplicationRow` / `ReplicationInfoEntry` set beside it, mounted between R5.1's cards and R5.2's tabs where R10.5 puts them. The card renders for all three shapes the fixture offers: the single-instance cluster R5.5's sentence names gets an empty table with the sentence that says why empty is correct there, a multi-instance cluster gets its pods primary-first with an unassigned role rendered as the null glyph, and a cluster with no instances at all gets its own layout rather than R10.13's blank box. The second clause's source is what keeps the row open: S4's `replicationInfo[]` has no DTO yet, so the array is an optional prop the page does not pass and `ReplicationInfoEntry` is the interim type the component's own docblock marks A2's standing ask — the topology renders from S1's instance list and names the missing source instead of inventing one. The page half itself is done — the card renders all three shapes — and this commit closes everything except that clause | **in-progress** — page half landed with A4's commit; only the `replicationInfo[]` source keeps it open |
+| R5.6 | Chart toolbar parity: drag-to-zoom, Download PNG, Download CSV, and the Prometheus/Grafana deep link built from the panel's PromQL | `web/src/components/ChartToolbar.tsx` and `web/src/components/ChartToolbar.test.tsx`, mounted per chart by `web/src/pages/SystemInsights.tsx`'s `GroupChart` — the four controls in one component, the link built from the row's `promql` as R10.10's ruling prescribes. It could not read `implemented` while the page carried no plot: the image PNG and the rows CSV existed only as the component's own inputs. This commit mounts a plot per metric group, so the PNG rasters the plot and the CSV writes the plotted readings; both controls power once the group has a row, and R10.13's sentence is the page's own when it does not | **implemented** |
+| R5.7 | Compare up to 5 instances on one chart, on the R9.3 label contract | `internal/api/dto/system_series.go:112` carries the base set on every series; the chart that consumes it was R10.10's page half — this commit's `systemLines` binds one line per selected instance to a compare slot (slot order from `compareOptions`, so a filter never repaints a survivor) and `web/src/components/SystemMetricChart.tsx` draws the up-to-five plot the toolbar's compare control selects | **implemented** |
 | R5.8 | 30 days of system metrics retained and served, with a 1-minute auto-refresh | `internal/store/system_series.go:223` (`PutSystemSeries`) and `internal/store/system_series_test.go` (the fixture round-trip); `internal/store/schema.go:569` (`system_series`) and `internal/store/schema.go:610` (`system_sample`) are the two tables it writes; `internal/store/store.go:111` (`DefaultSystemRetention`) and `internal/store/store.go:123` (`SystemRefreshInterval`) are the requirement's two numbers; `internal/store/retention.go:243` is the pass that enforces the first | **implemented** |
-| R5.10 | Log-source ingestion behind `--log-source=off\|pods-log` (default off), feeding R5.1's Log errors card | `internal/collector/logs.go` (S10: `ParseLogSource`, the severity parser, `LogsCollector`), `internal/collector/logs_test.go`, and the flag/target wiring in `cmd/pgsi/main.go`, `cmd/pgsi/config.go`, `cmd/pgsi/targets.go` — the card's numeric value has no route yet (A2's half) and the R5.9 timeline half is gated on an `EventClass` ruling | **in-progress** |
+| R5.10 | Log-source ingestion behind `--log-source=off\|pods-log` (default off), feeding R5.1's Log errors card | `internal/collector/logs.go` (S10: `ParseLogSource`, the severity parser, `LogsCollector`), `internal/collector/logs_test.go`, and the flag/target wiring in `cmd/pgsi/main.go`, `cmd/pgsi/config.go`, `cmd/pgsi/targets.go`. The page half of the feeding — R5.1's Log errors card — is in place and prints `not configured` per the requirement's own sentence; the card's numeric value still has no route (A2's half, A3's S274 keeps the interim), and the R5.9 timeline half is gated on an `EventClass` ruling | **in-progress** |
 | R9.7 | Export the system family: the full R5.2 set plus parsed `cnpg_*` values re-exported under `pgsi_` | `internal/api/promql_catalogue.go:230` publishes the family under `pgsi_db_*` names (`pgsi_db_xact_commit_total` at `internal/api/promql_catalogue.go:231`); the fixture quotes `pgsi_xact_commit` at `testdata/api/system.json:60` — none of the thirteen `pgsi_*` names its `promql` column uses is in that table, A3's S230 | **implemented** — (`A3's S371`: the fixture moved and the row still describes the pre-fix one — `testdata/api/system.json:60` now reads `sum(rate(pgsi_db_xact_commit_total[5m])) + sum(rate(pgsi_db_xact_rollback_total[5m]))`, the catalogue's spelling, landed in `7585e29`; `A3's S230` is `fixed`.)|
-| R10.10 | The System Insights page: metric-group tabs with R5.6's toolbar per chart, rendering from R8.2's two routes and not from R8.3's | `web/src/pages/SystemInsights.tsx` (A4's), plus this commit's `web/src/api/fixtures.ts:205`; R5.6's per-chart toolbar is `web/src/components/ChartToolbar.tsx` now, rendered once per metric group by the page's `GroupChart` | **in-progress** |
+| R10.10 | The System Insights page: metric-group tabs with R5.6's toolbar per chart, rendering from R8.2's two routes and not from R8.3's | `web/src/pages/SystemInsights.tsx` (A4's) and `web/src/api/fixtures.ts`'s `FIXTURE_SYSTEM` and `FIXTURE_SYSTEM_METRIC`; R5.6's per-chart toolbar is `web/src/components/ChartToolbar.tsx`, rendered once per metric group by the page's `GroupChart`. The page now renders from both routes: the aggregate answers the cards and the note, and `useSystemSeries` reads the `{metric}` sibling under the page's custom window — the plot mounts only when the group has in-window readings, which is R10.13's sentence for the rest | **implemented** |
 
 ## Validation entry (R14.2)
 
@@ -113,7 +127,9 @@ it cites publishes a different set of metric names than the fixture it cites bes
   tier checks). All three are the review slot's own artifacts, not A2's code; the phase's code
   produced no finding beyond S230.
 - **Open set.** R5.1's card set, R5.5–R5.8 and R10.10's page half — every
-  one of them gated on A4's page or on the `{metric}` sibling route's series DTO (task 5). The
+  one of them gated on A4's page or on the `{metric}` sibling route's series DTO (task 5).
+  (Closed by A4's page-half commit and the `d72e464` series DTO; what remains is the
+  `replicationInfo[]` clause under R5.5 and the log-error numeric under R5.10.) The
   R5.3 tier logic was open for a narrower reason — `internal/api/system.go:177` declared
   `SystemSource` with only `emptySystemSource` — and the source the requirement describes is
   `internal/api/system_source.go` now, so the chain has an implementation to review.
@@ -231,5 +247,5 @@ it cites publishes a different set of metric names than the fixture it cites bes
   hold when the value beside it did not come from that query — is filed as S239 rather than ruled,
   because the requirement that has to change first is R5.6's deep-link clause, and that row is A2's.
 - **Open set for task 6.** Closed at `f950e0c`: the two `api.Config` assignments that mount the source
-  landed there (A1 authored the commit S236 had assigned to A2), and with them the reason `docs/implementation/phases/phase-7.md:40` reads `done` for a source no route
+  landed there (A1 authored the commit S236 had assigned to A2), and with them the reason `docs/implementation/phases/phase-7.md:20` reads `done` for a source no route
   reaches. The two docblocks that half also left behind are rowed as A3's S245.

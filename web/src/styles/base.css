@@ -2339,3 +2339,121 @@ kbd {
 .card-head > .card-actions + .card-actions {
   margin-left: auto;
 }
+
+/* R10.10's system-metric chart (`SystemMetricChart.tsx`): the multi-series
+   line chart R5.6's toolbar has a surface to hang on. The mark geometry —
+   2px round-joined lines, ringed end markers, hairline solid grid — restates
+   the sparkline block above (:964-1015) for a chart that carries up to five
+   hues instead of one variable, so the stroke and fill ride inline per-line
+   styles rather than one `--spark-hue`; the classes here carry the geometry
+   and the legend, and the inline styles carry the colour, which is also what
+   makes the serialized SVG exportable: an `<img>` document resolves the
+   `var()` tokens' fallbacks and nothing else.
+
+   Placed at EOF for the reason `Makefile:446-451` states for that file's own
+   appended block: the highest cite into this file is `:1583`, so every
+   insertion below it moves none of them. */
+.smc-svg {
+  display: block;
+  max-width: 100%;
+}
+
+.smc-line {
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  fill: none;
+}
+
+.smc-marker {
+  stroke-width: 2;
+}
+
+.smc-grid {
+  stroke: var(--gridline);
+  stroke-width: 1;
+}
+
+.smc-baseline {
+  stroke: var(--baseline);
+  stroke-width: 1;
+}
+
+.smc-hit {
+  fill: transparent;
+  cursor: crosshair;
+}
+
+.smc-crosshair {
+  stroke: var(--text-muted);
+  stroke-width: 1;
+}
+
+.smc-y-label,
+.smc-x-label {
+  fill: var(--text-muted);
+  font-size: 10px;
+}
+
+.smc-end-label {
+  fill: var(--text-secondary);
+  font-size: 11px;
+}
+
+/* The legend: always present for two or more lines, never for one — the card
+   title names a single series and a one-swatch box restates it. Click a
+   swatch to hide or restore the line; the pressed state is the hidden state,
+   which is why `aria-pressed` carries it and the opacity drops. */
+.smc-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0 0 8px;
+}
+
+.smc-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 2px 6px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.smc-legend-item:hover {
+  border-color: var(--gridline);
+}
+
+.smc-legend-item[aria-pressed="true"] {
+  opacity: 0.45;
+}
+
+/* The line key: a short stroke of the series hue, not a filled box — the
+   interaction.md rule for a tooltip and legend row keying a line. */
+.smc-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  vertical-align: middle;
+}
+
+.smc-tt-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* R10.23's table twin under the frame: the readings without the hovering. */
+.smc-twin {
+  margin-top: 8px;
+}
+
+.smc-twin .smc-swatch {
+  margin-right: 6px;
+}

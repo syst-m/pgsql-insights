@@ -1,12 +1,12 @@
 /* Where the pages get their data from.
  *
- * Eighteen routes, two sources, one interface (R1.5's contract):
+ * Nineteen routes, two sources, one interface (R1.5's contract):
  *
  *              http     — GET /api/v1/… on the same origin as the page, plus
  *              the one POST (R4.5's terminate, the only route in the contract
  *              that changes anything). Because the Go binary serves the SPA
  *              itself (R10.1), same-origin is the normal case and no CORS or
- *              base-URL config is needed. The eighteen routes here are eighteen
+ *              base-URL config is needed. The nineteen routes here are nineteen
  *              of the thirty-six the contract marks `x-status: implemented`
  *              (`grep -c 'x-status: implemented' api/openapi.yaml`: 22 at
  *              `62740ed`, 23 since `db265b6`, 28 at `ce5a166`, 31 since
@@ -27,8 +27,9 @@
  *              `/insights/client-addresses`, R8.3's PromQL pair
  *              `/metrics/query` and `/metrics/system`, R5.9's `/events`
  *              (`17abc98`), R10.17's `/search` (`33c8834`),
- *              `/insights/findings` (`8589f5c`) and G12's
- *              `/insights/wait-event-types` (`436a3d1`) — one fetcher each, and
+ *              `/insights/findings` (`8589f5c`), G12's
+ *              `/insights/wait-event-types` (`436a3d1`) and R10.10's
+ *              `/insights/system/{metric}` (`d72e464`) — one fetcher each, and
  *              every one taken from the shapes the contract states
  *              rather than a shape invented here. The earlier wording here
  *              ("the four routes are the four the contract marks implemented")
@@ -67,6 +68,7 @@ import {
   FIXTURE_USERS,
   FIXTURE_CLIENT_ADDRESSES,
   FIXTURE_WAIT_EVENT_TYPES,
+  FIXTURE_SYSTEM_METRIC,
   FIXTURE_METRICS_QUERY,
   FIXTURE_METRICS_SYSTEM,
   FIXTURE_EVENTS,
@@ -86,6 +88,7 @@ import {
   parseQueriesResponse,
   parseQuerySeries, parseSearchResponse,
   parseTagView,
+  parseSystemMetricSeries,
   parseTerminateResponse,
   parseUserView,
   parseWaitEventTypeView,
@@ -104,6 +107,7 @@ import type {
   PromQLQueryResponse, QueryDetailView,
   QueryResponse,
   QuerySeriesEnvelope, SearchResponse,
+  SystemMetricSeries,
   TagView,
   TerminateResponse,
   UserView,
@@ -381,7 +385,7 @@ export async function fetchQueries(
     // The one query fixture the contract has, and the params are ignored on this
     // arm exactly as `fetchFleet` ignores them when serving a fleet fixture:
     // R10.12's named states are fleet-side, so there is no named set to choose
-    // between here. The two arms reach `QueryResponse` (web/src/api/types.ts:1130) by
+    // between here. The two arms reach `QueryResponse` (web/src/api/types.ts:1183) by
     // different functions — this one returns the `FIXTURE_QUERIES` constant, which
     // fixtures.ts builds with `toQueriesResponse(apiQueriesJson,
     // apiQueriesJson.pgStatStatements)`, and the http arm parses with
@@ -931,6 +935,56 @@ export async function fetchWaitEventTypes(
   return parseEnvelope(json, parseWaitEventTypeView);
 }
 
+/* ── the system-metric route (R5.7, R8.2) ─────────────────────────────────── */
+
+/** `GET /api/v1/insights/system/{metric}` — R5.7's per-instance series for one
+ *  metric family, and the payload R10.10's chart plots. The `{metric}` sibling
+ *  of `/insights/system` (task 5's route, `internal/api/system_metric.go`), and
+ *  the fetcher is the one the standing ask on A1/A2 waited for: until it existed
+ *  the page's chart slot was sentence-bearing, because the DTO this mirrors
+ *  (`dto.SystemMetricSeries`, `internal/api/dto/system_series.go:112`) had no
+ *  client-side twin.
+ *
+ *  `metric` is the path segment and takes no `search` slot; the window is R10.15's
+ *  `custom` pair, the same vocabulary the query-series route takes —
+ *  `parseRange` is one function for both routes (`internal/api/series.go:166`),
+ *  so `from`/`to` here are RFC 3339 and `range` is the literal `"custom"`.
+ *  A chart window the page changes (R5.6's drag-to-zoom) is a refetch with the
+ *  new window and no second rule, and R5.8's retention ("30 days … 1-minute
+ *  auto-refresh") is what makes the whole window legal to ask for.
+ *
+ *  Returns the generic envelope, like every list route: `parseEnvelope(json,
+ *  parseSystemMetricSeries)` checks the rows one level into `points`, and the
+ *  fixture arm serves `testdata/api/system-metric.json` — the `cpu` capture —
+ *  for every family, the documented single-fixture compromise the wait-event-types
+ *  fetcher states first. */
+export type SystemSeriesParams = {
+  metric: string;
+  namespace?: string;
+  cluster?: string;
+  range?: string;
+  from?: string;
+  to?: string;
+};
+
+export async function fetchSystemSeries(
+  cfg: ClientConfig,
+  params: SystemSeriesParams,
+  opts: FetchOptions = {},
+): Promise<Envelope<SystemMetricSeries>> {
+  if (cfg.source === "fixture") {
+    await delay(cfg);
+    return FIXTURE_SYSTEM_METRIC;
+  }
+  const { metric, ...rest } = params;
+  const json = await getJSON(
+    cfg,
+    `/api/v1/insights/system/${encodeURIComponent(metric)}${search(rest)}`,
+    opts,
+  );
+  return parseEnvelope(json, parseSystemMetricSeries);
+}
+
 /* ── the PromQL pair (R8.3) ───────────────────────────────────────────────── */
 
 /** The five query params both halves of R8.3's pair publish, named as the
@@ -1100,7 +1154,7 @@ export type QueryPlansParams = {
  *  The entry is `1c78f88:api/openapi.yaml:1902` (`operationId: getQueryPlans`); the
  *  handler stopped answering from `internal/api/query_plans.go:130`'s
  *  `emptyQueryPlansSource` when `74c0cd7` added `internal/store/query_plans.go`
- *  and `cmd/pgsi/main.go:913` assigned it to `Config.QueryPlans`, which is what
+ *  and `cmd/pgsi/main.go:938` assigned it to `Config.QueryPlans`, which is what
  *  makes this fetcher return rows instead of the empty envelope.
  *
  *  `QueryPlansParams` is its own type and not an alias of `QueryDetailParams`
@@ -1126,7 +1180,7 @@ export type QueryPlansParams = {
  *  `prepare_execute` sample with a plan and one
  *  `unavailable (insufficient table privileges)` `explain` sample with a message
  *  and no plan, which is R3.10's (c) pair. The http arm parses with
- *  `parsePlanSampleView` (`web/src/api/envelope.ts:1462`) rather than casting,
+ *  `parsePlanSampleView` (`web/src/api/envelope.ts:1553`) rather than casting,
  *  for the reason the file header gives. */
 export async function fetchQueryPlans(
   cfg: ClientConfig,
@@ -1190,7 +1244,7 @@ function describeFailure(
  * (`33c8834:api/openapi.yaml:2507`), and the sixteenth fetcher in this file.
  *
  * The only one whose body is not an envelope. The response is `SearchResponse`
- * (`web/src/api/types.ts:1448`): the four envelope types the other routes already serve,
+ * (`web/src/api/types.ts:1501`): the four envelope types the other routes already serve,
  * composed side by side, plus the term the request asked for. Its parser
  * (`web/src/api/envelope.ts:1732`) checks all five keys and throws on a missing one, so a
  * payload that omits a section is a rejected payload rather than that section quietly
@@ -1300,7 +1354,7 @@ export async function fetchSearch(
  *
  *  The fixture arm returns `FIXTURE_FINDINGS`, the twelve rows the Go projection
  *  wrote (`web/src/api/fixtures.ts:262`); the http arm parses with
- *  `parseFindingView` (`web/src/api/envelope.ts:1793`) rather than casting, for
+ *  `parseFindingView` (`web/src/api/envelope.ts:1884`) rather than casting, for
  *  the reason this file's header gives. Placement below `fetchSearch` is the file's
  *  growth rule rather than an ordering judgement: the routes sit in the order they
  *  were implemented, the error classes sit at the bottom, and the last route added

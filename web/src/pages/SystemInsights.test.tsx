@@ -33,6 +33,11 @@
  * 6. **R5.5's replication section** — the degenerate single-instance cluster the
  *    requirement's own sentence names, the streaming join the fixture's DTO has
  *    no field for, and the count disagreements a cluster can present.
+ * 8. **The plotted readings** — the OS section's per-family sum and the DB
+ *    group's per-instance lines as pure functions over the readings (the
+ *    fixture's own values are the golden), the CSV the toolbar exports, and
+ *    the two shapes the page itself takes: the plot on the default group, and
+ *    R10.13's sentence on a group whose rows carry no readings.
  *
  * Rendered directly, not through `<App>`: the mount is `routes.test.tsx`'s to
  * assert, and `PageProps<T>` exists so a page test can pass the props the shell
@@ -46,8 +51,8 @@ import { act, fireEvent, render, renderHook, screen } from "@testing-library/rea
 import { describe, expect, it, vi, type MockInstance } from "vitest";
 
 import type { ClientConfig } from "../api/client";
-import { FIXTURE_CLUSTERS, FIXTURE_GENERATED_AT, FIXTURE_SYSTEM } from "../api/fixtures";
-import type { Envelope, FleetRow, InstanceView, SystemGroupView } from "../api/types";
+import { FIXTURE_CLUSTERS, FIXTURE_GENERATED_AT, FIXTURE_SYSTEM, FIXTURE_SYSTEM_METRIC } from "../api/fixtures";
+import type { Envelope, FleetRow, InstanceView, SystemGroupView, SystemMetricSeries } from "../api/types";
 import { pgsiMetricsRoute } from "../components/ChartToolbar";
 import { formatNumber, formatTimestamp, NULL_VALUE } from "../lib/format";
 import { DEFAULT_STATE, type UrlState } from "../state/urlState";
@@ -66,6 +71,9 @@ import {
   SYSTEM_REFRESH_MS,
   SYSTEM_RETENTION_DAYS,
   SystemInsightsPage,
+  systemCsv,
+  systemLines,
+  systemMetricsForGroup,
   useSystemFetch,
   defaultChartWindow,
   type MetricGroup,
@@ -401,10 +409,16 @@ describe("R5.6's chart toolbar", () => {
     const link = card?.querySelector('[data-role="deep-link"]');
     // R10.10's ruling: this route is the R5.6 toolbar's external-link target, and
     // the page builds it from `SystemGroupView.promql` — the query the number came
-    // from, not a page-level URL.
+    // from, not a page-level URL. The window is the one the readings live in:
+    // under a pin, the chart seeds itself from the series fixture's own stamp —
+    // which carries a different day from the aggregate fixture's, the two
+    // captures being a day apart.
     expect(link?.tagName).toBe("A");
     expect(link?.getAttribute("href")).toBe(
-      pgsiMetricsRoute(row?.promql ?? "", defaultChartWindow(FULL.meta.generatedAt)),
+      pgsiMetricsRoute(
+        row?.promql ?? "",
+        defaultChartWindow(FIXTURE_SYSTEM_METRIC.meta.generatedAt),
+      ),
     );
   });
 
@@ -432,25 +446,29 @@ describe("R5.6's chart toolbar", () => {
     );
   });
 
-  it("powers the CSV once the group has a row, while the PNG waits for the plot", () => {
+  it("powers the CSV from the plotted rows, and the PNG now that a plot exists", () => {
     const { container } = renderPage({ fixtureOverride: FULL });
     const card = container.querySelector('[data-panel="system-chart"]');
-    // R5.6's fourth control: the series rows the plot will hang on. The group
-    // has a row here, so the table is handed to the toolbar and the control
-    // powers itself — header now, rows when the time-series DTO gives the plot
-    // something to plot. The PNG stays disabled: a frame with only a sentence
-    // has nothing to photograph, and the control keeps its name for that.
+    // R5.6's fourth control: the series rows the plot hangs on. The group has
+    // a row here, the readings land from the contract fixture underneath the
+    // fetch, and both download controls power themselves — the CSV from the
+    // plotted readings (`systemCsv` hands the toolbar exactly the rows the
+    // lines draw) and the PNG because the plot is mounted: the frame carries
+    // a real `<svg>`, not only a sentence. This is the pair's new shape —
+    // R10.12 still names what an inert control needs, and with a row and its
+    // readings neither download is inert.
     expect(
       card?.querySelector<HTMLButtonElement>("button[data-role='download-csv']")?.disabled,
     ).toBe(false);
     expect(
       card?.querySelector<HTMLButtonElement>("button[data-role='download-png']")?.disabled,
-    ).toBe(true);
+    ).toBe(false);
+    // The plot itself: the chart mounts inside the frame, so the card now
+    // carries a real `<svg role="img">` — and the toolbar's own control icons
+    // are svgs too, hence the testid-anchored query.
     expect(
-      card
-        ?.querySelector<HTMLButtonElement>("button[data-role='download-png']")
-        ?.getAttribute("title"),
-    ).toMatch(/disabled, needs /);
+      card?.querySelector('[data-testid="system-metric-chart"] svg[role="img"]'),
+    ).not.toBeNull();
     expect(card?.querySelector<HTMLButtonElement>("button[data-role='zoom']")?.disabled).toBe(
       false,
     );
@@ -828,5 +846,142 @@ describe("a URL with no cluster", () => {
     expect(container.querySelector('[data-panel="no-cluster"]')).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Back to Fleet" }));
     expect(onPatch).toHaveBeenCalledWith({ page: "fleet", cluster: null });
+  });
+});
+
+/* ── 8. the plot and its readings ──────────────────────────────────────────── */
+
+/** One reading, written out rather than copied from the fixture where the
+ *  values matter: these rows are the cluster's own, and the fixture's are the
+ *  foreign ones the section's include rule keeps. */
+function reading(timestamp: string, value: number): SystemMetricSeries["points"][number] {
+  return { timestamp, value };
+}
+
+function seriesRow(
+  metric: string,
+  pod: string,
+  points: SystemMetricSeries["points"],
+): SystemMetricSeries {
+  return {
+    metric,
+    promql: `sum by (pod) (${metric})`,
+    namespace: CLUSTER.namespace,
+    cluster: CLUSTER.name,
+    pod,
+    points,
+  };
+}
+
+describe("the plotted readings (R10.10, R5.6, R5.7)", () => {
+  const osGroup = METRIC_GROUPS.find((g) => g.key === "os") as MetricGroup;
+  const txGroup = METRIC_GROUPS.find((g) => g.key === "transactions") as MetricGroup;
+
+  it("names the families each group fetches", () => {
+    // `os` is the section key and never a route's metric — the four families
+    // go out by family; a DB group's metric is its own key.
+    expect(systemMetricsForGroup(osGroup)).toEqual(["cpu", "memory", "disk", "network"]);
+    expect(systemMetricsForGroup(txGroup)).toEqual(["transactions"]);
+  });
+
+  it("sums the OS section per timestamp, the foreign rows the rule keeps", () => {
+    // The page's cluster is the fixture's first row — rev-proxy-pg — and the
+    // series fixture answers with open-webui-pg's pods, a day apart. A row
+    // whose pod belongs to no instance of the cluster is a cluster-level
+    // answer and counts; the sum is the fixture's own, written as a golden:
+    // 41.3 + 38.7 at 09:11 and 39.8 + 40.2 at 09:12.
+    const lines = systemLines(
+      FIXTURE_SYSTEM_METRIC.data,
+      osGroup,
+      CLUSTER.instanceList.map((i) => i.name),
+      CLUSTER,
+    );
+    // memory, disk and network carry no rows in the capture and drop out;
+    // the capture's only family is cpu.
+    expect(lines.map((l) => l.key)).toEqual(["cpu"]);
+    const cpu = lines[0] as (typeof lines)[number];
+    expect(cpu.label).toBe("CPU");
+    expect(cpu.slot).toBe(0);
+    expect(cpu.points).toEqual([
+      { timestamp: "2026-11-21T09:11:00Z", value: 80 },
+      { timestamp: "2026-11-21T09:12:00Z", value: 80 },
+    ]);
+  });
+
+  it("drops this cluster's own unselected pods from the section sum", () => {
+    // The counter-example the rule above needs: rows of the page's own pods,
+    // one selected. The other is this cluster's own, so it is dropped by the
+    // selection and not excused as foreign.
+    const lines = systemLines(
+      [
+        seriesRow("cpu", "rev-proxy-pg-1", [reading("2026-11-21T09:11:00Z", 10)]),
+        seriesRow("cpu", "rev-proxy-pg-2", [reading("2026-11-21T09:11:00Z", 32.5)]),
+      ],
+      osGroup,
+      ["rev-proxy-pg-1"],
+      CLUSTER,
+    );
+    expect(lines[0]?.points).toEqual([{ timestamp: "2026-11-21T09:11:00Z", value: 10 }]);
+  });
+
+  it("draws a DB group one line per selected row, each bound to its pod's slot", () => {
+    const lines = systemLines(
+      [
+        seriesRow("transactions", "rev-proxy-pg-1", [reading("2026-11-21T09:11:00Z", 7)]),
+        seriesRow("transactions", "rev-proxy-pg-2", [reading("2026-11-21T09:11:00Z", 9)]),
+      ],
+      txGroup,
+      CLUSTER.instanceList.map((i) => i.name),
+      CLUSTER,
+    );
+    expect(lines.map((l) => l.key).sort()).toEqual(["rev-proxy-pg-1", "rev-proxy-pg-2"]);
+    // The slot follows the entity through the compare-option order — primary
+    // first — so pg-2 (the fixture's primary) holds slot zero and pg-1 slot
+    // one, whatever order the rows arrived in. A refetch or a filter that
+    // changes the line count repaints neither.
+    const pg1 = lines.find((l) => l.key === "rev-proxy-pg-1") as (typeof lines)[number];
+    const pg2 = lines.find((l) => l.key === "rev-proxy-pg-2") as (typeof lines)[number];
+    expect(pg1.slot).toBe(1);
+    expect(pg2.slot).toBe(0);
+    expect(pg1.points).toEqual([{ timestamp: "2026-11-21T09:11:00Z", value: 7 }]);
+  });
+
+  it("serializes the plotted readings for the CSV control", () => {
+    // R5.1's [A] clause's byte-compare shape: the rows are the readings the
+    // lines draw, and the fixture's own values are the golden — a literal,
+    // not derived from the code under test.
+    const lines = systemLines(
+      FIXTURE_SYSTEM_METRIC.data,
+      osGroup,
+      CLUSTER.instanceList.map((i) => i.name),
+      CLUSTER,
+    );
+    const table = systemCsv(lines);
+    expect(table.header).toEqual(["timestamp", "series", "value"]);
+    expect(table.rows).toEqual([
+      ["2026-11-21T09:11:00Z", "CPU", 80],
+      ["2026-11-21T09:12:00Z", "CPU", 80],
+    ]);
+  });
+
+  it("mounts the plot on the default group", () => {
+    const { container } = renderPage({ fixtureOverride: FULL });
+    expect(
+      container.querySelector('[data-testid="system-metric-chart"] svg[role="img"]'),
+    ).not.toBeNull();
+  });
+
+  it("carries R10.13's sentence on a group whose rows carry no readings", () => {
+    const { container } = renderPage({ fixtureOverride: FULL });
+    // The fetch stand-in answers every tab with the cpu capture, so the
+    // Transactions group has readings on the wire but none of its own metric:
+    // the plot unmounts and the toolbar's frame carries the sentence.
+    fireEvent.click(screen.getByRole("button", { name: "Transactions" }));
+    const card = container.querySelector('[data-panel="system-chart"]');
+    expect(card?.getAttribute("data-group")).toBe("transactions");
+    expect(card?.querySelector('[data-testid="system-metric-chart"]')).toBeNull();
+    expect(card?.querySelector(".chart-empty")?.textContent).toContain(
+      "The transactions rows carry no readings inside the window on screen",
+    );
   });
 });

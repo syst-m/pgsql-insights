@@ -186,9 +186,9 @@ const IMPLEMENTED: ReadonlyArray<{ page: Page; location: string; fixture: unknow
   },
   // R10.10's system page, mounted by the `web/src/routes.ts:305` `component:` flip that
   // followed `ca0915b`. Its props are `SystemInsightsPageProps`
-  // (`SystemInsights.tsx:374`) -- `PageProps<Envelope<SystemGroupView>>` -- so
+  // (`SystemInsights.tsx:386`) -- `PageProps<Envelope<SystemGroupView>>` -- so
   // the payload is the page's own exported envelope rather than FIXTURE_FLEET;
-  // the page reads it as `props.fixtureOverride` at `SystemInsights.tsx:418`.
+  // the page reads it as `props.fixtureOverride` at `SystemInsights.tsx:430`.
   {
     page: "system",
     location: `/c/${CLUSTER}/system`,

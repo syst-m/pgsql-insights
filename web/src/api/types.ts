@@ -925,7 +925,7 @@ export interface ActiveQueriesResponse {
 /** The body of `POST /api/v1/sessions/{pid}/terminate`. Mirrors
  *  `dto.TerminateResponse` (sessions.go:302), which is the third of the three
  *  named non-generic bodies the dto's "WHY NOT AN ENVELOPE" paragraph counts —
- *  `api.VersionResponse` (server.go:627), `ActiveQueriesResponse` (:236) and
+ *  `api.VersionResponse` (server.go:646), `ActiveQueriesResponse` (:236) and
  *  this one, with a different reason on each. This file mirrors two of the
  *  three: `ActiveQueriesResponse` above and this. `VersionResponse` has no TS
  *  type here because nothing in `web/` calls `/version` yet — the same reason
@@ -1064,6 +1064,59 @@ export interface SystemGroupView {
   value: number | null;
 }
 
+/** One sampled reading of `GET /api/v1/insights/system/{metric}` — one row's
+ *  `points` entry. Mirrors `dto.SystemSeriesPoint`
+ *  (`internal/api/dto/system_series.go:85`): a RFC 3339 `timestamp` and the
+ *  family's `value`, and nothing else — the point is a pair, not the row.
+ *
+ *  `value` is `number`, not `number | null`: unlike `SystemGroupView.value`
+ *  the Go field carries no pointer and no `omitempty`
+ *  (`internal/api/dto/system_series.go:90`), because the degraded-with-a-note
+ *  state R5.3 names is answered one level up — a row may be absent, and a
+ *  point that exists is a reading that was taken. A point with no value is a
+ *  malformed body, and `parseSystemSeriesPoint` rejects it as one. */
+export interface SystemSeriesPoint {
+  /** RFC 3339 UTC, the same spelling every other time field in this file uses. */
+  timestamp: string;
+  /** The family's reading at `timestamp`. A sampled zero is a fact, not an
+   *  absence — the same rule `SystemGroupView.value` carries for `0`. */
+  value: number;
+}
+
+/** One series of `GET /api/v1/insights/system/{metric}` — R5.7's per-instance
+ *  rows. Mirrors `dto.SystemMetricSeries`
+ *  (`internal/api/dto/system_series.go:112`): the R9.3 identity fields carry
+ *  the base set on every series, so a compare chart reads instance identity
+ *  off the row and not off the request that fetched it.
+ *
+ *  `pod` and `instanceRole` are optional here because the Go fields are
+ *  `omitempty` (`internal/api/dto/system_series.go:118-119`) — the same
+ *  optional-pair spelling `PoolerView`'s Go side gives — while `metric`,
+ *  `promql`, `namespace`, `cluster` and `points` carry none and are required
+ *  on every row. `points` is `[]` and never null: the fixture's `open-webui-pg-3`
+ *  row is the case it exists for, a series that exists and carries no readings. */
+export interface SystemMetricSeries {
+  /** Which of the fourteen families the row answers — one of
+   *  `dto.MetricFamilyNames()` (`internal/api/dto/system.go:121`), the same
+   *  vocabulary `SystemGroupView.group` names. */
+  metric: string;
+  /** The per-instance query the row's values came from. Distinct from
+   *  `SystemGroupView.promql`'s aggregate: this is the `sum by (namespace,
+   *  cluster, pod, instance_role)` spelling `internal/api/system_source.go:106`
+   *  publishes beside the aggregate's. */
+  promql: string;
+  namespace: string;
+  cluster: string;
+  /** R9.3's third identity element. Absent when the source answers a
+   *  cluster-level row with no pod to name. */
+  pod?: string;
+  /** R9.3's `instance_role` for the row's pod. Absent for the same reason. */
+  instanceRole?: string;
+  /** The readings, oldest first. Never null — an empty array is the honest
+   *  answer for a series the source found and could not sample. */
+  points: SystemSeriesPoint[];
+}
+
 /* ── wire: internal/api/dto/events.go ───────────────────────────────────── */
 
 /** One entry of R5.9's events timeline — the row type of `GET /api/v1/events`
@@ -1167,7 +1220,7 @@ export interface EventView {
  *  drawn from. An array here would be R7.6's shape wearing R5.11's name.
  *
  *  `kind` and `severity` are `string`, not unions of the values the collectors
- *  emit — `EventView.class`'s ruling above (`web/src/api/types.ts:1089`),
+ *  emit — `EventView.class`'s ruling above (`web/src/api/types.ts:1142`),
  *  applied twice. `kind` has three members today (`sequence_exhaustion`,
  *  `xmin_horizon`, `statements_setup`) and `severity` has one: "the collectors
  *  do not invent a second band" (`internal/api/dto/findings.go:22`). A union

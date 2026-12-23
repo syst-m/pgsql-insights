@@ -41,6 +41,7 @@ import {
   type QueryView, type SamplePair,
   type ScorecardView, type SearchResponse,
   type SessionView,
+  type SystemMetricSeries,
   type TagView,
   type TerminateResponse,
   type UserView,
@@ -820,6 +821,96 @@ export function parseWaitEventTypeView(raw: unknown): WaitEventTypeView {
   return raw as unknown as WaitEventTypeView;
 }
 
+/** Check one `/insights/system/{metric}` row and name it in the error.
+ *
+ *  The R5.7 series row (`dto.SystemMetricSeries`,
+ *  `internal/api/dto/system_series.go:112`), and the fifth parser here to check
+ *  its nested array: `points` *is* the row's payload, exactly as it is for
+ *  `parseQuerySeries`, and a point missing `value` would plot a hole the chart
+ *  cannot tell from a real zero. The required/optional split follows the Go
+ *  tags: the five without `omitempty` (`metric`, `promql`, `namespace`,
+ *  `cluster`, `points`) are required, and `pod` and `instanceRole` carry it, so
+ *  they are type-checked only when present — the same optional pair QuerySeries
+ *  gives, and `instanceRole` the same enum, because the schema entry says so
+ *  (`openapi_annotations.go:7691`'s `enum: [primary, replica]` names QuerySeries
+ *  as the precedent it copies).
+ *
+ *  `metric` is required on every row for the reason `parseQuerySeries` gives for
+ *  `fingerprint`: one response's path parameter names one family, so every entry
+ *  carries the same value, and the `data` array needs the key to join against —
+ *  R10.10 joins the tab's chart to the family it is a tab of. */
+export function parseSystemMetricSeries(raw: unknown): SystemMetricSeries {
+  if (!isRecord(raw)) {
+    throw new ContractError(`system-metric row is ${typeName(raw)}, expected object`);
+  }
+  const where =
+    typeof raw.metric === "string" && typeof raw.cluster === "string"
+      ? `${raw.metric}@${raw.cluster}`
+      : typeName(raw);
+  const require = (field: string, type: "string" | "array") => {
+    const v = raw[field];
+    if (v === undefined) {
+      throw new ContractError(`system-metric ${where}: missing required field "${field}"`);
+    }
+    if (type === "array" ? !Array.isArray(v) : typeof v !== type) {
+      throw new ContractError(
+        `system-metric ${where}: field "${field}" is ${typeName(v)}, expected ${type}`,
+      );
+    }
+  };
+
+  require("metric", "string");
+  require("promql", "string");
+  require("namespace", "string");
+  require("cluster", "string");
+  require("points", "array");
+
+  const optional = (field: string, type: "string") => {
+    const v = raw[field];
+    if (v !== undefined && typeof v !== type) {
+      throw new ContractError(
+        `system-metric ${where}: field "${field}" is ${typeName(v)}, expected ${type}`,
+      );
+    }
+  };
+  optional("pod", "string");
+  optional("instanceRole", "string");
+  if (
+    raw.instanceRole !== undefined &&
+    raw.instanceRole !== "primary" &&
+    raw.instanceRole !== "replica"
+  ) {
+    throw new ContractError(
+      `system-metric ${where}: field "instanceRole" is ${JSON.stringify(raw.instanceRole)}, ` +
+        'expected "primary" or "replica"',
+    );
+  }
+
+  (raw.points as unknown[]).forEach((point, i) => {
+    if (!isRecord(point)) {
+      throw new ContractError(
+        `system-metric ${where}: points[${i}] is ${typeName(point)}, expected object`,
+      );
+    }
+    for (const field of ["timestamp", "value"] as const) {
+      const type = field === "timestamp" ? "string" : "number";
+      const v = point[field];
+      if (v === undefined) {
+        throw new ContractError(
+          `system-metric ${where}: points[${i}] missing required field "${field}"`,
+        );
+      }
+      if (typeof v !== type) {
+        throw new ContractError(
+          `system-metric ${where}: points[${i}] field "${field}" is ${typeName(v)}, expected ${type}`,
+        );
+      }
+    }
+  });
+
+  return raw as unknown as SystemMetricSeries;
+}
+
 /** Check one `/insights/queries/series` row and name it in the error.
  *
  *  The third row parser, for the third published payload family (R8.11; the
@@ -1152,8 +1243,8 @@ export function parseExtensionPresenceView(raw: unknown): ExtensionPresenceView 
 }
 
 /** Check the body of `GET /api/v1/insights/queries` — the third named, non-envelope
- *  body this file validates, after `web/src/api/envelope.ts:1042` (`parseActiveQueriesResponse`) and
- *  `web/src/api/envelope.ts:1089` (`parseTerminateResponse`). The route's body is `dto.QueriesResponse`
+ *  body this file validates, after `web/src/api/envelope.ts:1133` (`parseActiveQueriesResponse`) and
+ *  `web/src/api/envelope.ts:1180` (`parseTerminateResponse`). The route's body is `dto.QueriesResponse`
  *  (`17abc98:api/openapi.yaml:4613`), which replaced the `QueriesEnvelope` alias over
  *  `dto.Envelope[dto.QueryView]` because "a route with a named struct has a name
  *  already, so keeping both would be two names for one body".
@@ -1616,7 +1707,7 @@ export const TAG_NOUN: BannerNoun = { one: "tag", many: "tags" };
 // The three R3.7 rollup pages' nouns. `USER_NOUN` is "user"/"users" rather than
 // "role"/"roles" because the page's title is `routes.ts:253`'s "Users" and the
 // row field is `UserView.userName` (`web/src/api/types.ts:997`); R3.2's `rolname` is the
-// Postgres spelling and `web/src/api/client.ts:796-798` is the record of which one the
+// Postgres spelling and `web/src/api/client.ts:797-799` is the record of which one the
 // product uses where.
 export const DATABASE_NOUN: BannerNoun = { one: "database", many: "databases" };
 export const USER_NOUN: BannerNoun = { one: "user", many: "users" };
@@ -1634,7 +1725,7 @@ export const POOLER_NOUN: BannerNoun = { one: "pooler", many: "poolers" };
 export const ALERT_NOUN: BannerNoun = { one: "alert", many: "alerts" };
 
 // R5.9's noun, added with the page that consumes it (`pages/EventsTimeline.tsx`).
-// `c1acd9e` mirrored the payload — `client.ts:1079`'s `fetchEvents` — without
+// `c1acd9e` mirrored the payload — `client.ts:1080`'s `fetchEvents` — without
 // adding the noun its banner counts, so the page that consumes it had to either
 // import nothing or invent one locally; the docblock above is explicit that
 // adding it here, with the page, is the pattern.
@@ -1702,9 +1793,9 @@ function joinNames(names: readonly string[]): string {
 /** Check `GET /api/v1/search` — R10.17's palette payload.
  *
  *  The fourth named, non-envelope body this file validates, after
- *  `web/src/api/envelope.ts:1042` (`parseActiveQueriesResponse`),
- *  `web/src/api/envelope.ts:1089` (`parseTerminateResponse`) and
- *  `web/src/api/envelope.ts:1172` (`parseQueriesResponse`) — and the only one of
+ *  `web/src/api/envelope.ts:1133` (`parseActiveQueriesResponse`),
+ *  `web/src/api/envelope.ts:1180` (`parseTerminateResponse`) and
+ *  `web/src/api/envelope.ts:1263` (`parseQueriesResponse`) — and the only one of
  *  the four composed of other answers rather than of rows. The body is the four
  *  routes' payloads beside one another (`internal/api/search.go:125-131`), so
  *  each section is checked by the parser that already serves that route and the

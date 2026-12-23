@@ -123,7 +123,7 @@ x-planned-paths:
   # deletes the entry rather than marking it, same rule as the five above. The
   # handler is the last piece of the route set that already existed: dto.TagView and
   # dto.TagDigest (dto/queries.go), testdata/api/tags.json (which
-  # web/src/api/fixtures.ts:120 has imported as Envelope<TagView> since the fixture
+  # web/src/api/fixtures.ts:121 has imported as Envelope<TagView> since the fixture
   # landed), and internal/store/rollups.go's Tags — whose header predicted this
   # route's signature and whose `var _ api.TagsSource = (*Store)(nil)` assertion
   # lands in the same commit as the interface it names, for the reason that header

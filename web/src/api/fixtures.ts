@@ -40,6 +40,7 @@ import apiQueriesJson from "../../../testdata/api/queries.json";
 import apiSearchJson from "../../../testdata/api/search.json";
 import apiSessionsTerminateJson from "../../../testdata/api/sessions-terminate.json";
 import apiSystemJson from "../../../testdata/api/system.json";
+import apiSystemMetricJson from "../../../testdata/api/system-metric.json";
 import apiTagsJson from "../../../testdata/api/tags.json";
 import apiUsersJson from "../../../testdata/api/users.json";
 import apiWaitEventTypesJson from "../../../testdata/api/wait-event-types.json";
@@ -60,7 +61,7 @@ import type {
   PoolerView, PromQLQueryResponse,
   PromQLSeries, QueryDetailView,
   QueryResponse, QuerySeriesEnvelope, QueryView,
-  SamplePair, SearchResponse, SystemGroupView,
+  SamplePair, SearchResponse, SystemGroupView, SystemMetricSeries,
   TagView,
   TerminateResponse,
   UserView,
@@ -205,6 +206,17 @@ export const FIXTURE_POOLERS: Envelope<PoolerView> = apiPoolersJson;
  *  the same reason); the Go side byte-compares the same file in
  *  `TestSystemFixtureIsCanonical` (dto/system_test.go:135). */
 export const FIXTURE_SYSTEM: Envelope<SystemGroupView> = apiSystemJson;
+
+/** GET /api/v1/insights/system/{metric} — R5.7's per-instance series for one
+ *  family, R10.10's chart payload. Captured for `cpu`, the family R5.1's CPU
+ *  card reads: three rows, one per instance, and the third carries `"points": []`
+ *  so the never-null-points rule is in the fixture and not only in the type —
+ *  the same deliberate case `wait-events.json`'s arithmetic keeps. Assigned, not
+ *  cast: the same one-line drift check `FIXTURE_SYSTEM` is, and the Go side
+ *  pins the shape in `dto.SystemMetricSeries` (`internal/api/dto/system_series.go:112`).
+ *  Like the wait-event-types fixture, the fetch arm ignores params here: one
+ *  fixture, and the family it captured is not the one every tab asks for. */
+export const FIXTURE_SYSTEM_METRIC: Envelope<SystemMetricSeries> = apiSystemMetricJson;
 
 /** GET /api/v1/events — R5.9's timeline, R8.2's last catalogue row, served by
  *  `17abc98` (`17abc98:api/openapi.yaml:2666`, whose response `$ref`s the
@@ -417,7 +429,7 @@ export const FIXTURE_UNAVAILABLE: FleetResponse =
  *  (`internal/api/promql.go:98`) without updating this object and the typecheck
  *  fails; hand `client.test.ts` a malformed one and `parsePromQLQueryResponse`
  *  throws. `value` stays the string `"0.4182"` rather than a number for the
- *  reason `types.ts:1340-1348` gives: Prometheus renders sample values as
+ *  reason `types.ts:1393-1401` gives: Prometheus renders sample values as
  *  strings and a float loses the distinction between `"1.5"` and
  *  `"1.5000000000000002"`. */
 export const FIXTURE_METRICS_QUERY: PromQLQueryResponse = {
@@ -439,7 +451,7 @@ export const FIXTURE_METRICS_QUERY: PromQLQueryResponse = {
 
 /** The pgbouncer label set every pooler series carries: the pooler's own
  *  identity plus the two pool dimensions R6.1 keys the `pools_*` families by
- *  (`database`, `user` — `types.ts:1325-1327` lists them).
+ *  (`database`, `user` — `types.ts:1378-1380` lists them).
  *
  *  The pair is the fixture's own, and it has to be: `PoolerView`
  *  (`testdata/api/poolers.json`) describes the *pooler* — its mode, its
@@ -483,7 +495,7 @@ function poolerSeries(name: string, end: number, values: readonly string[]): Pro
  *  *charts*, and a chart needs a range, so this fixture is the range form of the
  *  same shape: `resultType: matrix`, and each series carries `values` instead of
  *  `value` — the pairing `TestPromQLSeriesMarshalsPerResultType` pins on the Go
- *  side and `types.ts:1329-1335` mirrors.
+ *  side and `types.ts:1382-1388` mirrors.
  *
  *  Nine series, and the nine are not a free choice: they are the four
  *  `pgbouncer_pools_*` families the route's own `x-promql-catalogue` lists at
@@ -551,7 +563,7 @@ function promqlVector(labels: Record<string, string>, at: number, value: string)
 
 /** The empty answer — a rule whose `expr` matched nothing.
  *
- *  `types.ts:1285-1291` is unusually explicit that this is not `null`: a
+ *  `types.ts:1338-1344` is unusually explicit that this is not `null`: a
  *  successful query that matched nothing answers with `resultType` plus an empty
  *  result array, and `null` means "not an answer". R10.26's inactive state is
  *  the empty array, and its unavailable state is the null. */
@@ -604,7 +616,7 @@ const ALERT_INACTIVE: readonly string[] = [
 ];
 
 /** The one rule with no answer at all: `promqlResult: null`, which
- *  `types.ts:1285-1291` reserves for "not an answer" (an ErrorBody is what the
+ *  `types.ts:1338-1344` reserves for "not an answer" (an ErrorBody is what the
  *  route really returns in that case, and `parseErrorBody` is what parses it).
  *  R10.12's unavailable state, per row. */
 const ALERT_UNAVAILABLE: readonly string[] = ["PGSIAPILatencyHigh"];

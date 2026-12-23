@@ -689,7 +689,7 @@ def grade_cite(kind, path, s, e, head, target, vs, claims=()):
 # A3's S257: which strings a citing line asserts live at the cite it just wrote.
 #
 # The grammar binds a claim to a *specific* cite in exactly two shapes, and both are the shapes
-# the repo already uses to name a symbol: a backticked parenthetical after it (`client.ts:98`
+# the repo already uses to name a symbol: a backticked parenthetical after it (`client.ts:101`
 # (`FixtureName`)) and a backticked span immediately before it (`dto.QueriesResponse` at
 # `internal/api/dto/queries.go:248`). Everything else on a line -- a sha, an R-id, a finding id, a slot name, a
 # bare path, prose -- is graded by its own tier (check_id_cites, FINDING_CITE_RE, check_links),
@@ -1079,8 +1079,8 @@ dump(ug_new, lambda f: f"  {f}: {ug_actual.get(f, 0)} unrevved vs {UNREVVED_GENE
 # 11 of them failing across 9 (message, path) keys, and the table below is that measurement
 # generated from the tier's own output rather than hand-written. The classes, from the same run:
 # start-line-blank (27e1a45's checker cites at :1284 and :1295, 16a2ee5's finding-index cite,
-# 7dfd6e2's finding-index cite, 10d0021's server.go cite, 0628717's client.test.ts:1328 -- whose
-# claim spans :1286-1288 -- and client.ts:450): the message quotes the pre-change line and the
+# 7dfd6e2's finding-index cite, 10d0021's server.go cite, 0628717's client.test.ts:1370 -- whose
+# claim spans :1286-1288 -- and client.ts:454): the message quotes the pre-change line and the
 # commit deletes it, so the number is right at the parent and blank inside the commit, which is
 # the finding rather than a fixable typo -- grading at the writing commit is what makes the
 # sentence mean what it says; end-past-end-of-file (10d0021's two spa_test.go cites, :528-530 and
@@ -2522,4 +2522,3 @@ print(f"gates: rc={rc} (path citations {checked_path} resolved, {len(path_bad)} 
       f"{len(blast_bad)} defects, {blast_exempt} exempt)")
 
 sys.exit(rc)
-

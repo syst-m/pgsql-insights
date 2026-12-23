@@ -78,7 +78,7 @@ import { formatTimestamp } from "../lib/format";
  *  Seconds because that is the unit the contract uses: R8.3's pair takes
  *  `startTime`/`endTime` as RFC 3339 (`a20a874:api/openapi.yaml:3579`,
  *  `a20a874:api/openapi.yaml:3592`) and its payload is `[unix_seconds, "value"]`
- *  (`web/src/api/types.ts:1400`); R8.4's list routes take the same two bounds as
+ *  (`web/src/api/types.ts:1453`); R8.4's list routes take the same two bounds as
  *  `?from=`/`?to=`. Milliseconds appear only where Grafana asks for them, in
  *  `grafanaExplore()`. */
 export interface TimeWindow {
@@ -412,7 +412,7 @@ export interface DeepLinkOptions {
   metricsPath?: string;
 }
 
-/** R8.3's system route, the default target. `web/src/api/types.ts:1324-1328`
+/** R8.3's system route, the default target. `web/src/api/types.ts:1377-1381`
  *  enumerates R8.3's pair and `requirements.md:207` names this one as R5.6's
  *  external-link destination. */
 export const PROMETHEUS_METRICS_SYSTEM_PATH = "/api/v1/metrics/system";

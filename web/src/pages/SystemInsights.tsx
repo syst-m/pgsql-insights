@@ -6,12 +6,19 @@
  * A3's endpoint ruling on this row (requirements.md:423) names two routes:
  * `/api/v1/insights/system` for the group aggregate and
  * `/api/v1/insights/system/{metric}` for each tab's series — R8.2's pair, filed
- * at api/x-planned-paths.yaml:147-148. The aggregate half has landed: the
+ * at api/x-planned-paths.yaml:147-148. The aggregate half landed first: the
  * handler is A2's and the DTO is `internal/api/dto/system.go`, mirrored in
- * `web/src/api/types.ts:1054-1060`. The series half has not — the standing ask
- * on A1/A2 — and this page is the ruling rendered on both sides of that line:
- * the aggregate answers the summary cards and the chart note, and the chart
- * slot waits, sentence-bearing, for a DTO R10.13 forbids a blank plot without.
+ * `web/src/api/types.ts:1054-1060`. The series half has landed too —
+ * `internal/api/system_metric.go` is the `{metric}` handler and
+ * `internal/api/dto/system_series.go` its DTO, mirrored field-for-field into
+ * `web/src/api/types.ts` — and this page is the ruling rendered on both sides
+ * of that line: the aggregate answers the summary cards and the chart note,
+ * and the plot is `web/src/components/SystemMetricChart.tsx`, drawn from the
+ * series route. That plot is the surface R5.6's toolbar was waiting for — the
+ * PNG export rasterizes it, the CSV export hands over its rows — and it is the
+ * chart R5.7's compare selector selects instances for. What the route answers
+ * with no readings for a window is the one blank left, and R10.13's sentence
+ * covers it.
  *
  * ── R5.8's half of the row ─────────────────────────────────────────────────
  *
@@ -49,26 +56,29 @@
  * ── R10.19 for this surface ────────────────────────────────────────────────
  *
  * R10.19 states the contract per chart type rather than once for the app, and
- * this page has eleven chart slots with none of the charts drawn, so the
- * contract is stated per slot and shipped in the parts that exist today:
+ * the page's chart is one per group: the plot is `SystemMetricChart`, and the
+ * contract is stated in the component's own header. The page's share:
  *
- *   - **hover**: every card here derives its `title` from the same table that
- *     renders its visible text (`SUMMARY_CARDS`, `METRIC_GROUPS`) —
- *     never a second string, the rule
+ *   - **hover**: the plot's crosshair-plus-all-series tooltip ships inside
+ *     `SystemMetricChart` — it snaps to the nearest data time and lists every
+ *     visible line's value there. The cards keep their own rule: every card
+ *     here derives its `title` from the same table that renders its visible
+ *     text (`SUMMARY_CARDS`, `METRIC_GROUPS`) — never a second string, the rule
  *     `web/src/components/ResourceLoadPanel.tsx:157-161` states for its own
- *     tooltip. The plots' crosshair-plus-all-series tooltip arrives with the
- *     charts and inherits `web/src/components/QueryLoadArea.tsx:133`'s shape.
+ *     tooltip.
  *   - **legend**: the tab strip is the legend for the group set and names every
  *     group whether or not its chart exists (R10.23's non-colour rule: the
- *     inventory is in text, not in a swatch). Each chart's own series legend
- *     arrives with the chart.
+ *     inventory is in text, not in a swatch). The chart's own series legend —
+ *     click a swatch to hide or restore the line — ships inside the chart, and
+ *     a single line draws no legend box because the card title names it.
  *   - **click-through**: the tab strip (selects a group) and the compare selector
  *     (selects instances). Neither is a route. R10.16's URL grammar has `tab`,
  *     typed `ClusterTab` (`web/src/state/urlState.ts:56`), which enumerates the
  *     *cluster detail* tabs and has no metric group — the same gap
  *     `web/src/pages/WaitEvents.tsx:35-40` documents for its drill: page state, not a URL slot.
- *   - **table twin** (R10.23): the summary-card row is the twin of the numbers
- *     the charts will plot; each chart's own twin arrives with the chart.
+ *   - **table twin** (R10.23): the chart's own twin is the `table.data` under
+ *     its frame — one row per line, the label and the latest reading. The
+ *     summary-card row remains the twin of the numbers the cards print.
  *
  * ── the zero that is a value ───────────────────────────────────────────────
  *
@@ -85,13 +95,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 
-import { FIXTURE_CLUSTERS, FIXTURE_GENERATED_AT, FIXTURE_SYSTEM } from "../api/fixtures";
-import type { ClientConfig, FetchOptions } from "../api/client";
-import type { Envelope, FleetRow, SystemGroupView } from "../api/types";
+import { FIXTURE_CLUSTERS, FIXTURE_GENERATED_AT, FIXTURE_SYSTEM, FIXTURE_SYSTEM_METRIC } from "../api/fixtures";
+import { fetchSystemSeries, type ClientConfig, type FetchOptions } from "../api/client";
+import type { Envelope, FleetRow, SystemGroupView, SystemMetricSeries } from "../api/types";
 import { buildPath, type PageProps } from "../routes";
 import { formatNumber, formatTimestamp, NULL_VALUE } from "../lib/format";
-import { ChartToolbar, type TimeWindow } from "../components/ChartToolbar";
+import { ChartToolbar, rfc3339, type CsvTable, type TimeWindow } from "../components/ChartToolbar";
 import { LoadSourcePending } from "../components/LoadBars";
+import { SystemMetricChart, type SystemMetricLine } from "../components/SystemMetricChart";
 import { copyFor, deriveSystemPanelState, StatePanel, SYSTEM_COPY, type FetchPhase } from "../components/StatePanel";
 
 /* ── the requirement's inventories ──────────────────────────────────────────── */
@@ -344,10 +355,11 @@ export const FULL_SYSTEM_ENVELOPE: Envelope<SystemGroupView> = {
  * of this file renders one per chart — "we match them per chart, not per page".
  * The requirement's four controls, their disabled reasons, and the wording of
  * each one's `title` all moved with it; R10.10's parenthetical "(zoom / PNG / CSV
- * / external link)" is the same four this component renders. The CSV one now has
- * the series rows handed to it — header now, rows when the time-series DTO gives
- * the plot something to plot — so R5.6's fourth control is powered by the same
- * payload its deep-link is. */
+ * / external link)" is the same four this component renders. The plot the PNG
+ * control rasters is `web/src/components/SystemMetricChart.tsx`, and the CSV
+ * control is now powered end to end: `systemCsv` hands the plotted rows — the
+ * same readings the lines draw — so R5.6's fourth control is powered by the
+ * same payload its deep-link's family is. */
 
 /* ── R5.8's fetch and its 1-minute poll ────────────────────────────────────── */
 
@@ -526,6 +538,254 @@ export function compareOptions(cluster: FleetRow): string[] {
   return ordered.slice(0, MAX_COMPARE);
 }
 
+/* ── the series fetch: R5.7's chart payload and its 1-minute poll ─────────── */
+
+/** The families the OS section charts. `os` is the section key and never a
+ *  route's `metric` — `dto.IsMetricFamily` answers the fourteen families and
+ *  not the section — so the section's four are fetched by family and grouped
+ *  into one line per family. A DB group's metric is its own key. */
+export function systemMetricsForGroup(group: MetricGroup): readonly string[] {
+  return group.key === "os" ? OS_SECTION_FAMILIES : [group.key];
+}
+
+/** The line labels for the OS section's four families. The chart's lines name
+ *  their entity — the pod for a DB group's line, the family for the section's —
+ *  and this is the family half of that vocabulary, spelled the way R5.3's
+ *  sentence spells it. */
+export const FAMILY_LABELS: Readonly<Record<string, string>> = {
+  cpu: "CPU",
+  memory: "Memory",
+  disk: "Disk",
+  network: "Network",
+};
+
+/** The readings a group's fetch answered, behind R10.22's refetch envelope —
+ *  `useSystemFetch`'s body and rules, over the series route.
+ *
+ *  The fetch is per family (`systemMetricsForGroup`), and the OS section's four
+ *  go out together: R5.8's contract is one round of readings per refresh, and
+ *  a section whose four families refreshed at four different minutes would be
+ *  the header contradicting the chart. `Promise.allSettled` because a family
+ *  the source answers with an error must not take the other three's lines with
+ *  it — the error surfaces when *every* family failed, which is the state a
+ *  panel can name, and the surviving lines plot while it does not.
+ *
+ *  The window is R10.15's `custom` pair, derived from the chart's own window —
+ *  the zoom changes it and the chart refetches the zoomed range, because the
+ *  route serves any window R5.8's retention allows and a chart that re-scaled
+ *  stale points would answer the old window under the new one. */
+export interface SystemSeriesFetch {
+  phase: FetchPhase;
+  rows: SystemMetricSeries[] | null;
+  /** The readings' own `meta.generatedAt` — the moment the source stamped the
+   *  round the rows came from. The chart seeds its window from this rather
+   *  than from the aggregate payload's stamp: the two fixtures carry days
+   *  apart (`testdata/api/clusters.json` and `testdata/api/system-metric.json`),
+   *  and a window derived from the wrong one plots readings the chart then
+   *  clips away. Null until the first good frame lands. */
+  meta: string | null;
+  error: string | null;
+  refreshing: boolean;
+}
+
+export function useSystemSeries(
+  cfg: ClientConfig,
+  cluster: FleetRow | null,
+  group: MetricGroup | null,
+  window: TimeWindow,
+  pollMs: number = SYSTEM_REFRESH_MS,
+  enabled: boolean = true,
+): SystemSeriesFetch {
+  const [state, setState] = useState<SystemSeriesFetch>({
+    phase: "idle",
+    rows: null,
+    meta: null,
+    error: null,
+    refreshing: false,
+  });
+  const abort = useRef<AbortController | null>(null);
+  const last = useRef<{ key: string | null; rows: SystemMetricSeries[] | null }>({
+    key: null,
+    rows: null,
+  });
+
+  const load = useCallback(async () => {
+    abort.current?.abort();
+
+    if (cluster === null || group === null || !enabled) {
+      last.current = { key: null, rows: null };
+      setState({ phase: "idle", rows: null, meta: null, error: null, refreshing: false });
+      return;
+    }
+
+    const ctrl = new AbortController();
+    abort.current = ctrl;
+    const key = `${cluster.namespace}/${cluster.name}:${group.key}:${window.start}-${window.end}`;
+    const held = last.current.key === key ? last.current.rows : null;
+
+    setState({
+      phase: held === null ? "loading" : "ready",
+      rows: held,
+      meta: null,
+      error: null,
+      refreshing: held !== null,
+    });
+
+    try {
+      const results = await Promise.all(
+        systemMetricsForGroup(group).map((metric) =>
+          fetchSystemSeries(
+            cfg,
+            {
+              metric,
+              namespace: cluster.namespace,
+              cluster: cluster.name,
+              range: "custom",
+              from: rfc3339(window.start),
+              to: rfc3339(window.end),
+            },
+            { signal: ctrl.signal },
+          ),
+        ),
+      );
+      if (ctrl.signal.aborted) return;
+      const rows = results.flatMap((env) => env.data);
+      last.current = { key, rows };
+      setState((prev) => ({
+        phase: "ready",
+        rows,
+        meta: results[0]?.meta.generatedAt ?? prev.meta,
+        error: null,
+        refreshing: false,
+      }));
+    } catch (err) {
+      if (ctrl.signal.aborted) return;
+      const message = err instanceof Error ? err.message : String(err);
+      last.current = { key, rows: held };
+      setState((prev) => ({
+        phase: held === null ? "error" : "ready",
+        rows: held,
+        meta: prev.meta,
+        error: message,
+        refreshing: false,
+      }));
+    }
+  }, [cfg, cluster, group, window.start, window.end]);
+
+  useEffect(() => {
+    void load();
+    return () => abort.current?.abort();
+  }, [load]);
+
+  useEffect(() => {
+    if (!enabled || pollMs <= 0) return;
+    const id = setInterval(() => void load(), pollMs);
+    return () => clearInterval(id);
+  }, [load, pollMs, enabled]);
+
+  return state;
+}
+
+/** The chart's lines for one group. Two shapes, by the group:
+ *
+ *  - the `os` section: one line per family, each summed across the selected
+ *    instances per timestamp. The sum is the aggregate route's own convention —
+ *    every family's `Aggregate` in `SystemOSQueries`
+ *    (`internal/api/system_source.go:105-131`) sums over the cluster — so the
+ *    section's per-family line answers the same quantity the R5.1 cards' row
+ *    does, over time. A row counts when its pod is selected, when it has no
+ *    pod at all (a cluster-level answer), or when its pod belongs to no
+ *    instance of the cluster at all — the fixture stand-in answers with its
+ *    own cluster's pods, and dropping those would render the section empty
+ *    against the very fixture that feeds it. A pod of this cluster that the
+ *    five-cap left out of the selector is not foreign: it simply is not
+ *    selected, and does not count.
+ *  - a DB group: one line per row — one per instance, which is R5.7's compare
+ *    view and the reason the selector above the chart exists. The same
+ *    include rule: a selected pod's row plots, a cluster-level row plots, a
+ *    foreign row plots, and this cluster's own row the selection dropped does
+ *    not — the selector is the only filter the chart honours.
+ *
+ *  The slot is bound to the entity and never to the rank: a family takes its
+ *  index in `OS_SECTION_FAMILIES`, an instance its index in the compare-option
+ *  order (primary first, capped at five), so a filter that changes the line
+ *  count does not repaint the survivors. The chart clamps any slot it is given
+ *  into 0–4, so the rule holds at the ends too. */
+export function systemLines(
+  rows: readonly SystemMetricSeries[] | null,
+  group: MetricGroup,
+  active: readonly string[],
+  cluster: FleetRow,
+): SystemMetricLine[] {
+  if (rows === null) return [];
+
+  const options = compareOptions(cluster);
+  const ownPods = new Set(cluster.instanceList.map((i) => i.name));
+  const slotOf = (pod: string): number => Math.max(0, options.indexOf(pod));
+
+  if (group.key === "os") {
+    return OS_SECTION_FAMILIES.map((family, i) => ({
+      key: family,
+      label: FAMILY_LABELS[family] ?? family,
+      slot: i,
+      points: sumByTimestamp(
+        rows.filter(
+          (r) =>
+            r.metric === family &&
+            (r.pod === undefined || active.includes(r.pod) || !ownPods.has(r.pod)),
+        ),
+      ),
+    })).filter((l) => l.points.length > 0);
+  }
+
+  return rows
+    .filter(
+      (r) =>
+        r.metric === group.key &&
+        (r.pod === undefined || active.includes(r.pod) || !ownPods.has(r.pod)),
+    )
+    .map((r) => ({
+      key: r.pod ?? `${group.key}@${r.cluster}`,
+      label: r.pod ?? group.label,
+      slot: slotOf(r.pod ?? ""),
+      points: r.points,
+    }));
+}
+
+/** Sum the selected rows' readings per timestamp, the timestamps being the
+ *  union across the rows. A row missing a timestamp contributes nothing there
+ *  — a sum over unknowns is a guess — and a timestamp no row carries cannot
+ *  exist, so the union is exactly the set of real readings. */
+function sumByTimestamp(
+  rows: readonly SystemMetricSeries[],
+): SystemMetricLine["points"] {
+  const sums = new Map<string, { value: number; count: number }>();
+  for (const row of rows) {
+    for (const p of row.points) {
+      const entry = sums.get(p.timestamp) ?? { value: 0, count: 0 };
+      entry.value += p.value;
+      entry.count += 1;
+      sums.set(p.timestamp, entry);
+    }
+  }
+  return [...sums.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([timestamp, entry]) => ({ timestamp, value: entry.value }));
+}
+
+/** The toolbar's CSV table for the plotted readings: one row per point, the
+ *  line's label in the series column. R5.6's clause — "the CSV is the plotted
+ *  data" — and the reason the header says `series` and not `instance`: on the
+ *  OS section the column carries families, on a DB group it carries pods. */
+export function systemCsv(lines: readonly SystemMetricLine[]): CsvTable {
+  return {
+    header: ["timestamp", "series", "value"],
+    rows: lines.flatMap((l) =>
+      l.points.map((p): CsvTable["rows"][number] => [p.timestamp, l.label, p.value]),
+    ),
+  };
+}
+
 /* ── page ───────────────────────────────────────────────────────────────────── */
 
 export type SystemInsightsPageProps = PageProps<Envelope<SystemGroupView>>;
@@ -540,6 +800,14 @@ export function SystemInsightsPage(props: SystemInsightsPageProps): ReactElement
   const cluster = useMemo(
     () => FIXTURE_CLUSTERS.find((c) => `${c.namespace}/${c.name}` === state.cluster),
     [state.cluster],
+  );
+  // Memoised above the early return with the rest of the hooks: the compare
+  // selector's option list, which `systemLines` reads through the cluster row
+  // to bind each line's hue to its entity — the skill's rule that colour
+  // follows the entity and never the rank.
+  const options = useMemo(
+    () => (cluster === undefined ? [] : compareOptions(cluster)),
+    [cluster],
   );
   const [groupKey, setGroupKey] = useState<MetricGroupKey>("os");
   const [picked, setPicked] = useState<string[]>([]);
@@ -596,7 +864,7 @@ export function SystemInsightsPage(props: SystemInsightsPageProps): ReactElement
   // (`web/src/components/StatePanel.tsx:655-656` says so for the pair). Here the
   // content is the inventory the requirement states, and the banner is the
   // sentence that says why none of it has numbers.
-  const options = compareOptions(cluster);
+  // `options` and `slotOf` come from the memo pair above the early returns.
   const selected = picked.filter((p) => options.includes(p));
   const active = selected.length > 0 ? selected : options.slice(0, MAX_COMPARE);
   const group = METRIC_GROUPS.find((g) => g.key === groupKey) ?? METRIC_GROUPS[0]!;
@@ -618,7 +886,14 @@ export function SystemInsightsPage(props: SystemInsightsPageProps): ReactElement
 
       <MetricTabs groupKey={group.key} onSelect={setGroupKey} />
 
-      <GroupChart group={group} system={system} />
+      <GroupChart
+        cfg={props.cfg}
+        group={group}
+        system={system}
+        cluster={cluster}
+        active={active}
+        live={props.fixtureOverride === undefined}
+      />
 
       <CompareSelector
         options={options}
@@ -870,33 +1145,99 @@ export function groupRow(
 }
 
 /** R5.6's chart card for the selected group: the heading, the toolbar, the note,
- *  the plot frame and the zoom status line — all of them `ChartToolbar`'s.
+ *  the plot and the zoom status line.
  *
  *  The card keeps its own `<section>` because the `data-panel`/`data-group`/
  *  `data-state` attributes and the `aria-labelledby` are this page's contract with
  *  its own tests; everything inside the section is the component's.
  *
+ *  The plot is `SystemMetricChart`, fed by `useSystemSeries`: one fetch per
+ *  family the group charts, over the window the chart holds, on the same
+ *  1-minute poll R5.8 states. The window slides with each refresh while the
+ *  reader has not zoomed — a chart that answered the hour of first paint an
+ *  hour later would be the stamp contradicting the plot — and holds wherever
+ *  a drag left it, refetching the zoomed range, until the toolbar's Reset
+ *  zoom hands back the seed and the slide resumes.
+ *
  *  Two things it feeds the toolbar are the payload's: the deep link reads the
  *  row's own PromQL — via `groupRow`, so the OS section charts itself with a
- *  row of its own — and the CSV export gets the series rows the plot will hang
- *  on: header now, rows when the time-series DTO gives the chart something to
- *  plot. The plot itself remains R10.13's sentence-bearing slot until that DTO
- *  lands. */
+ *  row of its own — and the CSV export gets the plotted rows: `systemCsv`
+ *  serializes exactly the readings the lines draw, so the export and the plot
+ *  cannot disagree about what was exported. */
 function GroupChart({
+  cfg,
   group,
   system,
+  cluster,
+  active,
+  live,
 }: {
+  cfg: ClientConfig;
   group: MetricGroup;
   system: Envelope<SystemGroupView> | null;
+  cluster: FleetRow;
+  active: readonly string[];
+  /** False while a `fixtureOverride` pins the page: a pinned render never
+   *  races its own fetcher for the screen, the same switch `useSystemFetch`'s
+   *  `enabled` takes. */
+  live: boolean;
 }): ReactElement {
   const row = groupRow(group, system);
   const hasSeries = row !== undefined;
   // The range lives here and not in the toolbar: the toolbar asks for a new one
-  // when the user drags, and this card decides whether to take it. Seeded from
-  // the payload's own generated-at (see `defaultChartWindow`).
+  // when the user drags, and this card decides whether to take it. It is
+  // seeded from the readings' own generated-at — the series payload's stamp,
+  // which is what the window the readings live in is — falling back to the
+  // aggregate's when the series fetch has not answered and to the page
+  // constant when neither has. A window seeded from the wrong payload would
+  // clip the readings away: the two fixtures carry days apart.
   const [window_, setWindow] = useState<TimeWindow>(() =>
-    defaultChartWindow(system?.meta.generatedAt ?? FIXTURE_GENERATED_AT),
+    defaultChartWindow(FIXTURE_GENERATED_AT),
   );
+  const series = useSystemSeries(cfg, cluster, group, window_, SYSTEM_REFRESH_MS, live);
+  const seed = defaultChartWindow(
+    series.meta ??
+      (live ? system?.meta.generatedAt : FIXTURE_SYSTEM_METRIC.meta.generatedAt) ??
+      FIXTURE_GENERATED_AT,
+  );
+  // Re-seeded on every refresh while the reader has not zoomed — the window
+  // tracks the readings — and Reset hands the seed back, which resumes the
+  // slide. The two fixtures carry their own stamps and the live source stamps
+  // each round, so the seed's value changes at most once per refresh and the
+  // effect settles rather than spinning.
+  const [userZoom, setUserZoom] = useState(false);
+  useEffect(() => {
+    if (!userZoom) setWindow(seed);
+  }, [seed.start, seed.end, userZoom]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The readings, with the page's own pre-first-response contract: the
+  // contract fixture underneath until the first good frame lands — the same
+  // sentence `WaitEvents.tsx`'s G12 section states for its types fetch. A
+  // group with no aggregate row gets the empty set instead of the fixture:
+  // no row answers the group, so nothing is plotted and nothing is exported,
+  // and R10.13's sentence carries the frame.
+  const seriesRows: SystemMetricSeries[] =
+    series.rows ?? (hasSeries ? FIXTURE_SYSTEM_METRIC.data : []);
+  const lines = useMemo(
+    () => systemLines(seriesRows, group, active, cluster),
+    [seriesRows, group, active, cluster],
+  );
+  const csv = useMemo(() => systemCsv(lines), [lines]);
+  // The plot mounts only when there are readings to draw — and "to draw" means
+  // inside the window on screen, the same predicate the chart applies
+  // internally, or the frame would mount to its own empty branch. With none,
+  // the toolbar's own frame carries R10.13's sentence and both download
+  // controls stay disabled with their reasons — a frame with a sentence in it
+  // has nothing to photograph and no readings to export.
+  const hasReadings = lines.some((l) =>
+    l.points.some((p) => {
+      const t = Date.parse(p.timestamp);
+      return Number.isFinite(t) && t / 1000 >= window_.start && t / 1000 <= window_.end;
+    }),
+  );
+  const emptyNote = hasSeries
+    ? `The ${group.label.toLowerCase()} rows carry no readings inside the window on screen — the source answered and the minutes it spans are empty. Zoom out, or wait for the next refresh.`
+    : `No ${group.label.toLowerCase()} row answers this group — the payload carries no row for it or for any of its members, so the frame carries a sentence instead of a plot (R10.13).`;
 
   return (
     <section
@@ -913,24 +1254,29 @@ function GroupChart({
         // came from; with no row there is no query, and the control says so
         // rather than linking to an empty expression.
         promql={row?.promql ?? ""}
-        // R5.6's fourth control, powered: the rows the plot will plot, handed
-        // to the toolbar's CSV arm as a table. The series DTO has not landed,
-        // so the table is the header until it does — the export works the day
-        // the plot does, and the control is enabled the day the group has a row.
-        csv={
-          row === undefined
-            ? undefined
-            : { header: ["timestamp", "promql", "value"], rows: [] }
-        }
+        // R5.6's fourth control, powered end to end: the plotted readings. The
+        // table is empty only when the fetch answered no points at all, and the
+        // control is disabled with its own reason in that case.
+        csv={csv.rows.length > 0 ? csv : undefined}
         window={window_}
-        onWindowChange={setWindow}
+        onWindowChange={(next) => {
+          setWindow(next);
+          // Reset hands the seed back and the slide resumes; any window that
+          // differs from the seed is a zoom the reader chose.
+          setUserZoom(next.start !== seed.start || next.end !== seed.end);
+        }}
         note={`${group.measures} · ${group.source}`}
-        emptyNote={
-          hasSeries
-            ? `The ${group.label.toLowerCase()} chart is Phase 7's to draw; the slot is named here.`
-            : `No ${group.label.toLowerCase()} row answers this group — the payload carries no row for it or for any of its members, so the frame carries a sentence instead of a plot (R10.13).`
-        }
-      />
+        emptyNote={emptyNote}
+      >
+        {hasReadings ? (
+          <SystemMetricChart
+            lines={lines}
+            window={window_}
+            label={group.label}
+            emptyNote={emptyNote}
+          />
+        ) : undefined}
+      </ChartToolbar>
     </section>
   );
 }

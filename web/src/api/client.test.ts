@@ -30,6 +30,7 @@ import {
   FIXTURE_USERS,
   FIXTURE_CLIENT_ADDRESSES,
   FIXTURE_WAIT_EVENT_TYPES,
+  FIXTURE_SYSTEM_METRIC,
   FIXTURE_METRICS_QUERY,
   FIXTURE_METRICS_SYSTEM,
   FIXTURE_EVENTS,
@@ -53,6 +54,7 @@ import {
   fetchQueryDetail, fetchQueryPlans,
   fetchQuerySeries,
   fetchSearch,
+  fetchSystemSeries,
   fetchTags,
   fetchUsers,
   fetchWaitEventTypes,
@@ -76,6 +78,7 @@ import {
   parseQueriesResponse,
   parseQuerySeries,
   parseSessionView,
+  parseSystemMetricSeries,
   parseTagView,
   parseTerminateResponse,
   parseUserView,
@@ -293,6 +296,45 @@ describe("parseEnvelope", () => {
         meta,
       }),
     ).toThrow(/certificates.expirations is not an object/);
+  });
+});
+
+describe("parseSystemMetricSeries", () => {
+  /** R5.7's row, read from the capture like `parseQuerySeries` reads its own:
+   *  entry 0 is the two-point primary, and the fixture's third entry is the
+   *  `points: []` shape, so the fixture covers both of the row's honest
+   *  shapes without a literal between them. */
+  const EXAMPLE = FIXTURE_SYSTEM_METRIC.data[0]!;
+  const HOLLOW = FIXTURE_SYSTEM_METRIC.data[2]!;
+
+  it("parses the published example", () => {
+    // Validate-and-return, not normalise: the row that comes back is the row
+    // that went in.
+    expect(parseSystemMetricSeries(EXAMPLE)).toEqual(EXAMPLE);
+    expect(EXAMPLE.points).toHaveLength(2);
+  });
+
+  it("accepts the row whose points are empty", () => {
+    // `[]` and never null: the series exists and the source could not sample
+    // it — the shape R10.10's chart plots as a missing line, not a zero line.
+    expect(parseSystemMetricSeries(HOLLOW)).toEqual(HOLLOW);
+    expect(HOLLOW.points).toEqual([]);
+  });
+
+  it("rejects a point missing its value", () => {
+    const broken = { ...EXAMPLE, points: [{ timestamp: "2026-11-21T09:11:00Z" }] };
+    expect(() => parseSystemMetricSeries(broken)).toThrow(/points\[0\] missing required field "value"/);
+  });
+
+  it("rejects an instanceRole outside the published enum", () => {
+    // The same enum QuerySeries carries, by the schema entry's own words.
+    const broken = { ...EXAMPLE, instanceRole: "witness" };
+    expect(() => parseSystemMetricSeries(broken)).toThrow(/expected "primary" or "replica"/);
+  });
+
+  it("rejects a row with no cluster", () => {
+    const broken = { ...EXAMPLE, cluster: undefined };
+    expect(() => parseSystemMetricSeries(broken)).toThrow(/missing required field "cluster"/);
   });
 });
 
@@ -2325,7 +2367,7 @@ describe("fetchQueryPlans", () => {
     // (`1c78f88:api/openapi.yaml:1962-1969`) because the shared component is optional.
     // R3.4 makes a fingerprint canonical only *within* a cluster, so the pair is
     // part of the address rather than a filter on it — the same split
-    // `web/src/api/client.ts:431` makes for the detail route.
+    // `web/src/api/client.ts:432` makes for the detail route.
     expect(vi.mocked(globalThis.fetch).mock.calls[0]?.[0]).toBe(
       `/api/v1/insights/queries/${FIXTURE_QUERY_DETAIL.fingerprint}/plans` +
         `?namespace=${FIXTURE_QUERY_DETAIL.namespace}&cluster=${FIXTURE_QUERY_DETAIL.cluster}`,
@@ -2905,6 +2947,22 @@ describe("every fetcher path is a contract path", () => {
       name: "fetchWaitEventTypes",
       body: FIXTURE_WAIT_EVENT_TYPES,
       call: () => fetchWaitEventTypes(http, { namespace: "open-webui", limit: 50 }),
+    },
+    // R5.7's per-instance series. The only fetcher whose first parameter is a
+    // path segment, so the built path carries the family in the `{metric}`
+    // slot `published()` opens up; the window is R10.15's custom pair.
+    {
+      name: "fetchSystemSeries",
+      body: FIXTURE_SYSTEM_METRIC,
+      call: () =>
+        fetchSystemSeries(http, {
+          metric: "cpu",
+          namespace: "open-webui",
+          cluster: "open-webui-pg",
+          range: "custom",
+          from: "2026-11-21T08:12:00Z",
+          to: "2026-11-21T09:12:00Z",
+        }),
     },
     // R8.3's PromQL pair. Both take the same params type (`MetricsQueryParams`,
     // with `MetricsSystemParams` an alias of it) and both return
