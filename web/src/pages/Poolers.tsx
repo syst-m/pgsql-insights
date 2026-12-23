@@ -22,7 +22,7 @@
  * So the page reads a second route: R8.3's `/metrics/system`, whose
  * `x-promql-catalogue` lists the nine pgbouncer families R6.1/R6.2/R6.3 name
  * (`d72e464:api/openapi.yaml:1320-1323` and `d72e464:api/openapi.yaml:1334-1338`).
- * `../api/client.ts:928`'s docblock says so outright — "This is the route the Poolers
+ * `../api/client.ts:940`'s docblock says so outright — "This is the route the Poolers
  * page (R10.11) reads its charts from" — and `fetchPoolers:593` is the
  * one-fetcher-per-route half of R10.1. The two payloads meet only on
  * namespace/cluster/pooler, which is why `seriesFor` matches on those labels and
@@ -500,7 +500,7 @@ function FragmentRow({ label, value }: { label: string; value: string }): ReactE
 /** Breadcrumb, title, the R10.21 stamp, and R10.15's range control.
  *
  *  The range is here because `PoolersParams` takes `from`/`to`
- *  (`web/src/api/client.ts:588`), so the window is part of what the page asks for, and
+ *  (`web/src/api/client.ts:600`), so the window is part of what the page asks for, and
  *  R10.15's five presets are the only vocabulary for stating one. Changing it
  *  patches the URL, which re-derives `params`, which refetches both routes. */
 function PageHeader({
@@ -633,7 +633,7 @@ export function poolersKey(params: PoolersParams): string {
   return `${params.namespace ?? ""}/${params.cluster ?? ""}`;
 }
 
-/** `fetchPoolers` (`web/src/api/client.ts:605`) and `fetchMetricsSystem` (`../api/client.ts:934`)
+/** `fetchPoolers` (`web/src/api/client.ts:617`) and `fetchMetricsSystem` (`../api/client.ts:946`)
  *  behind R10.22's refetch envelope, as one hook.
  *
  *  One hook for two routes because the requirement is one page: R10.11's charts

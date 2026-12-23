@@ -8,8 +8,8 @@
  * file's alone is the `userName` pair the page header exists to keep honest:
  *
  * 1. **the row's identity field is `userName`, and `user` does not exist.**
- *    `api/types.ts:978`'s `UserView` has `userName`; `client.ts:787`'s
- *    `UsersParams` has `userName`; `client.ts:797`'s docblock is one long
+ *    `api/types.ts:978`'s `UserView` has `userName`; `client.ts:799`'s
+ *    `UsersParams` has `userName`; `client.ts:809`'s docblock is one long
  *    warning that `user` is the *other* vocabulary's spelling (Postgres says
  *    `rolname`) and that "a caller that passes `{ user: "app" }` to this route
  *    sends a param the server ignores". Both failure modes are silent — `row.user`
@@ -199,7 +199,7 @@ describe("UsersPage — the header", () => {
   });
 
   it("offers the five R10.15 presets and patches the URL on change", () => {
-    // `UsersParams` takes `from`/`to` (`client.ts:790`), so the window is part of
+    // `UsersParams` takes `from`/`to` (`client.ts:802`), so the window is part of
     // what this page asks for and R10.15's five presets are the only vocabulary
     // for stating one.
     const { onPatch } = renderPage();
@@ -417,7 +417,7 @@ describe("usersParamsFrom", () => {
   });
 
   it("leaves db and sort unmapped", () => {
-    // `UsersParams` (`client.ts:792`) declares the eight uniform params and has
+    // `UsersParams` (`client.ts:804`) declares the eight uniform params and has
     // no `userName` field at all — the route has one, the TS type does not, so
     // there is nothing here to map (`Users.tsx:267-272`'s paragraph). `db` reads
     // oddly on a by-user rollup and `UrlState.SortKey` names the *fleet* table's

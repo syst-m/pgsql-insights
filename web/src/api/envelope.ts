@@ -1556,7 +1556,7 @@ export const TAG_NOUN: BannerNoun = { one: "tag", many: "tags" };
 // The three R3.7 rollup pages' nouns. `USER_NOUN` is "user"/"users" rather than
 // "role"/"roles" because the page's title is `routes.ts:253`'s "Users" and the
 // row field is `UserView.userName` (`web/src/api/types.ts:997`); R3.2's `rolname` is the
-// Postgres spelling and `web/src/api/client.ts:778-780` is the record of which one the
+// Postgres spelling and `web/src/api/client.ts:790-792` is the record of which one the
 // product uses where.
 export const DATABASE_NOUN: BannerNoun = { one: "database", many: "databases" };
 export const USER_NOUN: BannerNoun = { one: "user", many: "users" };
@@ -1574,7 +1574,7 @@ export const POOLER_NOUN: BannerNoun = { one: "pooler", many: "poolers" };
 export const ALERT_NOUN: BannerNoun = { one: "alert", many: "alerts" };
 
 // R5.9's noun, added with the page that consumes it (`pages/EventsTimeline.tsx`).
-// `c1acd9e` mirrored the payload — `client.ts:1010`'s `fetchEvents` — without
+// `c1acd9e` mirrored the payload — `client.ts:1022`'s `fetchEvents` — without
 // adding the noun its banner counts, so the page that consumes it had to either
 // import nothing or invent one locally; the docblock above is explicit that
 // adding it here, with the page, is the pattern.

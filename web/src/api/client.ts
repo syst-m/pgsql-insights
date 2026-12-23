@@ -392,14 +392,23 @@ export async function fetchQueries(
 
 /** `GET /api/v1/insights/queries/{fingerprint}` — R10.7's payload.
  *
- *  All three fields are required, and the route's own description is the reason:
- *  `namespace` and `cluster` are required here and optional on the list, because
- *  R3.4 makes a fingerprint canonical *within* a cluster, so the pair is what
- *  turns `{fingerprint}` into a row. The list uses them as filters; this route
- *  uses them as half of the key. That is also why the fingerprint is a path
- *  segment and gets `encodeURIComponent` — the same encoding `routes.ts`'s
- *  `buildPath` applies to the URL side, so a fingerprint with a `%` in it
- *  addresses the same row from both.
+ *  `namespace` and `cluster` are required, and the route's own description is
+ *  the reason: they are required here and optional on the list, because R3.4
+ *  makes a fingerprint canonical *within* a cluster, so the pair is what turns
+ *  `{fingerprint}` into a row. The list uses them as filters; this route uses
+ *  them as half of the key. That is also why the fingerprint is a path segment
+ *  and gets `encodeURIComponent` — the same encoding `routes.ts`'s `buildPath`
+ *  applies to the URL side, so a fingerprint with a `%` in it addresses the
+ *  same row from both.
+ *
+ *  `db` and `user` are R10.7's two optional filters, optional in both
+ *  directions per the openapi entry: `db` `$ref`s the component R8.4's uniform
+ *  set defines and `user` is inline, being the one parameter this route alone
+ *  has (R8.4's set has `?db=` and no `?user=`). Absent, the server names the
+ *  fingerprint's highest-`total_exec_ms` `(datname, usename)` pair in the
+ *  cluster; naming either picks that row instead. They arrive via the
+ *  destructuring spread below and `search` drops an `undefined`, so the wire
+ *  form is the server's: the key is present only when it is set.
  *
  *  The fixture arm answers every fingerprint with `FIXTURE_QUERY_DETAIL`, the
  *  only detail fixture there is; the http arm is the one that can answer 404,
@@ -409,6 +418,8 @@ export type QueryDetailParams = {
   fingerprint: string;
   namespace: string;
   cluster: string;
+  db?: string;
+  user?: string;
 };
 
 export async function fetchQueryDetail(
@@ -420,7 +431,8 @@ export async function fetchQueryDetail(
     await delay(cfg);
     return FIXTURE_QUERY_DETAIL;
   }
-  // The fingerprint is the path segment; the other two are the query string.
+  // The fingerprint is the path segment; the rest — the three required and
+  // R10.7's two optional — are the query string.
   const { fingerprint, ...scope } = params;
   const json = await getJSON(
     cfg,

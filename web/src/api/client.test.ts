@@ -1036,6 +1036,40 @@ describe("fetchQueryDetail", () => {
     );
   });
 
+  it("carries R10.7's two optional filters when they are set", async () => {
+    // `?db=` and `?user=` are the route's own parameter set (R10.7): both are
+    // `required: false` in the openapi entry, and a viewer arriving through
+    // R10.6's `user` filter names the row the filter picked instead of the
+    // server's default of the highest-`total_exec_ms` pair.
+    stub(FIXTURE_QUERY_DETAIL);
+    await fetchQueryDetail(http, { ...params, db: "app", user: "appuser" });
+    expect(String(vi.mocked(globalThis.fetch).mock.calls[0]?.[0])).toBe(
+      `/api/v1/insights/queries/${FIXTURE_QUERY_DETAIL.fingerprint}` +
+        `?namespace=${FIXTURE_QUERY_DETAIL.namespace}&cluster=${FIXTURE_QUERY_DETAIL.cluster}` +
+        "&db=app&user=appuser",
+    );
+  });
+
+  it("sends each optional filter alone when the other is unset", async () => {
+    // The partial set — `db` with no `user`, `user` with no `db` — is half of
+    // R10.7's parameter set, and each half has to stay alone: `search` drops
+    // an `undefined`, so a key the caller never set never reaches the wire. A
+    // type that carried the two as required would answer the same request with
+    // `&db=&user=`, which the server reads as two empty filters — the same row
+    // today, but the difference only shows when one of them is wrong.
+    stub(FIXTURE_QUERY_DETAIL);
+    await fetchQueryDetail(http, { ...params, db: "app" });
+    expect(String(vi.mocked(globalThis.fetch).mock.calls[0]?.[0])).toBe(
+      `/api/v1/insights/queries/${FIXTURE_QUERY_DETAIL.fingerprint}` +
+        `?namespace=${FIXTURE_QUERY_DETAIL.namespace}&cluster=${FIXTURE_QUERY_DETAIL.cluster}&db=app`,
+    );
+    await fetchQueryDetail(http, { ...params, user: "appuser" });
+    expect(String(vi.mocked(globalThis.fetch).mock.calls[1]?.[0])).toBe(
+      `/api/v1/insights/queries/${FIXTURE_QUERY_DETAIL.fingerprint}` +
+        `?namespace=${FIXTURE_QUERY_DETAIL.namespace}&cluster=${FIXTURE_QUERY_DETAIL.cluster}&user=appuser`,
+    );
+  });
+
   it("percent-encodes a fingerprint that needs it", async () => {
     // `{fingerprint}` is a path segment, so a value with a space or a `%` has to
     // be encoded — the same encoding routes.ts applies when it builds the URL
@@ -2182,7 +2216,7 @@ describe("fetchQueryPlans", () => {
     // (`1c78f88:api/openapi.yaml:1962-1969`) because the shared component is optional.
     // R3.4 makes a fingerprint canonical only *within* a cluster, so the pair is
     // part of the address rather than a filter on it — the same split
-    // `web/src/api/client.ts:414` makes for the detail route.
+    // `web/src/api/client.ts:425` makes for the detail route.
     expect(vi.mocked(globalThis.fetch).mock.calls[0]?.[0]).toBe(
       `/api/v1/insights/queries/${FIXTURE_QUERY_DETAIL.fingerprint}/plans` +
         `?namespace=${FIXTURE_QUERY_DETAIL.namespace}&cluster=${FIXTURE_QUERY_DETAIL.cluster}`,
@@ -2626,7 +2660,7 @@ describe("the fixture payload", () => {
  * `Envelope<Row>`). Neither half reaches the request line: `efdabb3` shipped
  * `terminateSession` building `/api/v1/sessions/48213?...` for a route the
  * contract publishes as `/api/v1/sessions/{pid}/terminate`, and the suite was
- * green because `web/src/api/client.test.ts:1432` asserted the same suffix-less string the
+ * green because `web/src/api/client.test.ts:1466` asserted the same suffix-less string the
  * fetcher built — a fixture pins the body, and the bug was in the URL. A6 found
  * it from the page three commits later; `9790fda` fixed it.
  *

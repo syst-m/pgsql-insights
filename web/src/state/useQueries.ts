@@ -77,7 +77,7 @@ const RANGE_SECONDS: Record<TimeRange, number> = {
  *  selected: the param is a single string and `UrlState.ns` is a list, so a
  *  two-namespace filter has no faithful encoding, and sending the first would
  *  silently narrow the result set to a namespace the user did not pick alone —
- *  the same "no silent clamp" argument `client.ts:431-436` makes for the batch
+ *  the same "no silent clamp" argument `client.ts:443-448` makes for the batch
  *  parameter. `cluster` maps when set. `from`/`to` come from `range` + `now`,
  *  formatted without milliseconds to match `time.RFC3339` as
  *  `internal/api/series.go:178` formats it (R10.21: every timestamp the API

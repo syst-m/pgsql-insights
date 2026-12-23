@@ -312,7 +312,7 @@ export interface QueriesPageProps extends PageProps<QueryResponse> {
    *  fingerprint.
    *
    *  The page fetches its own batch now — `useQuerySeries` over the fingerprints
-   *  in the payload it is rendering, the batch-of-N `client.ts:394-395` names as
+   *  in the payload it is rendering, the batch-of-N `client.ts:487-488` names as
    *  this column's source — and this prop is the caller's override, the same role
    *  `fixtureOverride` plays for the rows. It cannot become a field on
    *  `QueryResponse`: R16.8 pins `web/src/api/types.ts` to the Go DTO and the DTO
@@ -387,7 +387,7 @@ export function QueriesPage(props: QueriesPageProps) {
   const databases = useMemo(() => databaseOptions(resp.queries), [resp.queries]);
 
   // R8.11's batch for the sparkline column: every fingerprint in the served
-  // payload, in one call (`client.ts:394-395`'s batch-of-N). It is fed from
+  // payload, in one call (`client.ts:487-488`'s batch-of-N). It is fed from
   // `resp.queries` and not from `rows` for the reason the banner below draws for
   // the same pair — a filter is a view over the served set, so typing in the
   // search box must not change what was asked for. The params are memoised for

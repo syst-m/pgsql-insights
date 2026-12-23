@@ -620,7 +620,7 @@ describe("useEventsFetch", () => {
       await Promise.resolve();
     });
     // The full query string, not just the path: `search(params)` serialises every
-    // param the route takes that the page sets (`web/src/api/client.ts:1010`), so
+    // param the route takes that the page sets (`web/src/api/client.ts:1022`), so
     // a page that dropped `namespace` from the request would still get a 200 and
     // a payload from the wrong scope.
     expect(requested).toBe(

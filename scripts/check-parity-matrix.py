@@ -1079,8 +1079,8 @@ dump(ug_new, lambda f: f"  {f}: {ug_actual.get(f, 0)} unrevved vs {UNREVVED_GENE
 # 11 of them failing across 9 (message, path) keys, and the table below is that measurement
 # generated from the tier's own output rather than hand-written. The classes, from the same run:
 # start-line-blank (27e1a45's checker cites at :1284 and :1295, 16a2ee5's finding-index cite,
-# 7dfd6e2's finding-index cite, 10d0021's server.go cite, 0628717's client.test.ts:1291 -- whose
-# claim spans :1286-1288 -- and client.ts:432): the message quotes the pre-change line and the
+# 7dfd6e2's finding-index cite, 10d0021's server.go cite, 0628717's client.test.ts:1325 -- whose
+# claim spans :1286-1288 -- and client.ts:444): the message quotes the pre-change line and the
 # commit deletes it, so the number is right at the parent and blank inside the commit, which is
 # the finding rather than a fixable typo -- grading at the writing commit is what makes the
 # sentence mean what it says; end-past-end-of-file (10d0021's two spa_test.go cites, :528-530 and

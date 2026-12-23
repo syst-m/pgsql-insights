@@ -26,7 +26,7 @@
  *
  * ── where the Query load series come from ──────────────────────────────────
  *
- * R8.11's batched route is the only source — `client.ts:469`'s
+ * R8.11's batched route is the only source — `client.ts:481`'s
  * `fetchQuerySeries` — and the page is the caller, because R8.11's whole claim
  * is that *one* response serves this chart, R10.6's sparkline column and
  * R10.7's detail chart. The batch needs fingerprints, and the only honest
@@ -44,7 +44,7 @@
  * The `querySeries` prop stays as the caller's override — `Fleet.tsx:46-49`'s
  * shape, prop first, then the fetched payload, then the contract fixture so the
  * chart has something to render before the first response lands — and in
- * fixture mode both fetchers ignore their params entirely (`client.ts:491-494`
+ * fixture mode both fetchers ignore their params entirely (`client.ts:503-506`
  * for the series arm), so the prop, the fetch and the fixture answer with the
  * same three series, all three of which belong to `open-webui/open-webui-pg`;
  * the other three reference clusters still render the empty chart.

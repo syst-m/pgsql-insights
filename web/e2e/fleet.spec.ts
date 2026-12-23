@@ -69,7 +69,7 @@ const SCREENS: readonly Screen[] = [
   // theme — not the page's.
   screen("queries", "/c/freeidp/freeidp-pg/queries", "fleet"),
   // R10.7's page. The fingerprint is the fixture's own, imported rather than
-  // retyped: `web/src/api/client.ts:414` (`fetchQueryDetail`) answers every
+  // retyped: `web/src/api/client.ts:425` (`fetchQueryDetail`) answers every
   // fingerprint on the fixture arm with `FIXTURE_QUERY_DETAIL`, so a stale copy
   // of the string here would still render — the URL would name one query and the
   // page would show another, which is a screenshot of a state nobody asked for.
@@ -82,8 +82,8 @@ const SCREENS: readonly Screen[] = [
   ),
   // R10.8's active-queries page (Phase 6a) and R10.9's tag browser (Phase 5).
   // Both have components now, and both ignore their params on the fixture arm
-  // (`web/src/api/client.ts:642` (`fetchActiveQueries`),
-  // `web/src/api/client.ts:549` (`fetchTags`)), so the cluster here is the one
+  // (`web/src/api/client.ts:654` (`fetchActiveQueries`),
+  // `web/src/api/client.ts:561` (`fetchTags`)), so the cluster here is the one
   // the rest of the suite uses rather than one the fixtures name.
   screen("active", "/c/freeidp/freeidp-pg/active", "fleet"),
   screen("tags", "/c/freeidp/freeidp-pg/tags", "fleet"),

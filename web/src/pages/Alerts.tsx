@@ -665,7 +665,7 @@ export function alertQueryFor(
   };
 }
 
-/** `fetchMetricsQuery` (`../api/client.ts:906`) sixteen times behind R10.22's
+/** `fetchMetricsQuery` (`../api/client.ts:918`) sixteen times behind R10.22's
  *  refetch envelope.
  *
  *  One `Promise.all` over `ALERT_RULES`, so the sixteen queries are one
