@@ -59,7 +59,7 @@
 //
 // # Why a second store sentinel
 //
-// store.go:640's ErrUnknownFingerprint is this package's existing not-found value
+// store.go:694's ErrUnknownFingerprint is this package's existing not-found value
 // and it is not reusable here: it wraps api.ErrQueryDetailNotFound, and
 // api/query_plans.go:192 matches only api.ErrQueryPlansNotFound. Reusing it would
 // drop the plans handler into its `case err != nil` at :195 and answer 503

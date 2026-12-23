@@ -238,7 +238,7 @@ type serveFlags struct {
 	store *string
 
 	// R3.13's two write-side flags (`requirements.md:320`), which the store has
-	// had since Phase 3 and the CLI has not: internal/store/store.go:183 and
+	// had since Phase 3 and the CLI has not: internal/store/store.go:210 and
 	// :164 declare RecordClientAddress and ApplicationTagSource on Config, and
 	// openStoreFile is now the caller that fills them from these two pointers
 	// rather than leaving both at their zero values on every SQLite open. A bool
@@ -496,7 +496,7 @@ func newServeFlags(pre prescan) *serveFlags {
 	// chart spells the same key's value set as `sqlite | memory`
 	// (chart/values.yaml:64, still a commented Phase 2+ key under config.extra).
 	// Both spellings are accepted here, plus a bare path, because
-	// internal/store/store.go:479's isMemory already recognises ":memory:",
+	// internal/store/store.go:533's isMemory already recognises ":memory:",
 	// "memory", "mem" and "" as one profile and treats any other string as a
 	// filename; a flag that rejected a value its own store accepts would be a
 	// second answer to "what did we configure". The default is memory, which is
@@ -940,7 +940,7 @@ func runServe(args []string) int {
 		cfg.Tags = bundle.tags
 		// R3.7's other three rollups, same handle, same defect one field over:
 		// `internal/api/server.go:351-353` declares the three fields and
-		// `internal/store/rollups.go:572-574` proves *Store answers all three, but
+		// `internal/store/rollups.go:584-586` proves *Store answers all three, but
 		// nothing assigned them, so a SQLite-backed pgsi served emptyDatabasesSource,
 		// emptyUsersSource and emptyClientAddressesSource on
 		// `api/openapi.yaml:2389`, `api/openapi.yaml:2524` and
@@ -1217,7 +1217,7 @@ type sinkBundle struct {
 
 	// R3.7's other three per-dimension rollups — the databases, users and
 	// client-addresses views. `internal/api/server.go:351-353` declares them and
-	// `internal/store/rollups.go:572-574` asserts all three on *Store; the four
+	// `internal/store/rollups.go:584-586` asserts all three on *Store; the four
 	// fields above got their assigning lines first and these three did not, so a
 	// SQLite-backed process answered three documented routes with their empty
 	// sources. R3.7's fourth rollup is the tags field above. Declared as the api
@@ -1278,7 +1278,7 @@ type sinkBundle struct {
 //     verbatim, and this arm is what honours that. One consequence is worth
 //     naming: --store=:memory: lands here rather than in the MemSink arm, so it
 //     opens a SQLite database in RAM instead of the ring buffers — which is what
-//     internal/store/store.go:479's isMemory does with that string, and the
+//     internal/store/store.go:533's isMemory does with that string, and the
 //     reason this switch recognises the profile *name* and lets the store
 //     interpret every other spelling of it.
 //

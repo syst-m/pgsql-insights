@@ -369,7 +369,19 @@ func (r DimensionRollup) args() []any {
 // property PutSnapshot's doc argues for and the reason the tx is opened after the
 // loop rather than around it.
 func (s *Store) PutDimensionRollups(ctx context.Context, rows []DimensionRollup) error {
-	if rows = s.cfg.filterRows(rows); len(rows) == 0 { // R3.13's gate, store.go:254
+	if rows = s.cfg.filterRows(rows); len(rows) == 0 { // R3.13's gate, store.go:281
+		return nil
+	}
+	// R5.4's gate, second in the same position for the same reason: a batch that
+	// carries more distinct databases than the configured limit arrives as one
+	// aggregated row per (namespace, cluster, bucket) instead. It runs after
+	// filterRows rather than before so the two gates compose in one order — the
+	// kind gate drops the rows the config does not record, and the count gate then
+	// counts the databases the config *would* have written — and before validate,
+	// so the collapsed row is validated as the ordinary database row it is rather
+	// than as a shape the gate has never seen. database_guard.go's header is why
+	// the rule lives here and what the sentinel is.
+	if rows = collapseDatabaseRollups(s.cfg.DatabaseAggregateLimit, rows); len(rows) == 0 {
 		return nil
 	}
 	for _, r := range rows {
@@ -725,11 +737,20 @@ func (s *Store) dimensionRows(ctx context.Context, kind string, q api.ListQuery)
 // Databases is R8.2's /insights/databases read: every database with rows in q's
 // window, each carrying R3.7's answer to "which database accounts for the most load"
 // in R3.2's columns plus the lock-wait column R3.2 withholds per query.
+//
+// The one read of the three that is not a plain key-and-load list: R5.4's aggregate
+// rule applies here as it applies on the write path. foldDimensionRows collapses a
+// window holding more distinct databases than the configured limit into the single
+// AggregatedDatabase row, so the route answers to the threshold on a store written
+// under any limit — a per-database table of a thousand databases is the "explode
+// our UI" half of requirements.md:128, and the write path alone would leave it
+// readable on a store whose limit has since moved.
 func (s *Store) Databases(ctx context.Context, q api.ListQuery) ([]dto.DatabaseView, error) {
 	rows, totals, err := s.dimensionRows(ctx, KindDatabase, q)
 	if err != nil {
 		return nil, err
 	}
+	rows = foldDimensionRows(rows, s.cfg.DatabaseAggregateLimit)
 	out := make([]dto.DatabaseView, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, dto.DatabaseView{

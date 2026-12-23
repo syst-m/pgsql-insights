@@ -38,7 +38,7 @@
 // cardinality.md:18 gives the per-tag row's Labels cell as `…,tag_hash`, and the
 // `…` there is the R9.3 set the other rows spell out in full: namespace, cluster,
 // pod, instance_role. The table has two of the four. dimension_rollup's PK is
-// (kind, namespace, cluster, dim_hash, bucket_kind, bucket) — schema.go:476, the
+// (kind, namespace, cluster, dim_hash, bucket_kind, bucket) — schema.go:489, the
 // `dimensionTable` const running from :439 — and the rollup is a per-cluster
 // aggregate folded across pods: a minute's load for one
 // tag in one cluster is one row, with no column to say which pod's statements
@@ -65,7 +65,7 @@
 // deltas with a retention window, where the sum falls as the oldest buckets age
 // out). That fix is available for R9.5 because pg_stat_statements itself is
 // cumulative. There is no equivalent at the tag level: the store has eight tables
-// (schema.go:79-494) and `dimension_rollup` is the only one that holds tags — there
+// (schema.go:79-507) and `dimension_rollup` is the only one that holds tags — there
 // is no `dimension_source`.
 //
 // So the value this family exports is the retention window's total, not the
@@ -111,7 +111,7 @@ var _ metrics.TagFamily = (*Store)(nil)
 // tagFamilySQL is the family's row set: every tag the store has rows for, with its
 // load columns summed across every minute the table holds.
 //
-// It is not tagSelectSQL (rollups.go:412). That one exists for R8.2's /insights/tags
+// It is not tagSelectSQL (rollups.go:424). That one exists for R8.2's /insights/tags
 // route and selects the twelve label columns the DTO renders plus a window
 // predicate the handler supplies, because the route has a from/to and a denominator;
 // the exposition has neither. Grouping by the family's three labels and no window is
@@ -119,7 +119,7 @@ var _ metrics.TagFamily = (*Store)(nil)
 // render that reused a route's query inherits the route's paging and window, and
 // /metrics has no page.
 //
-// bucket_kind = 'minute' is the guard both existing reads carry (rollups.go:509 and
+// bucket_kind = 'minute' is the guard both existing reads carry (rollups.go:521 and
 // :679). schema.go:212 says 'minute' is the only kind anything writes today and the
 // column exists for the kinds §4's ruling (b) has not defined yet, so the predicate
 // costs nothing now and stops a future hour-kind row from double-counting every

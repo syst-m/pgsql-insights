@@ -15,7 +15,7 @@
 // template, and this file needs to pin both halves of the pair to named values so
 // an assertion can name which one the read returned. The query table is seeded too
 // because query_source.fingerprint carries REFERENCES query(fingerprint)
-// (`internal/store/schema.go:132`) and store.go:505 opens with foreign_keys on, so
+// (`internal/store/schema.go:132`) and store.go:559 opens with foreign_keys on, so
 // a source row with no query row is an insert error, not a row.
 package store
 

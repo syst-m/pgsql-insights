@@ -176,6 +176,33 @@ type Config struct {
 	// "with size-based eviction").
 	MaxBytes int64
 
+	// DatabaseAggregateLimit is R5.4's first threshold (requirements.md:128):
+	// Cloud SQL "collapses to a single aggregated value above 500 databases", and
+	// the requirement adopts that number as a configurable limit because "a
+	// 1000-database cluster would otherwise explode both our store and our UI".
+	//
+	// Above it, the per-database rows a write batch carries become one row named
+	// AggregatedDatabase per (namespace, cluster, bucket) — the write-path half of
+	// the rule database_guard.go describes — and the Databases read folds the same
+	// way, so the limit is honoured on a store written under a different one. Zero
+	// means DefaultDatabaseAggregateLimit.
+	//
+	// It is a store field and not a second retention knob because R5.4 is not
+	// about how long data is kept but about how much of it there may be: the R3.13
+	// pair above turns dimensions on and off, and these two decide how many rows a
+	// dimension is allowed to have.
+	DatabaseAggregateLimit int
+
+	// TupleSizeDatabaseLimit is R5.4's second threshold: Cloud SQL reports
+	// `tuple_size` only below 50 databases. Below it, TupleSizeReportable answers
+	// true for a cluster; at or above it the per-database tuple-state reading is
+	// not served. Zero means DefaultTupleSizeDatabaseLimit.
+	//
+	// An independent knob rather than a second range of the field above — see
+	// DefaultTupleSizeDatabaseLimit for what a deployment does when it sets the
+	// two in an order that overlaps.
+	TupleSizeDatabaseLimit int
+
 	// RecordClientAddress is R3.13's `--record-client-address`
 	// (requirements.md:318). Off — the default — the store writes no
 	// client_address dimension rows, because R3.13 makes recording the client
@@ -326,6 +353,23 @@ func Open(cfg Config) (*Store, error) {
 			ApplicationTagFromApplicationName, ApplicationTagFromQueryComment, ApplicationTagOff)
 	}
 
+	// R5.4's two thresholds are the Config's only fields checked for range rather
+	// than for value. withDefaults has already turned zero into the default, so a
+	// negative that reaches this point was written deliberately —
+	// `--database-aggregate-limit=-1` and friends — and the two readings it could
+	// have meant are both wrong: 0 as "unlimited" silently disables the guard on
+	// the deployments the requirement named it for, and a negative as "no
+	// databases" collapses every cluster. A rejection at Open is the same answer
+	// the enum above gets, one type over.
+	if cfg.DatabaseAggregateLimit < 0 {
+		return nil, fmt.Errorf("store: database_aggregate_limit = %d, want 0 or more (R5.4)",
+			cfg.DatabaseAggregateLimit)
+	}
+	if cfg.TupleSizeDatabaseLimit < 0 {
+		return nil, fmt.Errorf("store: tuple_size_database_limit = %d, want 0 or more (R5.4)",
+			cfg.TupleSizeDatabaseLimit)
+	}
+
 	db, err := sql.Open("sqlite", cfg.dsn())
 	if err != nil {
 		return nil, fmt.Errorf("store: open %s: %w", cfg.Path, err)
@@ -461,6 +505,16 @@ func (cfg Config) withDefaults() Config {
 	}
 	if cfg.MaxBytes == 0 {
 		cfg.MaxBytes = DefaultMaxFileBytes
+	}
+	// R5.4's two thresholds take the same zero-means-default rule, and unlike
+	// retention's pair they have no memory/file split: the guard is about how many
+	// databases a cluster has, and §3.4:219's 24 h ring does not change the count
+	// of them.
+	if cfg.DatabaseAggregateLimit == 0 {
+		cfg.DatabaseAggregateLimit = DefaultDatabaseAggregateLimit
+	}
+	if cfg.TupleSizeDatabaseLimit == 0 {
+		cfg.TupleSizeDatabaseLimit = DefaultTupleSizeDatabaseLimit
 	}
 	if cfg.Now == nil {
 		cfg.Now = func() time.Time { return time.Now().UTC() }
@@ -654,7 +708,7 @@ var ErrMalformedFingerprint = errors.New("store: malformed fingerprint")
 // is a third var rather than a use of ErrUnknownFingerprint above.
 //
 // The two wrap different api sentinels — ErrUnknownFingerprint wraps
-// api.ErrQueryDetailNotFound (store.go:640), this one wraps
+// api.ErrQueryDetailNotFound (store.go:694), this one wraps
 // api.ErrQueryPlansNotFound (api/query_plans.go:95) — and the handler matches on
 // the api name, not the store's. api/query_plans.go:192 is `case
 // errors.Is(err, ErrQueryPlansNotFound)`; a store error that wrapped the detail

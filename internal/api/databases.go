@@ -23,7 +23,7 @@
 //
 // A1's dto commit named its file `dimensions.go` rather than `rollups.go` because a
 // second file with the store's basename would turn four existing cites of the form
-// `rollups.go:445` ambiguous — the parity matrix resolves a bare basename by unique
+// `rollups.go:457` ambiguous — the parity matrix resolves a bare basename by unique
 // suffix and fails on 2+ matches (scripts/check-parity-matrix.py:409-414, the reason
 // spelled out at dto/dimensions.go:39-46). That constraint does not bind on this side:
 // internal/api has no rollups.go, and the package's convention is one file per route
@@ -170,9 +170,9 @@ func pageDatabases(rows []dto.DatabaseView, q DatabasesQuery, now time.Time) Dat
 // compiler cannot catch and the shared pager can.
 //
 // The store method this interface names has landed: internal/store exposes
-// Databases (rollups.go:728), Users (:742) and ClientAddresses (:762), and the
+// Databases (rollups.go:748), Users (:742) and ClientAddresses (:762), and the
 // `var _ api.DatabasesSource = (*Store)(nil)` assertion went in beside them at
-// rollups.go:572 — on the implementing side, for the reason tags.go:22-38 gives:
+// rollups.go:584 — on the implementing side, for the reason tags.go:22-38 gives:
 // internal/store imports internal/api, so an api-side assertion here would cycle.
 // What landed is the method, not the R8.4 pair: it reads the pair off its
 // dimensionRow and sets neither field on the DTO (databases.go:50 names it), so

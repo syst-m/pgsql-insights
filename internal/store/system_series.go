@@ -30,7 +30,7 @@
 //
 // # The bucket, and the arithmetic R5.8's two numbers produce
 //
-// The bucket is minuteBucket() (store.go:508), R3.8's existing minute-boundary
+// The bucket is minuteBucket() (store.go:562), R3.8's existing minute-boundary
 // function, not a second truncation: R5.8's "1-minute auto-refresh" and R8.11's
 // query-series bucket are the same minute, and dto/system_series.go says so —
 // "the same bucket R8.11 fixes for the query series, so the two routes' points

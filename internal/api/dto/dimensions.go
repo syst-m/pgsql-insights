@@ -7,7 +7,7 @@ package dto
 // user, by application name, by client address" — and R10.3 (requirements.md:416)
 // names the four pages that render them: Databases, Users, Tags, Client Addresses.
 // Tags is already served — TagView (queries.go:653), testdata/api/tags.json, read
-// by internal/store/rollups.go:492 — because R3.12's tag page is the same rollup
+// by internal/store/rollups.go:504 — because R3.12's tag page is the same rollup
 // shape wearing R3.12's dimension set. The three structs here are the other three,
 // and R8.2 gives each its own route:
 //
@@ -39,7 +39,7 @@ package dto
 // Why one file for three endpoints: the package groups by resource, not by route —
 // queries.go holds four of R8.2's routes and clusters.go holds two. And why not
 // `rollups.go`, the name the store uses for the same concept: the parity matrix
-// resolves a bare `rollups.go:445` by unique suffix
+// resolves a bare `rollups.go:457` by unique suffix
 // (scripts/check-parity-matrix.py:409-414), and internal/api/tags.go:57 cites the
 // store's file that way. A second file with that basename would turn four existing
 // cites ambiguous — 2+ matches is a failure, not a warning — so the file is named

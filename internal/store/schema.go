@@ -430,6 +430,19 @@ CREATE TABLE IF NOT EXISTS plan_change (
 // had a column for three of R3.7's four dimensions and a kind for all four, so the
 // fourth kind's rows had a hash and no value.
 //
+// R5.4:128's database-count guard is the second thing this table can hold that a
+// row alone does not decide. Above Config.DatabaseAggregateLimit databases the
+// write path folds a (namespace, cluster, bucket) group's kind='database' rows
+// into one row whose datname is the `*` sentinel (store's AggregatedDatabase), and
+// the Databases read folds the same way over whatever it finds — so this table can
+// hold both shapes, the per-database rows a cluster with few databases writes and
+// the single aggregated row a 1000-database one writes. The sentinel is a token
+// rather than the empty string because datname's empty default is what an absent
+// label looks like everywhere else in this schema, and a database row whose name
+// is unknown is not a row whose name is every database. database_guard.go carries
+// the argument; the schema names the column's second vocabulary because a reader
+// of the DDL alone would otherwise read `*` as corruption.
+//
 // namespace and cluster are in the PK, and the read path is what proved they had
 // to be. The first version of this table keyed on (kind, dim_hash, bucket_kind,
 // bucket) alone, which makes one tag's minute one row *for the whole deployment*:
@@ -575,7 +588,7 @@ CREATE INDEX IF NOT EXISTS idx_system_series_cluster
 
 // systemSampleTable is R5.8:132's 30 days of values: one row per (series, minute).
 //
-// The bucket is minuteBucket(captured_at) — store.go:565, R3.8's existing
+// The bucket is minuteBucket(captured_at) — store.go:619, R3.8's existing
 // minute-boundary function, not a new one — because R5.8's "1-minute auto-refresh"
 // fixes the bucket at one minute and dto/system_series.go requires the two routes'
 // points be comparable on one chart. The column list is query_rollup's shape
