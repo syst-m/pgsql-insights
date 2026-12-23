@@ -4562,6 +4562,7 @@ var openAPISchemas = []openAPISchema{
 			"        database:",
 			"          type: string",
 		},
+		Generated: true,
 	},
 	{
 		Name: "FindingsEnvelope",
@@ -4580,6 +4581,7 @@ var openAPISchemas = []openAPISchema{
 			"        meta:",
 			"          $ref: '#/components/schemas/Meta'",
 		},
+		Generated: true,
 	},
 	{
 		Name: "FleetEnvelope",

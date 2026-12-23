@@ -4498,24 +4498,43 @@ components:
       properties:
         namespace:
           type: string
+          description: Namespace is the Kubernetes namespace of the cluster.
         cluster:
           type: string
+          description: Cluster is the CloudNativePG Cluster name.
         pod:
           type: string
+          description: |
+            Pod is the instance the measurement came from. Empty when the
+            finding is not tied to one pod.
         instanceRole:
           type: string
+          description: |
+            InstanceRole is primary or replica, the role the collector read.
         kind:
           type: string
+          description: |
+            Kind is sequence_exhaustion, xmin_horizon or statements_setup.
         severity:
           type: string
+          description: |
+            Severity is warning. The collectors do not invent a second band.
         summary:
           type: string
+          description: Summary is one sentence naming what was measured.
         evidence:
           type: string
+          description: Evidence is the measured value the summary is drawn from.
         action:
           type: string
+          description: |
+            Action is the step that addresses the finding. The product does not
+            apply it; R3.15 owns the only patch this product performs.
         database:
           type: string
+          description: |
+            Database is set for a statements_setup finding that names one
+            database.
 
     FindingsEnvelope:
       type: object
