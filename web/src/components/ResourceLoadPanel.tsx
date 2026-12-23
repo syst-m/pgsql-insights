@@ -35,7 +35,7 @@
  *                        R5.3's series yet (the standing ask on A4), so the
  *                        page has nothing to draw and says so. This is the
  *                        distinction R10.13's chart rule draws in
- *                        `QueryLoadChart.tsx:249` — "the app has not asked yet"
+ *                        `QueryLoadChart.tsx:258` — "the app has not asked yet"
  *                        and "the store has no minutes" are different answers
  *                        and printing one for the other is the bug.
  *   - `"none"`           asked, and no source is configured. This is R5.3's

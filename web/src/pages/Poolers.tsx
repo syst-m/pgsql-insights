@@ -38,7 +38,7 @@
  *
  * Nine framed `Sparkline`s per pooler, stacked in a column — the small-multiple
  * answer the skill gives for a payload of measures that do not share a unit, and
- * the same one `../components/QueryLoadChart.tsx:466` reaches for its six
+ * the same one `../components/QueryLoadChart.tsx:476` reaches for its six
  * R9.5 measures — four before G3 took the set the DTO carries. One axis per
  * frame, never a dual axis: `cl_waiting` (a count), `client_server_ratio` (a
  * dimensionless ratio), `saturation` (a boolean pair) and `sv_active` (a count)
@@ -46,7 +46,7 @@
  * mistake the skill's anti-patterns list names.
  *
  * Colour is `--series-1` through the one `.spark-line` rule, for the reason
- * `../components/QueryLoadChart.tsx:53-59` gives at length: in a small multiple
+ * `../components/QueryLoadChart.tsx:61-67` gives at length: in a small multiple
  * the entity is the frame, the figcaption already names it in words, and a
  * legend is forbidden on a one-series plot. Status colours stay reserved. Each
  * frame's values get `formatValue` from `POOLER_CHARTS` — counts through
@@ -114,7 +114,7 @@ interface PoolerChart {
   /** The catalogue family, as it appears in the series' `__name__` label. */
   metric: string;
   /** The human title in the figcaption. The metric name rides beside it, the
-   *  way `../components/QueryLoadChart.tsx:491-494` puts both in every frame
+   *  way `../components/QueryLoadChart.tsx:501-504` puts both in every frame
    *  head. */
   label: string;
   /** R10.19's formatter for this family's unit. Required by `Sparkline`'s

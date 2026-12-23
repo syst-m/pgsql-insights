@@ -14,7 +14,7 @@
  * written by *part* and not by *letter*: "the letters label §4's cell, they do
  * not name the scopes, and they cannot carry the unlettered *Plus* clauses."
  *
- * The name is the one `QueryLoadChart.tsx:7` reserves for this chart: "R10.5(a)'s
+ * The name is the one `QueryLoadChart.tsx:9` reserves for this chart: "R10.5(a)'s
  * `QueryLoadArea` (the Cluster Overview's stacked area of total execution time
  * + IO time) is a *different* requirement's chart, and this file is
  * deliberately not named `QueryLoadArea` so the two cannot be confused by

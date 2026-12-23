@@ -4,23 +4,25 @@
  *
  * R10.7's sentence — "the per-minute load chart for that query" — names one
  * chart and supplies no metric, and the metric set is what makes it awkward:
- * the data behind it is `QuerySeriesPoint`, which carries six values per
- * minute. R10.5(a)'s `QueryLoadArea` (the Cluster Overview's stacked area of
- * total execution time + IO time) is a *different* requirement's chart, and
- * this file is deliberately not named `QueryLoadArea` so the two cannot be
- * confused by whoever comes after and reads a list of components.
+ * the data behind it is `QuerySeriesPoint`, which carries seven values per
+ * minute — six of them drawn here, and `calls`, the seventh, the one
+ * `SERIES_METRICS` leaves unplot. R10.5(a)'s `QueryLoadArea` (the Cluster
+ * Overview's stacked area of total execution time + IO time) is a *different*
+ * requirement's chart, and this file is deliberately not named `QueryLoadArea`
+ * so the two cannot be confused by whoever comes after and reads a list of
+ * components.
  *
- * ── why six values cannot share a chart ───────────────────────────────────
+ * ── why seven values cannot share a chart ─────────────────────────────────
  *
  * The dataviz skill's #1 chart mistake is the dual-axis chart, and its rule
  * admits one remedy for two measures of different scale: "two charts, small
  * multiples, or indexed to a common base." `QuerySeriesPoint` is the worst
  * case the rule contemplates — three measures in *seconds*
- * (`executionTimeSeconds`, `lockTimeSeconds`, `ioTimeSeconds`) and three in
- * *counts* (`rows`, `sharedBlocksHit`, `sharedBlocksRead`). One axis cannot
- * host 42.7 seconds and 3 007 rows, and indexing them to a common base would
- * answer a question nobody asked ("how did rows move relative to their own
- * mean") instead of the one R10.7 asks ("what did this query's load look
+ * (`executionTimeSeconds`, `lockTimeSeconds`, `ioTimeSeconds`) and four in
+ * *counts* (`rows`, `sharedBlocksHit`, `sharedBlocksRead`, `calls`). One axis
+ * cannot host 42.7 seconds and 3 007 rows, and indexing them to a common base
+ * would answer a question nobody asked ("how did rows move relative to their
+ * own mean") instead of the one R10.7 asks ("what did this query's load look
  * like"). So: one `Sparkline` per metric, framed, stacked in a column — the
  * small multiple the skill prescribes, and the reason `Sparkline` has a
  * `framed` mode at all.
@@ -30,21 +32,27 @@
  * R9.5's S25 ruling names the per-query export family as `execution_time`,
  * `rows`, `shared_blocks_hit`, `shared_blocks_read` — four — and explicitly
  * keeps `lock_time` out of it (`lock_time` was admitted to the *aggregate*
- * family only). `dto/series.go` then carried all six per point —
- * `ioTimeSeconds` arrived by way of 5668cb3, 51f4485 and d2ffbfb — because
- * R8.11's own comment says the multi-value point is what lets one response
- * serve both R10.6's sparkline and R10.7's chart. Carrying a value and
- * rendering it are two different things, and for as long as this file drew
- * four of them it was the second thing: `SERIES_METRICS` said so in as many
- * words and named the one-entry change that would admit `lock_time`.
+ * family only). `dto/series.go` then carried all seven per point —
+ * `ioTimeSeconds` arrived by way of 5668cb3, 51f4485 and d2ffbfb, and
+ * `calls` by way of 053f0fa — because R8.11's own comment says the multi-value
+ * point is what lets one response serve both R10.6's sparkline and R10.7's
+ * chart. Carrying a value and rendering it are two different things, and for
+ * as long as this file drew four of them it was the second thing:
+ * `SERIES_METRICS` said so in as many words and named the one-entry change
+ * that would admit `lock_time`. The seventh makes the split standing:
+ * `calls` is carried by 053f0fa and drawn by no frame — seven values on the
+ * wire, six of them drawn, `calls` the one value `SERIES_METRICS` does not
+ * plot.
  *
  * G3 is that change, and its argument is Cloud SQL's. Its load graph's series
- * are CPU capacity, CPU+CPU wait, IO wait and Lock wait — so the two the DTO
- * carried and this chart did not draw are exactly the two the vendor's chart
- * shows and this one omitted. The set is therefore the six the point carries,
- * ordered the way the load graph reads: the three durations first, in GCP's
- * order (`execution_time`, `io_time`, `lock_time` — note the DTO lists lock
- * before io and the graph does not), then the three counts in R9.5's order.
+ * are CPU capacity, CPU+CPU wait, IO wait and Lock wait — so io and lock, the
+ * two the DTO carried and this chart did not draw, are exactly the two the
+ * vendor's chart shows and this one omitted. `calls`, the seventh, is no part
+ * of either graph, and the set is therefore the six the point draws of the
+ * seven it carries, ordered the way the load graph reads: the three durations
+ * first, in GCP's order (`execution_time`, `io_time`, `lock_time` — note the
+ * DTO lists lock before io and the graph does not), then the three counts in
+ * R9.5's order.
  *
  * `SERIES_METRICS` is still the single place the set is written down. It was
  * arranged that way on the argument that a widened ruling should be one entry
@@ -179,8 +187,9 @@
  * (`sliceSeries`), the plotted rows as R5.6's CSV (`loadCsvTable`), and
  * R10.13's sentence for the frame with nothing in it (`loadEmptyNote`). They
  * live here and not in the pages because all three read `QuerySeriesPoint` —
- * the timestamp field, the six metric fields — and a page that re-derived them
- * would be a second copy of the shape this file exists to draw.
+ * the timestamp field and the six metric fields this file draws — and a page
+ * that re-derived them would be a second copy of the shape this file exists
+ * to draw.
  *
  * The Query Detail page owns the zoom state and hands the chart the slice. The
  * Queries page has no plot surface at all — the table is the card's own frame —
@@ -250,10 +259,11 @@ export interface SeriesMetric {
   format: (v: number) => string;
 }
 
-/** The six measures `QuerySeriesPoint` carries, in the order the load graph
- *  reads them. This is the single declaration of the set — the reason G3 was one
- *  array and not a hunt through JSX, and the reason adding the sixth preset to
- *  `TIME_RANGES` was one string. */
+/** The six measures of the seven `QuerySeriesPoint` carries that this file
+ *  draws, in the order the load graph reads them. This is the single
+ *  declaration of the set — the reason G3 was one array and not a hunt through
+ *  JSX, and the reason adding the sixth preset to `TIME_RANGES` was one
+ *  string. */
 export const SERIES_METRICS: readonly SeriesMetric[] = [
   { key: "executionTimeSeconds", slug: "exec", metric: "execution_time", label: "Execution time", format: formatSec },
   { key: "ioTimeSeconds", slug: "io", metric: "io_time", label: "IO wait", format: formatSec },
