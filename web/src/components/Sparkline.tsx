@@ -2,10 +2,10 @@
  *
  * R8.11 is the reason this file exists as a *shared* primitive rather than two
  * charts. Its whole claim is that one response answers both chart requirements:
- * "Carrying all five per point is what lets one response serve both R10.6's row
+ * "Carrying all seven per point is what lets one response serve both R10.6's row
  * sparkline and R10.7's Query Detail chart, and it is why the route takes no
- * `metric=` parameter" (`internal/api/dto/series.go:31`). A per-metric request
- * would need five calls per page to fill one table of sparklines, which is
+ * `metric=` parameter" (`internal/api/dto/series.go:37`). A per-metric request
+ * would need seven calls per page to fill one table of sparklines, which is
  * R10.14's 1.5 s budget spent on the wrong thing. So the data path is one
  * route, and the renderer for it should be one file too — which is the
  * coordinator's instruction on my stage list verbatim: "your stage-4 `Sparkline`
@@ -18,14 +18,15 @@
  *      `framed: true`, one per R9.5 metric;
  *   3. any single-series line chart elsewhere that wants the same mark.
  *
- * ── why small multiples, and not one five-series chart ────────────────────
+ * ── why small multiples, and not one seven-series chart ───────────────────
  *
  * The dataviz skill's #1 chart mistake is the dual-axis chart, and its rule is
  * absolute: "One axis. Never a dual-axis chart (two y-scales). Two measures of
  * different scale -> two charts, small multiples, or indexed to a common base."
- * `QuerySeriesPoint` carries seconds (`executionTimeSeconds`, `lockTimeSeconds`)
- * next to counts (`rows`, `sharedBlocksHit`, `sharedBlocksRead`) — five
- * measures on three different scales, so even a *single*-axis five-series line
+ * `QuerySeriesPoint` carries three measures in *seconds*
+ * (`executionTimeSeconds`, `lockTimeSeconds`, `ioTimeSeconds`) and four in
+ * *counts* (`rows`, `sharedBlocksHit`, `sharedBlocksRead`, `calls`) — seven
+ * measures of different scales, so even a *single*-axis seven-series line
  * chart would plot 3 007 rows against 42.7 seconds. The answer the skill gives
  * is small multiples, and a small multiple of one series is exactly this
  * component with its frame on.
@@ -85,7 +86,7 @@
  *   - **click-through**: none. In the table cell the row is the link —
  *     `QueryTable.tsx:457` says so for the row and `LoadBars.test.tsx:54` proves
  *     the same rule for a chart inside a cell — so a sparkline is content of the
- *     row, not a second target; in the framed case it is one of five multiples
+ *     row, not a second target; in the framed case it is one of four multiples
  *     under one title, none of which has anywhere to go.
  *
  * ── library (R10.2b) ──────────────────────────────────────────────────────
