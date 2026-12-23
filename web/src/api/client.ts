@@ -1,21 +1,23 @@
 /* Where the pages get their data from.
  *
- * Seventeen routes, two sources, one interface (R1.5's contract):
+ * Eighteen routes, two sources, one interface (R1.5's contract):
  *
  *              http     — GET /api/v1/… on the same origin as the page, plus
  *              the one POST (R4.5's terminate, the only route in the contract
  *              that changes anything). Because the Go binary serves the SPA
  *              itself (R10.1), same-origin is the normal case and no CORS or
- *              base-URL config is needed. The seventeen routes here are seventeen
- *              of the thirty-five the contract marks `x-status: implemented`
+ *              base-URL config is needed. The eighteen routes here are eighteen
+ *              of the thirty-six the contract marks `x-status: implemented`
  *              (`grep -c 'x-status: implemented' api/openapi.yaml`: 22 at
  *              `62740ed`, 23 since `db265b6`, 28 at `ce5a166`, 31 since
  *              `17abc98`, 32 since `6002a30`, 33 at `33c8834`, 34 since
- *              `5f660ba`, 35 at `8589f5c` — the twenty-third is
+ *              `5f660ba`, 35 at `8589f5c`, 36 at `436a3d1` — the twenty-third is
  *              `/sessions/{pid}/terminate`, whose entry landed the day this
  *              fetcher did, the thirty-third is `/search`, R10.17's palette
- *              route, and the thirty-fifth is `/insights/findings`, PR #9's
- *              entry, whose parameters `c633ac1` gave it the next day:
+ *              route, the thirty-fifth `/insights/findings`, PR #9's entry
+ *              whose parameters `c633ac1` gave it the next day, and the
+ *              thirty-sixth `/insights/wait-event-types`, G12's entry at
+ *              `436a3d1`:
  *              `/clusters`, `/insights/queries`, `/insights/queries/{fp}`,
  *              `/insights/queries/{fp}/plans` (`41282e1`'s entry, answered by
  *              `74c0cd7`), `/insights/queries/series`, `/insights/tags`
@@ -24,13 +26,14 @@
  *              dimensions.go routes `/insights/databases`, `/insights/users`,
  *              `/insights/client-addresses`, R8.3's PromQL pair
  *              `/metrics/query` and `/metrics/system`, R5.9's `/events`
- *              (`17abc98`), R10.17's `/search` (`33c8834`) and
- *              `/insights/findings` (`8589f5c`) — one fetcher each, and every
- *              one taken from the shapes the contract states
+ *              (`17abc98`), R10.17's `/search` (`33c8834`),
+ *              `/insights/findings` (`8589f5c`) and G12's
+ *              `/insights/wait-event-types` (`436a3d1`) — one fetcher each, and
+ *              every one taken from the shapes the contract states
  *              rather than a shape invented here. The earlier wording here
  *              ("the four routes are the four the contract marks implemented")
  *              was false the moment the fifth fetcher landed; the document now
- *              marks thirty-five.
+ *              marks thirty-six.
  *              fixture  — web/src/api/fixtures.ts, which is itself generated
  *              from testdata/api/*.json (R16.8), so the two sources serve the
  *              same bytes through the same parser.
@@ -63,6 +66,7 @@ import {
   FIXTURE_DATABASES,
   FIXTURE_USERS,
   FIXTURE_CLIENT_ADDRESSES,
+  FIXTURE_WAIT_EVENT_TYPES,
   FIXTURE_METRICS_QUERY,
   FIXTURE_METRICS_SYSTEM,
   FIXTURE_EVENTS,
@@ -84,6 +88,7 @@ import {
   parseTagView,
   parseTerminateResponse,
   parseUserView,
+  parseWaitEventTypeView,
   toFleetResponse,
 } from "./envelope";
 import type {
@@ -102,6 +107,7 @@ import type {
   TagView,
   TerminateResponse,
   UserView,
+  WaitEventTypeView,
 } from "./types";
 
 export type Source = "http" | "fixture";
@@ -730,7 +736,7 @@ export async function terminateSession(
  *  to get one. The route has had a Go handler since `0147824`, a document entry
  *  since the r8.2-catalogue listed it, and `x-status: implemented` since the
  *  entry moved up to `paths`; `web/src/api/types.ts:954`
- *  has the row type and `web/src/api/fixtures.ts:155` the fixture — and until this commit
+ *  has the row type and `web/src/api/fixtures.ts:157` the fixture — and until this commit
  *  nothing in this file returned one, so the Databases page had nothing
  *  contract-shaped to call. That is the gap `fetchTags:543` documents for its own
  *  route ("the fetcher lands first so the page has a contract-shaped call to make
@@ -874,6 +880,57 @@ export async function fetchClientAddresses(
   return parseEnvelope(json, parseClientAddressView);
 }
 
+/* ── the wait-event-types route (G12) ─────────────────────────────────────── */
+
+/** `GET /api/v1/insights/wait-event-types` — G12's wait-event-type rollup over
+ *  HTTP, R4.3's Wait Events tab: the four Enterprise-Plus columns the tab's
+ *  RollupTable renders — avg time in wait, total time in wait, wait event type
+ *  count, percent load — as the row shape `internal/api/dto/wait_events.go`
+ *  states them.
+ *
+ *  The fourth RollupTable fetcher, same shape as the three dimensions.go ones
+ *  above: the generic envelope written inline because `dto` names no
+ *  `WaitEventTypesEnvelope` alias, and a per-route params type because this
+ *  route's sort vocabulary is five keys — `waitEventType`,
+ *  `avgTimeInWaitMs`, `totalTimeInWaitMs`, `count`, `pctLoad` — defaulting to
+ *  `-totalTimeInWaitMs` descending (`internal/api/wait_event_types.go`).
+ *
+ *  Two honest notes. `totalTimeInWaitMs` is this view's load column in place of
+ *  `loadByTotalTime`; the DTO carries no `LoadColumns`, so `WaitEventTypeView`
+ *  deliberately implements none. And the Go handler's store source is unassigned
+ *  today — the route serves `[]` by empty default — so until A1 wires the
+ *  collector the http arm is the contract walking toward its data, and the page
+ *  falls back to the fixture the same way every page does. */
+export type WaitEventTypesParams = {
+  namespace?: string;
+  cluster?: string;
+  db?: string;
+  from?: string;
+  to?: string;
+  limit?: number;
+  sort?: string;
+  cursor?: string;
+};
+
+export async function fetchWaitEventTypes(
+  cfg: ClientConfig,
+  params: WaitEventTypesParams = {},
+  opts: FetchOptions = {},
+): Promise<Envelope<WaitEventTypeView>> {
+  if (cfg.source === "fixture") {
+    // Params ignored on this arm: one fixture, the four rows
+    // `testdata/api/wait-event-types.json` carries.
+    await delay(cfg);
+    return FIXTURE_WAIT_EVENT_TYPES;
+  }
+  const json = await getJSON(
+    cfg,
+    `/api/v1/insights/wait-event-types${search(params)}`,
+    opts,
+  );
+  return parseEnvelope(json, parseWaitEventTypeView);
+}
+
 /* ── the PromQL pair (R8.3) ───────────────────────────────────────────────── */
 
 /** The five query params both halves of R8.3's pair publish, named as the
@@ -1015,7 +1072,7 @@ export type EventsParams = {
  *  fills for R8.4's amendment, the same construction the other four rollup
  *  fixtures use — so the fixture arm cannot disagree with the wire shape while
  *  the http arm can. The http arm runs
- *  `parseEnvelope(json, parseEventView)` (`web/src/api/envelope.ts:1325`), which
+ *  `parseEnvelope(json, parseEventView)` (`web/src/api/envelope.ts:1384`), which
  *  is the shortest row parser in that file for the reason its own docblock gives:
  *  `dto.EventView` has no `omitempty` anywhere, so there is no
  *  `requireIfPresent` to call and an absent `subject` is a contract break rather
@@ -1064,12 +1121,12 @@ export type QueryPlansParams = {
  *  hand-written copy of R8.4's envelope.
  *
  *  The fixture arm returns `FIXTURE_QUERY_PLANS`
- *  (`web/src/api/fixtures.ts:98`, the imported
+ *  (`web/src/api/fixtures.ts:100`, the imported
  *  `testdata/api/query-plans.json`) — two rows, one `available`
  *  `prepare_execute` sample with a plan and one
  *  `unavailable (insufficient table privileges)` `explain` sample with a message
  *  and no plan, which is R3.10's (c) pair. The http arm parses with
- *  `parsePlanSampleView` (`web/src/api/envelope.ts:1403`) rather than casting,
+ *  `parsePlanSampleView` (`web/src/api/envelope.ts:1462`) rather than casting,
  *  for the reason the file header gives. */
 export async function fetchQueryPlans(
   cfg: ClientConfig,
@@ -1135,7 +1192,7 @@ function describeFailure(
  * The only one whose body is not an envelope. The response is `SearchResponse`
  * (`web/src/api/types.ts:1448`): the four envelope types the other routes already serve,
  * composed side by side, plus the term the request asked for. Its parser
- * (`web/src/api/envelope.ts:1662`) checks all five keys and throws on a missing one, so a
+ * (`web/src/api/envelope.ts:1732`) checks all five keys and throws on a missing one, so a
  * payload that omits a section is a rejected payload rather than that section quietly
  * becoming an empty list — the `?? []` defect class the palette has no other way to report
  * around.
@@ -1242,8 +1299,8 @@ export async function fetchSearch(
  *  clamps cannot tell a clamp from a full page.
  *
  *  The fixture arm returns `FIXTURE_FINDINGS`, the twelve rows the Go projection
- *  wrote (`web/src/api/fixtures.ts:249`); the http arm parses with
- *  `parseFindingView` (`web/src/api/envelope.ts:1723`) rather than casting, for
+ *  wrote (`web/src/api/fixtures.ts:262`); the http arm parses with
+ *  `parseFindingView` (`web/src/api/envelope.ts:1793`) rather than casting, for
  *  the reason this file's header gives. Placement below `fetchSearch` is the file's
  *  growth rule rather than an ordering judgement: the routes sit in the order they
  *  were implemented, the error classes sit at the bottom, and the last route added

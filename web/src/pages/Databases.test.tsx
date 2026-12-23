@@ -203,7 +203,7 @@ describe("DatabasesPage — the header", () => {
   });
 
   it("offers the five R10.15 presets and patches the URL on change", () => {
-    // `DatabasesParams` takes `from`/`to` (`client.ts:756`), so the window is
+    // `DatabasesParams` takes `from`/`to` (`client.ts:762`), so the window is
     // part of what this page asks for and R10.15's five presets are the only
     // vocabulary for stating one.
     const { onPatch } = renderPage();

@@ -17,6 +17,11 @@
  * 4. **the state table** — empty and partial render the copy from
  *    `WAIT_EVENTS_COPY` instead of a chart, and the no-cluster URL renders the
  *    `NoCluster` card.
+ * 5. **G12's section** — the wait-event-types table between the chart and the
+ *    drill: its five columns, its cells against the fixture's own numbers, the
+ *    count line reading *rows* rather than `meta.total` (the truncated-*and*-
+ *    partial misread R10.22's lesson names), and the fetch hook's R10.22
+ *    envelope.
  *
  * Rendered directly, not through `<App>`: the mount is `routes.test.tsx`'s to
  * assert, and `PageProps<T>` exists so a page test can pass the props the shell
@@ -26,23 +31,33 @@
  * one test leaked into the next.
  */
 
-import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ClientConfig } from "../api/client";
-import { FIXTURE_ACTIVE_QUERIES } from "../api/fixtures";
-import type { ActiveQueriesResponse, SessionView } from "../api/types";
+import type { ClientConfig, WaitEventTypesParams } from "../api/client";
+import { FIXTURE_ACTIVE_QUERIES, FIXTURE_WAIT_EVENT_TYPES } from "../api/fixtures";
+import type { ActiveQueriesResponse, SessionView, WaitEventTypeView } from "../api/types";
 import { DEFAULTS } from "../components/ColumnMenu";
-import { formatTimestamp } from "../lib/format";
+import { formatDurationMs, formatNumber, formatPercent, formatTimestamp } from "../lib/format";
 import { DEFAULT_STATE, type UrlState } from "../state/urlState";
 import {
+  WAIT_EVENT_TYPE_COLUMNS,
   WAIT_EVENTS_COLUMNS,
   WAIT_EVENTS_DEFAULTS,
+  useWaitEventTypesFetch,
+  waitEventTypesKey,
+  waitEventTypesParamsFrom,
   WaitEventsPage,
   type WaitEventsPageProps,
 } from "./WaitEvents";
 
 const CFG: ClientConfig = { source: "fixture", apiBase: "", fixture: "fleet", delayMs: 0 };
+/** The http arm, because the misread test below feeds the table from a fetch:
+ *  the fixture arm returns the same bytes without fetching, and a test of the
+ *  table reading its own response is invisible to `CFG`. */
+const HTTP_CFG: ClientConfig = { source: "http", apiBase: "", fixture: "fleet", delayMs: 0 };
+/** The unstubbed fetch, so the http-arm suites can put it back. */
+const realFetch = globalThis.fetch;
 const CLUSTER_ID = "open-webui/open-webui-pg";
 
 /** `/c/:ns/:name/wait-events` (`web/src/routes.ts:235`) — `scope: "cluster"`,
@@ -75,6 +90,30 @@ function renderPage(overrides: Partial<WaitEventsPageProps> = {}) {
 /** The fixture with its payload replaced, for the states the shipped fixture
  *  cannot show (an empty set, a partial one). `meta` carries over so a test about
  *  one cell does not also move the header stamp. */
+/** A fetch that answers the wait-event-types route with `body` and the
+ *  active-queries route with the fixture, discriminated on the URL — the page
+ *  fetches both on the http arm, and the misread test needs the types route to
+ *  answer something the fixture's bytes do not. */
+function stubWaitTypes(body: unknown) {
+  globalThis.fetch = vi.fn(async (input: unknown) => {
+    const url = String(input);
+    const payload = url.includes("wait-event-types") ? body : FIXTURE_ACTIVE_QUERIES;
+    const text = JSON.stringify(payload);
+    return {
+      ok: true,
+      status: 200,
+      statusText: "OK",
+      text: async () => text,
+      json: async () => JSON.parse(text) as unknown,
+    } as unknown as Response;
+  });
+}
+
+/** The types fixture with its payload replaced, for the hook block below. */
+function typesWith(data: WaitEventTypeView[]): typeof FIXTURE_WAIT_EVENT_TYPES {
+  return { ...FIXTURE_WAIT_EVENT_TYPES, data };
+}
+
 function respWith(data: SessionView[], meta?: Partial<ActiveQueriesResponse["meta"]>) {
   return {
     ...FIXTURE_ACTIVE_QUERIES,
@@ -90,6 +129,11 @@ beforeEach(() => {
     // Accessing the property itself threw: storage is absent, so there is no
     // persisted selection to leak. Same fallback as `browserStorage()`.
   }
+});
+
+afterEach(() => {
+  // The misread test stubs fetch; the block below stubs it too.
+  globalThis.fetch = realFetch;
 });
 
 /* ── 1. the shell ──────────────────────────────────────────────────────────── */
@@ -286,6 +330,166 @@ describe("WaitEventsPage — the states (R10.12, R10.22)", () => {
     expect(screen.getByText(/This URL does not name a cluster\./)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Back to Fleet" }));
     expect(onPatch).toHaveBeenCalledWith({ page: "fleet", cluster: null });
+  });
+});
+
+/* ── 5. G12's section ──────────────────────────────────────────────────────── */
+
+describe("WaitEventsPage — G12's wait-event-types section (R4.3's Enterprise-Plus columns)", () => {
+  it("mounts between the chart and the drill, with the tab's five columns", () => {
+    const { container } = renderPage();
+    const chart = container.querySelector('[data-panel="wait-events"]');
+    const table = container.querySelector('[data-testid="wait-event-types-table"]');
+    const drill = container.querySelector('[data-panel="wait-events-drill"]');
+    expect(chart, "chart panel").not.toBeNull();
+    expect(table, "G12 table").not.toBeNull();
+    expect(drill, "drill panel").not.toBeNull();
+    // Document order is the R10.9 reading order: the table is after the chart
+    // and before the drill, not above either.
+    expect(chart!.compareDocumentPosition(table!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(table!.compareDocumentPosition(drill!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    const heads = [...table!.querySelectorAll("thead th")].map((th) => th.textContent);
+    expect(heads).toEqual([
+      "Wait event type",
+      "Avg time in wait",
+      "Total time in wait",
+      "Wait event type count",
+      "% load",
+    ]);
+    // The default set is all five — the table *is* the five columns.
+    expect(DEFAULTS["wait-event-types"]).toEqual(WAIT_EVENT_TYPE_COLUMNS.map((c) => c.key));
+  });
+
+  it("renders the cells the fixture carries, each against the formatter it names", () => {
+    // Compared against the formatter applied to the same field, so the test
+    // pins which formatter each column uses and leaves the formatter's own
+    // output to `lib/format.test.ts` — the routing assertion
+    // `loadCellFor`'s block makes for the load nine.
+    const { container } = renderPage();
+    const rows = [
+      ...container.querySelectorAll('[data-testid="wait-event-types-table"] tbody tr'),
+    ];
+    expect(rows).toHaveLength(4);
+    const lock = FIXTURE_WAIT_EVENT_TYPES.data[0]!;
+    expect([...rows[0]!.children].map((td) => td.textContent)).toEqual([
+      lock.waitEventType,
+      formatDurationMs(lock.avgTimeInWaitMs),
+      formatDurationMs(lock.totalTimeInWaitMs),
+      formatNumber(lock.count),
+      formatPercent(lock.pctLoad),
+    ]);
+    // The count line is the payload's rows under the section's own noun —
+    // "wait event type**s**", not the session noun the banner uses.
+    expect(screen.getByText("4 wait event types")).toBeInTheDocument();
+  });
+
+  it("counts rows, not meta.total — the truncated-and-partial misread (R10.22)", async () => {
+    // The lesson the banner suite taught: a fixture carrying only one of each
+    // hides which half a wrong reading comes from. This response carries
+    // *both* at once — three rows under a meta that claims six and says so —
+    // so a table that read `meta.total` would say 6 while the rows on screen
+    // number 3, and only this assertion distinguishes the two readings.
+    stubWaitTypes({
+      data: FIXTURE_WAIT_EVENT_TYPES.data.slice(0, 3),
+      meta: {
+        total: 6,
+        truncated: true,
+        generatedAt: FIXTURE_WAIT_EVENT_TYPES.meta.generatedAt,
+      },
+    });
+    renderPage({ cfg: HTTP_CFG });
+    await waitFor(() => expect(screen.getByText("3 wait event types")).toBeInTheDocument());
+    const rows = [
+      ...document.querySelectorAll('[data-testid="wait-event-types-table"] tbody tr'),
+    ];
+    expect(rows).toHaveLength(3);
+  });
+});
+
+/* ── 6. the types fetch ────────────────────────────────────────────────────── */
+
+describe("useWaitEventTypesFetch — the R10.22 envelope", () => {
+  const NOW = new Date("2026-11-23T12:00:00Z");
+  // Annotated `WaitEventTypesParams`, not the narrower type the factory
+  // returns — the same reasoning `Databases.test.tsx`'s block gives.
+  const PARAMS: WaitEventTypesParams = waitEventTypesParamsFrom(URL_STATE, NOW)!;
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  it("derives params carrying both the pair and the window", () => {
+    const p = waitEventTypesParamsFrom(URL_STATE, NOW)!;
+    expect(p).toMatchObject({ namespace: "open-webui", cluster: "open-webui-pg" });
+    expect(p.from).toBe("2026-11-22T12:00:00Z"); // the default range is 1d
+    expect(p.to).toBe(NOW.toISOString().replace(/\.\d{3}Z$/, "Z"));
+    expect(
+      waitEventTypesParamsFrom({ ...DEFAULT_STATE, page: "wait-events" }, NOW),
+      "a URL naming no cluster",
+    ).toBeNull();
+  });
+
+  it("keys on the cluster pair and nothing else", () => {
+    expect(waitEventTypesKey(PARAMS)).toBe("open-webui/open-webui-pg");
+    expect(waitEventTypesKey({ ...PARAMS, limit: 50, sort: "pctLoad" })).toBe(
+      waitEventTypesKey(PARAMS),
+    );
+  });
+
+  it("fetches once per params and lands the payload", async () => {
+    const text = JSON.stringify(FIXTURE_WAIT_EVENT_TYPES);
+    let calls = 0;
+    globalThis.fetch = () => {
+      calls += 1;
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        text: async () => text,
+        json: async () => JSON.parse(text) as unknown,
+      } as unknown as Response);
+    };
+    const { result } = renderHook(() => useWaitEventTypesFetch(HTTP_CFG, PARAMS));
+    await waitFor(() => expect(result.current.state.phase).toBe("ready"));
+    expect(calls).toBe(1);
+    expect(result.current.state.waitTypes?.data).toEqual(FIXTURE_WAIT_EVENT_TYPES.data);
+  });
+
+  it("holds the last good frame when a refresh fails (R10.22)", async () => {
+    // `phase: held === null ? "error" : "ready"` is the line this asserts: a
+    // failed fetch over a good frame is ready-with-the-frame-kept, not an
+    // error screen replacing rows that still have data in them.
+    const open: ((res: Response) => void)[] = [];
+    globalThis.fetch = () =>
+      new Promise<Response>((resolve) => {
+        open.push(resolve);
+      });
+    const resolve = (n: number, body: unknown, ok = true, status = 200) => {
+      const text = JSON.stringify(body);
+      open[n]!(
+        {
+          ok,
+          status,
+          statusText: ok ? "OK" : "Internal Server Error",
+          text: async () => text,
+          json: async () => JSON.parse(text) as unknown,
+        } as unknown as Response,
+      );
+    };
+    const { result } = renderHook(() => useWaitEventTypesFetch(HTTP_CFG, PARAMS));
+    await act(async () => {
+      resolve(0, typesWith([FIXTURE_WAIT_EVENT_TYPES.data[0]!]));
+    });
+    expect(result.current.state.waitTypes?.data).toHaveLength(1);
+
+    act(() => result.current.refresh());
+    await act(async () => {
+      resolve(1, {}, false, 500);
+    });
+    expect(result.current.state.phase).toBe("ready");
+    expect(result.current.state.waitTypes?.data).toHaveLength(1);
+    expect(result.current.state.error).not.toBeNull();
+    expect(result.current.state.refreshing).toBe(false);
   });
 });
 

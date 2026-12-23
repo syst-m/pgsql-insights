@@ -1452,3 +1452,49 @@ export interface SearchResponse {
   users: Envelope<UserView>;
   queries: QueryResponse;
 }
+
+/* ── wire: internal/api/dto/wait_events.go ───────────────────────────────── */
+
+/** One row of `GET /api/v1/insights/wait-event-types` — G12's wait-event-type
+ *  rollup, and the fourth view `web/src/components/RollupTable.tsx` renders.
+ *  Mirrors `dto.WaitEventTypeView` (`internal/api/dto/wait_events.go`), the
+ *  type `436a3d1` landed and `968faae:api/openapi.yaml:7208`'s schema describes:
+ *  "R4.3's 'Wait event types' tab, whose four columns are this row's four".
+ *
+ *  R4.3 owns this row rather than R3.7: `wait_event_type` is not one of R3.7's
+ *  four dimensions, so R3.2's eight `LoadColumns` are deliberately absent from
+ *  it and `totalTimeInWaitMs` is its load column in place of `loadByTotalTime`.
+ *  Its sibling `WaitEventBucketView` (the same key as a *live snapshot*, and
+ *  the one `/api/v1/insights/wait-events` serves) is the other half of R4.3's
+ *  tab pair; neither is derived from the other.
+ *
+ *  All seven json tags are non-`omitempty`, so all seven are required: the
+ *  `namespace`/`cluster` pair by R8.4's third amendment — the route takes only
+ *  `ListQuery`, so an unfiltered call spans the fleet and every row names its
+ *  own cluster — and the four measured columns by the same reasoning that
+ *  governs the dimension views: an omitted key would be a different answer
+ *  from an empty one. `count` mirrors Go's `int64` (not the bucket view's
+ *  `int`): a count over a window grows with the window. `pctLoad` sums to 100
+ *  across the types the rollup counted, up to one decimal place of rounding. */
+export interface WaitEventTypeView {
+  /** R4.3's `wait_event_type`, camelCased: `Lock`, `BufferIO`, `IPC`,
+   *  `Activity` and the rest of the `pg_wait_events` catalogue — spelled as
+   *  `WaitEventBucketView` spells the same column, so one key's vocabulary has
+   *  one wire form. */
+  waitEventType: string;
+  /** The cluster whose waits this row measured, both halves required. */
+  namespace: string;
+  cluster: string;
+  /** The tab's `Avg time in wait`: the window mean of wait time over the row's
+   *  count — a mean in the same sense `avgExecTimeMs` is. */
+  avgTimeInWaitMs: number;
+  /** The tab's `Total time in wait`, and this row's load column: the window's
+   *  summed wait time attributed to the type, and the denominator `pctLoad` is
+   *  measured against. The route's default sort key, descending. */
+  totalTimeInWaitMs: number;
+  /** The tab's wait event type count over the window. */
+  count: number;
+  /** The tab's `percent load` column: this type's share of the window's total
+   *  wait time. */
+  pctLoad: number;
+}

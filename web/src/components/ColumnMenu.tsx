@@ -123,7 +123,7 @@ export const DEFAULTS: Record<string, readonly string[]> = {
   // breakdowns of a total already on screen.
   // The Wait Events page (R10.9). Its chart draws buckets, not rows, so this set
   // governs the session table under the chart; it is `WAIT_EVENTS_DEFAULTS`
-  // (web/src/pages/WaitEvents.tsx:93), the same pairing `fleet` has with
+  // (web/src/pages/WaitEvents.tsx:118), the same pairing `fleet` has with
   // `COLUMNS` and `queries` has with `QUERY_COLUMNS`.
   "wait-events": [
     "pid",
@@ -145,7 +145,7 @@ export const DEFAULTS: Record<string, readonly string[]> = {
   ],
   // The three R3.7 rollup pages (R10.3's Databases / Users / Client Addresses).
   // Each table has ten columns — its one identity column plus the nine
-  // `LOAD_COLUMNS` (`components/RollupTable.tsx:87`) — and each default shows
+  // `LOAD_COLUMNS` (`components/RollupTable.tsx:101`) — and each default shows
   // five: the identity column plus the same three headline numbers Tags' default
   // shows (`loadByTotalTime`, `avgExecTimeMs`, `timesCalled`) plus
   // `lockWaitMs`.
@@ -184,6 +184,20 @@ export const DEFAULTS: Record<string, readonly string[]> = {
     "avgExecTimeMs",
     "timesCalled",
     "lockWaitMs",
+  ],
+  // G12's wait-event-type table (R4.3's Wait Events tab, mounted by
+  // `pages/WaitEvents.tsx`'s WAIT_EVENT_TYPE_COLUMNS). All five, unlike the
+  // four-family above: the table has exactly five columns — the identity and
+  // the four Enterprise-Plus numbers the route exists to answer with — and a
+  // default that hid any of them would hide a column the tab's own contract
+  // names. `normalizeSelection` would drop a key this list carries but the
+  // column set does not, so it stays byte-identical to WAIT_EVENT_TYPE_COLUMNS.
+  "wait-event-types": [
+    "waitEventType",
+    "avgTimeInWaitMs",
+    "totalTimeInWaitMs",
+    "count",
+    "pctLoad",
   ],
 };
 

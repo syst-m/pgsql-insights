@@ -22,7 +22,7 @@
  * fetcher, no poll. It has both now, named as exported constants so the side of
  * the tree that serves them states the same sentence the side that stores them
  * does, and the header prints the interval in R10.8's widget
- * (`web/src/pages/WaitEvents.tsx:241`'s shape), because now there is a poll.
+ * (`web/src/pages/WaitEvents.tsx:346`'s shape), because now there is a poll.
  *
  * ── the payload type, and why it is here ────────────────────────────────────
  *
@@ -41,7 +41,7 @@
  * (`web/src/api/types.ts:173`) — every route returns it, and `Tags.tsx` types
  * an R8.2 route's payload as `Envelope<TagView>` for exactly that reason, so
  * the page's payload is `Envelope<SystemGroupView>`. `FIXTURE_SYSTEM`
- * (`web/src/api/fixtures.ts:194`) is the captured `testdata/api/system.json`,
+ * (`web/src/api/fixtures.ts:207`) is the captured `testdata/api/system.json`,
  * and the fetch falls back to it on the fixture source — the arm every fetcher
  * in `client.ts` has, kept page-local here for the same reason `useTagsFetch`
  * is: the state layer serves the hooks it owns, and this one's payload it hasn't.
@@ -66,7 +66,7 @@
  *     (selects instances). Neither is a route. R10.16's URL grammar has `tab`,
  *     typed `ClusterTab` (`web/src/state/urlState.ts:56`), which enumerates the
  *     *cluster detail* tabs and has no metric group — the same gap
- *     `web/src/pages/WaitEvents.tsx:26-31` documents for its drill: page state, not a URL slot.
+ *     `web/src/pages/WaitEvents.tsx:35-40` documents for its drill: page state, not a URL slot.
  *   - **table twin** (R10.23): the summary-card row is the twin of the numbers
  *     the charts will plot; each chart's own twin arrives with the chart.
  *
@@ -534,7 +534,7 @@ export function SystemInsightsPage(props: SystemInsightsPageProps): ReactElement
   const { state } = props;
 
   // Every hook above every early return — the rule
-  // `web/src/pages/WaitEvents.tsx:108-110` states after Active Queries was
+  // `web/src/pages/WaitEvents.tsx:185-187` states after Active Queries was
   // bitten by it: a render that turns a malformed URL into a valid one renders
   // more hooks than the render before it and throws.
   const cluster = useMemo(
@@ -639,7 +639,7 @@ export function SystemInsightsPage(props: SystemInsightsPageProps): ReactElement
 
 /* ── header ─────────────────────────────────────────────────────────────────── */
 
-/** The header block, in the shape `web/src/pages/WaitEvents.tsx:220-248` gives
+/** The header block, in the shape `web/src/pages/WaitEvents.tsx:325-353` gives
  *  it: crumb, title, then the R10.21 stamp with the absolute UTC on hover.
  *
  *  And now R10.8's widget beside it: the header used to print no refresh
@@ -676,7 +676,7 @@ function PageHeader({
         <h1 className="page-title">System Insights</h1>
         {/* R10.21's pair: the local rendering in the text, the absolute UTC in
             the hover title, both from the one `meta.generatedAt` field — the
-            shape `web/src/pages/WaitEvents.tsx:239` gives it. With no payload
+            shape `web/src/pages/WaitEvents.tsx:344` gives it. With no payload
             there is no timestamp to stamp, so the title is absent rather than
             empty, and the text carries the sentence that says why. */}
         <p
@@ -701,7 +701,7 @@ function PageHeader({
 
 /** The URL names no cluster, or names one that is not a namespace/name pair.
  *
- *  Same shape as `web/src/pages/WaitEvents.tsx:251-256`'s `NoCluster`, with this
+ *  Same shape as `web/src/pages/WaitEvents.tsx:356-361`'s `NoCluster`, with this
  *  route's sentence: R10.10's page is per-cluster (`web/src/routes.ts:290`'s
  *  `scope: "cluster"`), because R5.1's cards and R5.7's instances are both
  *  computed per cluster and neither has a fleet-wide form. */

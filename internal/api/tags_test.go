@@ -52,7 +52,7 @@ import (
 
 // tagsFixturePath is R16.8's named location for this route's contract
 // (repo-root testdata/api/tags.json), reached from this package's directory. The
-// same file is the SPA's Vitest fixture (web/src/api/fixtures.ts:116) and the
+// same file is the SPA's Vitest fixture (web/src/api/fixtures.ts:118) and the
 // subject of dto.TestTagsFixtureIsCanonical; this is the third consumer.
 const tagsFixturePath = "../../testdata/api/tags.json"
 

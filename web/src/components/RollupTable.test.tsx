@@ -18,6 +18,13 @@
  *    vocabulary, so the test asserts the key list against the type's field
  *    order too, not just against Tags' labels.
  *
+ * G12 (`436a3d1`) added a fourth mount — the Wait Events tab's
+ * Enterprise-Plus columns — and with it the two assertions the three pages
+ * cannot make for themselves: `DEFAULTS["wait-event-types"]`'s byte-identity
+ * with `WAIT_EVENT_TYPE_COLUMNS` (the shared list now has two owners, the
+ * three dimensions.go pages and `pages/WaitEvents.tsx`), and the four GCP keys
+ * `isNumericColumn` must mark numeric alongside the load nine.
+ *
  * The rest is the component's own contract: `loadCellFor`'s formatter routing
  * (asserted per key against the formatter applied to the same field, so the
  * test pins *which formatter a column uses* and leaves the formatter's own
@@ -35,6 +42,7 @@ import { DEFAULTS } from "./ColumnMenu";
 import { formatDurationMs, formatNumber, formatPercent, NULL_VALUE } from "../lib/format";
 import { DEFAULT_STATE, TIME_RANGES, type TimeRange, type UrlState } from "../state/urlState";
 import { TAG_COLUMNS } from "../pages/Tags";
+import { WAIT_EVENT_TYPE_COLUMNS } from "../pages/WaitEvents";
 import {
   LOAD_COLUMNS,
   RANGE_SECONDS,
@@ -94,7 +102,7 @@ describe("LOAD_COLUMNS — the shared nine", () => {
   });
 
   it("has every DEFAULTS entry for the three rollup views backed by a ColumnDef", () => {
-    // `normalizeSelection` (`ColumnMenu.tsx:216`) drops unknown keys silently,
+    // `normalizeSelection` (`ColumnMenu.tsx:230`) drops unknown keys silently,
     // so a typo in `DEFAULTS.databases` is a column that quietly stops
     // rendering. The three page suites each assert their own list; this asserts
     // the shared half — every default key that is not the page's identity column
@@ -112,6 +120,18 @@ describe("LOAD_COLUMNS — the shared nine", () => {
       // And the identity column is the one field that page's own view type has.
       expect(["database", "userName", "clientAddress"]).toContain(identity);
     }
+  });
+
+  it("has DEFAULTS[\"wait-event-types\"] byte-identical to WAIT_EVENT_TYPE_COLUMNS", () => {
+    // The fourth mount's set (G12, `436a3d1`). Its five keys are not the load
+    // nine, so the loop above cannot cover it — and `normalizeSelection` drops
+    // an unknown key silently, which makes the byte-identity the only check: a
+    // default key the page's column set does not declare is a column that
+    // quietly stops rendering. Unlike the three above, *all five* are on by
+    // default: the table is the five columns R4.3's tab exists to answer with.
+    expect(DEFAULTS["wait-event-types"] ?? []).toEqual(
+      WAIT_EVENT_TYPE_COLUMNS.map((c) => c.key),
+    );
   });
 });
 
@@ -153,7 +173,13 @@ describe("loadCellFor", () => {
     for (const key of LOAD_COLUMNS.map((c) => c.key)) {
       expect(isNumericColumn(key)).toBe(true);
     }
-    for (const key of ["database", "userName", "clientAddress", "tagHash", "application"]) {
+    // G12's four join the spread — they are not load columns at all, but they
+    // are numbers, and the Wait Events table would be the one table whose
+    // numeric cells render left-aligned without them.
+    for (const key of ["avgTimeInWaitMs", "totalTimeInWaitMs", "count", "pctLoad"]) {
+      expect(isNumericColumn(key)).toBe(true);
+    }
+    for (const key of ["database", "userName", "clientAddress", "tagHash", "application", "waitEventType"]) {
       expect(isNumericColumn(key)).toBe(false);
     }
   });
@@ -256,7 +282,7 @@ function renderTable(overrides: Partial<RollupTableProps<Row>> = {}) {
 
 /** The keys `useColumnVisibility` resolves for a view with an empty storage:
  *  `DEFAULTS[view]` filtered to the declared columns and re-ordered into
- *  *column* order (`ColumnMenu.tsx:227-229`), which is the order the header row
+ *  *column* order (`ColumnMenu.tsx:241-243`), which is the order the header row
  *  and the body cells follow. Deriving it here rather than reading
  *  `DEFAULTS[view]` directly is what keeps the assertion honest about that
  *  re-ordering rule. */

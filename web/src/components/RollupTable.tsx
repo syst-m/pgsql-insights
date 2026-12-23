@@ -10,6 +10,17 @@
  * stay the parts that are actually per-page: which route to call, which field
  * is the row's identity, and what the page is called.
  *
+ * A fourth mount arrived with G12 (`436a3d1`): the Wait Events tab's
+ * Enterprise-Plus columns — `WaitEventTypeView`, the row `internal/api/dto/
+ * wait_events.go` states, mounted by `pages/WaitEvents.tsx` between the chart
+ * and the drill. That mount is what loosened the constraint: the three
+ * dimensions.go row types each `extends LoadColumns`, `WaitEventTypeView`
+ * deliberately implements none and carries its own five keys, so
+ * `RollupTableProps<T>` and `RollupTable<T>` are unconstrained — the body
+ * touches nothing but the props. `NUMERIC_KEYS` grew the same four GCP keys
+ * alongside the nine load columns so `avgTimeInWaitMs` and its siblings stay
+ * right-aligned numbers on the tab's own table.
+ *
  * ── why this is a component and Tags.tsx is not ─────────────────────────────
  *
  * `pages/Tags.tsx` renders its own `<table>` and its own `cell()` because
@@ -73,7 +84,10 @@ const VIEWPORT_HEIGHT = 640;
  *
  *  `DatabaseView`, `UserView` and `ClientAddressView` are each structurally
  *  assignable to this, which is what lets one table serve all three without a
- *  union: the pages pass their own row type and `T` binds to it. */
+ *  union: the pages pass their own row type and `T` binds to it. It is no
+ *  longer a constraint on `T`, though — G12's `WaitEventTypeView` carries no
+ *  load columns — so it now documents the three dimensions.go views and nothing
+ *  is required of the fourth. */
 export interface RollupRow extends LoadColumns {
   lockWaitMs: number;
 }
@@ -104,7 +118,7 @@ export const LOAD_COLUMNS: readonly ColumnDef[] = [
  *
  *  - the two percentages go through `formatPercent` (one decimal), because
  *    `loadByTotalTime` is "this row's share of the cluster's total load" and
- *    the fixture's rows sum to exactly 100.0 — `fixtures.ts:150-154` names that
+ *    the fixture's rows sum to exactly 100.0 — `fixtures.ts:152-156` names that
  *    as the invariant the by-database, by-user and by-client-address payloads
  *    share. A row rendered as `41` instead of `41.2%` breaks the eye-test that
  *    the partition is a partition;
@@ -142,8 +156,20 @@ export function loadCellFor(row: RollupRow, key: string): string {
 /** Every load column is right-aligned as a number — including `lockWaitMs`,
  *  which is a duration and not a judgement. The set exists as data rather than
  *  as a per-key `if` so a tenth load column added to `LoadColumns` shows up
- *  here when it is added to `LOAD_COLUMNS`, in the same edit. */
-const NUMERIC_KEYS: readonly string[] = LOAD_COLUMNS.map((c) => c.key);
+ *  here when it is added to `LOAD_COLUMNS`, in the same edit.
+ *
+ *  G12's four keys join the spread: the Wait Events table's columns are not in
+ *  `LOAD_COLUMNS` — they are not load columns at all — but `count` and
+ *  `pctLoad` are numbers and so are the two `…Ms` durations, so all four wear
+ *  the `num` class. Without them the G12 table would be the one table whose
+ *  numeric cells render left-aligned. */
+const NUMERIC_KEYS: readonly string[] = [
+  ...LOAD_COLUMNS.map((c) => c.key),
+  "avgTimeInWaitMs",
+  "totalTimeInWaitMs",
+  "count",
+  "pctLoad",
+];
 
 export function isNumericColumn(key: string): boolean {
   return NUMERIC_KEYS.includes(key);
@@ -159,8 +185,9 @@ export function labelFor(columns: readonly ColumnDef[], key: string): string {
 
 /* ── the table ─────────────────────────────────────────────────────────────── */
 
-export interface RollupTableProps<T extends RollupRow> {
-  /** The route's slug — `databases`, `users`, `client-addresses`. It becomes
+export interface RollupTableProps<T> {
+  /** The route's slug — `databases`, `users`, `client-addresses`,
+   *  `wait-event-types`. It becomes
    *  `pgsi:columns:${subject}` in storage and the `data-testid` pair on the
    *  scroll container and the table, so the three pages' suites and the
    *  visual suite address their tables by the same name the route uses. */
@@ -169,7 +196,7 @@ export interface RollupTableProps<T extends RollupRow> {
    *  `routes.test.tsx`'s `R10_3_TITLES` entry. */
   title: string;
   /** The subject noun, for the `N databases` count line. Same `BannerNoun`
-   *  `api/envelope.ts:1245` uses for R10.22's banner, because "1 database" and
+   *  `api/envelope.ts:1304` uses for R10.22's banner, because "1 database" and
    *  "9 databases" are not derivable from one string there either. */
   noun: BannerNoun;
   rows: readonly T[];
@@ -207,7 +234,7 @@ export interface RollupTableProps<T extends RollupRow> {
  *  6-row table renders a 6-row scrollbar and the reader cannot tell a short
  *  payload from a truncated one.
  */
-export function RollupTable<T extends RollupRow>({
+export function RollupTable<T>({
   subject,
   title,
   noun,

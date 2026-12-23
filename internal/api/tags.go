@@ -8,7 +8,7 @@
 //     TestTagViewCarriesR312sDimensions checking the field list against R3.12's own
 //     wording (the (a) trio — application_name, usename, datname — plus the (b)
 //     five the `/* pgsi:… */` grammar names, hashed to `tag_hash`);
-//   - testdata/api/tags.json, the R16.8 fixture, which web/src/api/fixtures.ts:116
+//   - testdata/api/tags.json, the R16.8 fixture, which web/src/api/fixtures.ts:118
 //     already imports and annotates `Envelope<TagView>` — the TS side has had a
 //     contract for this route longer than the Go side has had a handler;
 //   - internal/store/rollups.go:492's `Tags(ctx, api.ListQuery) ([]dto.TagView,

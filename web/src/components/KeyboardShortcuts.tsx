@@ -19,7 +19,7 @@
  *         *is* that table rather than a string that drifted from it.
  *   - `useKeyboardShortcuts` — the handler. One hook per page, not one per
  *         table: R10.25 is a page-level requirement, and the pages that render
- *         two tables (`web/src/pages/WaitEvents.tsx:302` and `:326`) get one
+ *         two tables (`web/src/pages/WaitEvents.tsx:407` and `:431`) get one
  *         cursor, not two.
  *   - `ShortcutHelp` — the surface `?` opens.
  *
@@ -137,7 +137,7 @@ export interface UseKeyboardShortcutsArgs<R extends string = string> {
   /** `Esc`: the page's own overlay, for the pages that have one
    *  (`ActiveQueries.tsx`'s terminate confirmation). The hook's own help
    *  surface takes precedence; this is what closes when nothing of the hook's
-   *  is open. `ColumnMenu.tsx:332` registers its own capture-phase listener and
+   *  is open. `ColumnMenu.tsx:346` registers its own capture-phase listener and
    *  stops propagation while its popover is open, so a menu open alongside this
    *  one swallows `Esc` before this handler runs — which is the right order: the
    *  innermost surface closes first. */

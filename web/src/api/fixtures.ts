@@ -42,6 +42,7 @@ import apiSessionsTerminateJson from "../../../testdata/api/sessions-terminate.j
 import apiSystemJson from "../../../testdata/api/system.json";
 import apiTagsJson from "../../../testdata/api/tags.json";
 import apiUsersJson from "../../../testdata/api/users.json";
+import apiWaitEventTypesJson from "../../../testdata/api/wait-event-types.json";
 
 import { emptyEnvelope, parseSearchResponse, toFleetResponse, toQueriesResponse, type RowExtras } from "./envelope";
 import type {
@@ -63,6 +64,7 @@ import type {
   TagView,
   TerminateResponse,
   UserView,
+  WaitEventTypeView,
 } from "./types";
 
 /** The drift check, in one line.
@@ -172,6 +174,17 @@ export const FIXTURE_USERS: Envelope<UserView> = apiUsersJson;
  *  are not derivable from the cluster list — its pod IPs are 10.42.x — so the
  *  pair comes from `client-addresses.json` rather than from a lookup. */
 export const FIXTURE_CLIENT_ADDRESSES: Envelope<ClientAddressView> = apiClientAddressesJson;
+
+/** GET /api/v1/insights/wait-event-types — G12's wait-event-type rollup
+ *  (`436a3d1`), the fourth view `components/RollupTable.tsx` renders. Four
+ *  rows — `Lock`, `BufferIO`, `IPC`, `Activity` — whose `pctLoad` column sums
+ *  to exactly 100.0, the same partition invariant the three dimensions.go
+ *  fixtures carry; `wait-event-types.json` is the authority for the shape and
+ *  the Go side guards it in `dto/wait_event_types_test.go`, the pair R16.8
+ *  asks for. Assigned, not cast: the same one-line drift check
+ *  `FIXTURE_ENVELOPE` is, so a json tag renamed on `dto.WaitEventTypeView`
+ *  without regenerating the fixture fails the typecheck here. */
+export const FIXTURE_WAIT_EVENT_TYPES: Envelope<WaitEventTypeView> = apiWaitEventTypesJson;
 
 /** GET /api/v1/poolers — R8.2's pgbouncer poolers, flattened out of the cluster
  *  nesting (`0147824:api/openapi.yaml:969` `listPoolers`, `da2d4dc`). One row and

@@ -44,6 +44,7 @@ import {
   type TagView,
   type TerminateResponse,
   type UserView,
+  type WaitEventTypeView,
 } from "./types";
 
 /** Thrown when a payload is not shaped like the contract. Distinct from
@@ -471,7 +472,7 @@ function checkQuerySeriesPoint(raw: unknown, where: string, index: number): void
 /** Check one `/insights/tags` row and name it in the error.
  *
  *  The mirror of `dto.TagView` (queries.go:540), and the parser `fetchTags`'s
- *  http arm needs so that arm stops casting: `web/src/api/fixtures.ts:122` has typed the
+ *  http arm needs so that arm stops casting: `web/src/api/fixtures.ts:124` has typed the
  *  tags fixture `Envelope<TagView>` since the fixture landed, and
  *  `parseEnvelope(json, parseTagView)` is what makes the live arm return the type
  *  the fixture arm already returns. That is R16.8's point applied to the client:
@@ -573,7 +574,7 @@ export function parseTagView(raw: unknown): TagView {
 /** Check one `/insights/databases` row and name it in the error.
  *
  *  The first of the three `dto/dimensions.go` parsers, and the last published row
- *  type to get one. `web/src/api/types.ts:954` has had the type and `web/src/api/fixtures.ts:155` the
+ *  type to get one. `web/src/api/types.ts:954` has had the type and `web/src/api/fixtures.ts:157` the
  *  fixture since the fixture set landed, and `5f660ba:api/openapi.yaml:2142` has carried
  *  `x-status: implemented` since the Go handler did — but `parseEnvelope` had no
  *  parser for the payload, so the route's only client-side type check was the
@@ -759,6 +760,64 @@ export function parseClientAddressView(raw: unknown): ClientAddressView {
   require("cluster", "string");
 
   return raw as unknown as ClientAddressView;
+}
+
+/** Check one `/insights/wait-event-types` row and name it in the error.
+ *
+ *  The fourth rollup-view parser — the one that is not from `dimensions.go`.
+ *  G12 (`436a3d1`) landed `dto.WaitEventTypeView` on the Go side and
+ *  `968faae:api/openapi.yaml:7208` describes the row as R4.3's tab whose four columns
+ *  are the row's four; this is the runtime half of the same R16.8 pair
+ *  `parseDatabaseView` is for the dimensions.go three.
+ *
+ *  Same shape as the three it follows, and for the same structural reason: all
+ *  seven json tags on `dto.WaitEventTypeView` are non-`omitempty`, so every
+ *  field is required and an absent one is a contract break, not a blank cell.
+ *  The difference from the dimensions.go parsers is the *field list*, not the
+ *  check: `wait_event_type` is not one of R3.7's dimensions, so R3.2's eight
+ *  load columns and `lockWaitMs` are all absent and `totalTimeInWaitMs` is the
+ *  load column in their place. `count` is checked as `"number"` because it is a
+ *  `number` here — Go's `int64` arrives as a JSON number like any other — and
+ *  the TS type keeps it distinct from the snapshot view's `int`.
+ *
+ *  `where` is the row's own `waitEventType`, named before the require helper
+ *  runs, exactly as the three before it name their dimension key. */
+export function parseWaitEventTypeView(raw: unknown): WaitEventTypeView {
+  if (!isRecord(raw)) {
+    throw new ContractError(`wait-event-type row is ${typeName(raw)}, expected object`);
+  }
+  if (typeof raw.waitEventType !== "string") {
+    throw new ContractError(
+      `wait-event-type row: field "waitEventType" is ${typeName(raw.waitEventType)}, expected string`,
+    );
+  }
+  const where = raw.waitEventType;
+  const require = (field: string, type: "string" | "number") => {
+    const v = raw[field];
+    if (v === undefined) {
+      throw new ContractError(`wait-event-type ${where}: missing required field "${field}"`);
+    }
+    if (typeof v !== type) {
+      throw new ContractError(
+        `wait-event-type ${where}: field "${field}" is ${typeName(v)}, expected ${type}`,
+      );
+    }
+  };
+
+  // The pair R8.4's third amendment makes mandatory (see `parseDatabaseView`
+  // for the reasoning it carries in full): the route takes only ListQuery, so
+  // an unfiltered call spans the fleet and every row names its own cluster.
+  require("namespace", "string");
+  require("cluster", "string");
+
+  // The tab's four columns. `count` before the two shares, in the order
+  // `internal/api/dto/wait_events.go` declares them.
+  require("avgTimeInWaitMs", "number");
+  require("totalTimeInWaitMs", "number");
+  require("count", "number");
+  require("pctLoad", "number");
+
+  return raw as unknown as WaitEventTypeView;
 }
 
 /** Check one `/insights/queries/series` row and name it in the error.
@@ -1093,8 +1152,8 @@ export function parseExtensionPresenceView(raw: unknown): ExtensionPresenceView 
 }
 
 /** Check the body of `GET /api/v1/insights/queries` — the third named, non-envelope
- *  body this file validates, after `web/src/api/envelope.ts:983` (`parseActiveQueriesResponse`) and
- *  `web/src/api/envelope.ts:1030` (`parseTerminateResponse`). The route's body is `dto.QueriesResponse`
+ *  body this file validates, after `web/src/api/envelope.ts:1042` (`parseActiveQueriesResponse`) and
+ *  `web/src/api/envelope.ts:1089` (`parseTerminateResponse`). The route's body is `dto.QueriesResponse`
  *  (`17abc98:api/openapi.yaml:4613`), which replaced the `QueriesEnvelope` alias over
  *  `dto.Envelope[dto.QueryView]` because "a route with a named struct has a name
  *  already, so keeping both would be two names for one body".
@@ -1541,8 +1600,9 @@ function rowsServed<T>(source: BannerSource<T>): number {
  *  current: the list below is the half that grows as pages land, and `TAG_NOUN`
  *  is its fourth entry while the three `dimensions.go` nouns below it are its
  *  fifth, sixth and seventh, and `POOLER_NOUN` and `ALERT_NOUN` are its eighth
- *  and ninth, and `EVENT_NOUN` its tenth — each added with the page that consumes
- *  it, which is what "grows as pages land" means in practice.
+ *  and ninth, and `EVENT_NOUN` its tenth and `WAIT_EVENT_TYPE_NOUN` its
+ *  eleventh — each added with the page that consumes it, which is what
+ *  "grows as pages land" means in practice.
  *
  *  `CLUSTER_NOUN` is the parameter's default so every pre-existing call site —
  *  `Fleet.tsx`, `StatePanel.test.tsx`, and the whole `partialBanner` suite in
@@ -1556,7 +1616,7 @@ export const TAG_NOUN: BannerNoun = { one: "tag", many: "tags" };
 // The three R3.7 rollup pages' nouns. `USER_NOUN` is "user"/"users" rather than
 // "role"/"roles" because the page's title is `routes.ts:253`'s "Users" and the
 // row field is `UserView.userName` (`web/src/api/types.ts:997`); R3.2's `rolname` is the
-// Postgres spelling and `web/src/api/client.ts:790-792` is the record of which one the
+// Postgres spelling and `web/src/api/client.ts:796-798` is the record of which one the
 // product uses where.
 export const DATABASE_NOUN: BannerNoun = { one: "database", many: "databases" };
 export const USER_NOUN: BannerNoun = { one: "user", many: "users" };
@@ -1574,11 +1634,21 @@ export const POOLER_NOUN: BannerNoun = { one: "pooler", many: "poolers" };
 export const ALERT_NOUN: BannerNoun = { one: "alert", many: "alerts" };
 
 // R5.9's noun, added with the page that consumes it (`pages/EventsTimeline.tsx`).
-// `c1acd9e` mirrored the payload — `client.ts:1022`'s `fetchEvents` — without
+// `c1acd9e` mirrored the payload — `client.ts:1079`'s `fetchEvents` — without
 // adding the noun its banner counts, so the page that consumes it had to either
 // import nothing or invent one locally; the docblock above is explicit that
 // adding it here, with the page, is the pattern.
 export const EVENT_NOUN: BannerNoun = { one: "event", many: "events" };
+
+// G12's noun, added with the page section that consumes it: the Wait Events
+// page's wait-event-type table (`436a3d1`'s `WaitEventTypeView`, the fourth
+// view `components/RollupTable.tsx` renders). It counts *wait event types*,
+// not wait events — the rows are the rollup's types, and the events behind
+// them are the drill's business.
+export const WAIT_EVENT_TYPE_NOUN: BannerNoun = {
+  one: "wait event type",
+  many: "wait event types",
+};
 
 /** R10.22's banner sentence, composed from the response rather than read from a
  *  `partial` key the API does not emit.
@@ -1632,9 +1702,9 @@ function joinNames(names: readonly string[]): string {
 /** Check `GET /api/v1/search` — R10.17's palette payload.
  *
  *  The fourth named, non-envelope body this file validates, after
- *  `web/src/api/envelope.ts:983` (`parseActiveQueriesResponse`),
- *  `web/src/api/envelope.ts:1030` (`parseTerminateResponse`) and
- *  `web/src/api/envelope.ts:1113` (`parseQueriesResponse`) — and the only one of
+ *  `web/src/api/envelope.ts:1042` (`parseActiveQueriesResponse`),
+ *  `web/src/api/envelope.ts:1089` (`parseTerminateResponse`) and
+ *  `web/src/api/envelope.ts:1172` (`parseQueriesResponse`) — and the only one of
  *  the four composed of other answers rather than of rows. The body is the four
  *  routes' payloads beside one another (`internal/api/search.go:125-131`), so
  *  each section is checked by the parser that already serves that route and the

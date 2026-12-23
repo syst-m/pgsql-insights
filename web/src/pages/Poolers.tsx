@@ -13,7 +13,7 @@
  * `web/src/routes.ts:313`'s `endpoint` is `GET /api/v1/poolers/{ns}/{name}`, and that
  * route answers with `PoolerView` — identity, `spec.pgbouncer.parameters`, pods,
  * `metricsURL`. That is R6.5's panel and nothing else. The DTO carries no
- * numbers, which `../api/fixtures.ts:380-389` documents as R6.2's shape rather than a
+ * numbers, which `../api/fixtures.ts:393-402` documents as R6.2's shape rather than a
  * fixture gap ("the metrics surface's pool identity cannot be derived from the
  * payload the Poolers page renders"), and the ruling at
  * `../../../internal/api/poolers.go:25-26` routes R6.1–R6.3 through the metrics surface
@@ -22,11 +22,11 @@
  * So the page reads a second route: R8.3's `/metrics/system`, whose
  * `x-promql-catalogue` lists the nine pgbouncer families R6.1/R6.2/R6.3 name
  * (`d72e464:api/openapi.yaml:1320-1323` and `d72e464:api/openapi.yaml:1334-1338`).
- * `../api/client.ts:940`'s docblock says so outright — "This is the route the Poolers
+ * `../api/client.ts:997`'s docblock says so outright — "This is the route the Poolers
  * page (R10.11) reads its charts from" — and `fetchPoolers:593` is the
  * one-fetcher-per-route half of R10.1. The two payloads meet only on
  * namespace/cluster/pooler, which is why `seriesFor` matches on those labels and
- * why the fixture's `POOLER_LABELS` (`../api/fixtures.ts:439`) exists at all.
+ * why the fixture's `POOLER_LABELS` (`../api/fixtures.ts:452`) exists at all.
  *
  * One metrics request, not nine. `POOLER_METRICS_QUERY` is a single PromQL
  * selector with a regex `__name__` matcher over the nine families, so the page
@@ -130,7 +130,7 @@ interface PoolerChart {
  *  The order is not a choice. `d72e464:api/openapi.yaml:1320-1323` publishes the four
  *  `pgbouncer_pools_*` families and `d72e464:api/openapi.yaml:1334-1338` the five
  *  `pgbouncer_stats_total_*` ones — R6.2's utilisation set then R6.3's
- *  throughput set — and `../api/fixtures.ts:424-439` builds `FIXTURE_METRICS_SYSTEM`
+ *  throughput set — and `../api/fixtures.ts:437-452` builds `FIXTURE_METRICS_SYSTEM`
  *  from the same two lists in the same order, so the chart set, the catalogue and
  *  the fixture are one inventory written down three ways and checkable against
  *  each other. */
@@ -231,7 +231,7 @@ export function seriesOf(
  *  3. a lone series with no `__name__` — the published example's shape
  *     (`d72e464:api/openapi.yaml:1258-1262` and
  *     `d72e464:api/openapi.yaml:1378-1383` both omit the label, as
- *     `../api/fixtures.ts:402-407` notes), which a response with exactly one
+ *     `../api/fixtures.ts:415-420` notes), which a response with exactly one
  *     series can be;
  *  4. nothing — an empty array, which the caller renders as the empty line
  *     rather than as a zero.
@@ -500,7 +500,7 @@ function FragmentRow({ label, value }: { label: string; value: string }): ReactE
 /** Breadcrumb, title, the R10.21 stamp, and R10.15's range control.
  *
  *  The range is here because `PoolersParams` takes `from`/`to`
- *  (`web/src/api/client.ts:600`), so the window is part of what the page asks for, and
+ *  (`web/src/api/client.ts:606`), so the window is part of what the page asks for, and
  *  R10.15's five presets are the only vocabulary for stating one. Changing it
  *  patches the URL, which re-derives `params`, which refetches both routes. */
 function PageHeader({
@@ -633,7 +633,7 @@ export function poolersKey(params: PoolersParams): string {
   return `${params.namespace ?? ""}/${params.cluster ?? ""}`;
 }
 
-/** `fetchPoolers` (`web/src/api/client.ts:617`) and `fetchMetricsSystem` (`../api/client.ts:946`)
+/** `fetchPoolers` (`web/src/api/client.ts:623`) and `fetchMetricsSystem` (`../api/client.ts:1003`)
  *  behind R10.22's refetch envelope, as one hook.
  *
  *  One hook for two routes because the requirement is one page: R10.11's charts

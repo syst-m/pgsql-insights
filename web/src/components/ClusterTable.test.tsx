@@ -152,7 +152,7 @@ describe("the R10.4 column set", () => {
   });
 
   it("makes exactly two columns required, one per reason R10.20's ColumnDef gives", () => {
-    // `web/src/components/ColumnMenu.tsx:216`'s `normalizeSelection` re-adds
+    // `web/src/components/ColumnMenu.tsx:230`'s `normalizeSelection` re-adds
     // every required key to any selection, so the set it produces is a policy
     // decision and this is where it is pinned. `health` because it is what the
     // page is ordered by (`DEFAULT_STATE.sort`); `name` because it is the only
@@ -297,7 +297,7 @@ describe("renderCell", () => {
     expect(td.textContent).toBe(formatTimestamp(gateway.observedAt, { withZone: false }));
     expect(td.getAttribute("title")).toBe(formatTimestamp(gateway.observedAt, { withZone: true }));
     // The value is the envelope's `meta.generatedAt` denormalised onto the row
-    // (`web/src/api/envelope.ts:1301`), not a per-cluster timestamp — the
+    // (`web/src/api/envelope.ts:1360`), not a per-cluster timestamp — the
     // cluster's own is `createdAt`.
     expect(gateway.observedAt).toBe(FIXTURE_GENERATED_AT);
   });

@@ -29,6 +29,7 @@ import {
   FIXTURE_DATABASES,
   FIXTURE_USERS,
   FIXTURE_CLIENT_ADDRESSES,
+  FIXTURE_WAIT_EVENT_TYPES,
   FIXTURE_METRICS_QUERY,
   FIXTURE_METRICS_SYSTEM,
   FIXTURE_EVENTS,
@@ -54,6 +55,7 @@ import {
   fetchSearch,
   fetchTags,
   fetchUsers,
+  fetchWaitEventTypes,
   resolveConfig,
   terminateSession,
   type FixtureName,
@@ -77,6 +79,7 @@ import {
   parseTagView,
   parseTerminateResponse,
   parseUserView,
+  parseWaitEventTypeView,
   partialBanner,
   QUERY_NOUN,
   SESSION_NOUN,
@@ -304,7 +307,7 @@ describe("parseQuerySeries", () => {
    *  when the fixture landed the assertions below would not change, only where the
    *  object came from. They did not change, with one exception worth naming: two of
    *  them hardcoded the old fingerprint (see `PREFIX`). A1's `8b046ef` added the
-   *  JSON and the Go test that guards it, `web/src/api/fixtures.ts:118` is the TS half, and
+   *  JSON and the Go test that guards it, `web/src/api/fixtures.ts:120` is the TS half, and
    *  `18ae97d` made the openapi example that file's bytes — so the example, the
    *  fixture and this test are one object now, which is the whole point of R16.8.
    *
@@ -316,7 +319,7 @@ describe("parseQuerySeries", () => {
 
   /** The row-identifying prefix, derived rather than spelled out.
    *
-   *  `web/src/api/envelope.ts:452` builds it as `raw.fingerprint.slice(0, 12)`. Two of the
+   *  `web/src/api/envelope.ts:453` builds it as `raw.fingerprint.slice(0, 12)`. Two of the
    *  cases below hardcoded `9f86d081884c` — the openapi example's fingerprint —
    *  so the moment the object came from the fixture instead, those two went red
    *  while every other assertion in the block stayed green. Deriving it from
@@ -1959,6 +1962,112 @@ describe("fetchClientAddresses", () => {
   });
 });
 
+describe("parseWaitEventTypeView", () => {
+  const rows = FIXTURE_WAIT_EVENT_TYPES.data;
+  const row = rows[0]!;
+
+  it("parses every row the contract fixture ships, and returns them unchanged", () => {
+    // Four rows — Lock, BufferIO, IPC and Activity — the four G12's tab names,
+    // and `meta.total: 4` equal to `data.length`, the pairing every envelope
+    // fixture is asserted on rather than trusted. The Go side guards the same
+    // bytes in `dto/wait_event_types_test.go`, so the fixture cannot be shaped
+    // differently from the API on either side (R16.8's pair).
+    expect(rows).toHaveLength(4);
+    expect(FIXTURE_WAIT_EVENT_TYPES.meta.total).toBe(rows.length);
+    for (const r of rows) expect(parseWaitEventTypeView(r)).toEqual(r);
+  });
+
+  it("throws on a missing column and names the row by its waitEventType", () => {
+    // The row-identity rule the other three rollup parsers follow: a bad row in
+    // a 4-row payload says which one.
+    const { pctLoad: _dropped, ...rest } = row;
+    expect(() => parseWaitEventTypeView(rest)).toThrow(ContractError);
+    expect(() => parseWaitEventTypeView(rest)).toThrow(
+      /wait-event-type Lock: missing required field "pctLoad"/,
+    );
+  });
+
+  it("rejects a GCP column typed as a string, the shape a quoted number makes", () => {
+    expect(() => parseWaitEventTypeView({ ...row, totalTimeInWaitMs: "552000" })).toThrow(
+      /wait-event-type Lock: field "totalTimeInWaitMs" is string, expected number/,
+    );
+  });
+
+  it("requires waitEventType, and rejects it typed as a number", () => {
+    // No omitempty on any of the seven tags (`internal/api/dto/wait_events.go`),
+    // so absence is a break — and the key is checked before the require helper
+    // runs, because every other message on the row is labelled with it.
+    const { waitEventType: _dropped, ...rest } = row;
+    expect(() => parseWaitEventTypeView(rest)).toThrow(
+      /wait-event-type row: field "waitEventType" is undefined, expected string/,
+    );
+    expect(() => parseWaitEventTypeView({ ...row, waitEventType: 1 })).toThrow(
+      /wait-event-type row: field "waitEventType" is number, expected string/,
+    );
+  });
+
+  it("rejects a row that is not an object at all", () => {
+    expect(() => parseWaitEventTypeView("Lock")).toThrow(
+      /wait-event-type row is string, expected object/,
+    );
+  });
+});
+
+describe("fetchWaitEventTypes", () => {
+  const empty = { data: [], meta: { total: 0, truncated: false, generatedAt: FIXTURE_GENERATED_AT } };
+
+  it("GETs the contract path with the params it was given", async () => {
+    stub(empty);
+    await fetchWaitEventTypes(http, { namespace: "open-webui", limit: 50 });
+    expect(vi.mocked(globalThis.fetch).mock.calls[0]?.[0]).toBe(
+      "/api/v1/insights/wait-event-types?namespace=open-webui&limit=50",
+    );
+  });
+
+  it("sends no query string at all when every param is unset", async () => {
+    stub(empty);
+    await fetchWaitEventTypes(http);
+    expect(vi.mocked(globalThis.fetch).mock.calls[0]?.[0]).toBe(
+      "/api/v1/insights/wait-event-types",
+    );
+  });
+
+  it("passes a limit above the maximum through instead of clamping it (R8.10)", async () => {
+    stub(empty);
+    await fetchWaitEventTypes(http, { limit: 5000 });
+    expect(String(vi.mocked(globalThis.fetch).mock.calls[0]?.[0])).toContain("limit=5000");
+  });
+
+  it("returns the parsed envelope for a valid 200", async () => {
+    stub(FIXTURE_WAIT_EVENT_TYPES);
+    // The fixture object itself, so the http arm and the fixture arm are shown
+    // to agree on the type by construction rather than by assertion.
+    await expect(fetchWaitEventTypes(http)).resolves.toEqual(FIXTURE_WAIT_EVENT_TYPES);
+  });
+
+  it("throws ContractError on a 200 whose body is not an envelope", async () => {
+    stub({ generatedAt: FIXTURE_GENERATED_AT, waitEventTypes: [] });
+    await expect(fetchWaitEventTypes(http)).rejects.toThrow(ContractError);
+  });
+
+  it("throws on a row the parser rejects", async () => {
+    // The R16.8 class: a row the fixture's annotation typed as WaitEventTypeView
+    // without checking it. Now it has to be — and the error names the row and the
+    // column, which is what makes a bad payload debuggable from the page.
+    stub({
+      data: [{ waitEventType: "Lock", namespace: "", cluster: "", totalTimeInWaitMs: 1 }],
+      meta: { total: 1, truncated: false, generatedAt: FIXTURE_GENERATED_AT },
+    });
+    await expect(fetchWaitEventTypes(http)).rejects.toThrow(
+      /wait-event-type Lock: missing required field "avgTimeInWaitMs"/,
+    );
+  });
+
+  it("serves the wait-event-types fixture on the fixture arm", async () => {
+    await expect(fetchWaitEventTypes(fixture)).resolves.toEqual(FIXTURE_WAIT_EVENT_TYPES);
+  });
+});
+
 describe("parseEventView", () => {
   const rows = FIXTURE_EVENTS.data;
   const row = rows[0]!;
@@ -2116,7 +2225,7 @@ describe("parsePlanSampleView", () => {
 
   it("rejects the row with `method` or `availability` dropped, naming it by capturedAt", () => {
     // The two remaining fields with no `omitempty` in the Go struct
-    // (web/src/api/envelope.ts:1428-1430). Dropping them from the *available*
+    // (web/src/api/envelope.ts:1487-1489). Dropping them from the *available*
     // row — the one with all seven keys — is the case that matters: a parser that
     // validated only the fields the second row happens to fill passes the test
     // above and fails here, which is R10.22's "the case the requirement names, not
@@ -2133,7 +2242,7 @@ describe("parsePlanSampleView", () => {
 
   it("gives a row with no `capturedAt` the address-less message", () => {
     // Every other message in the parser interpolates `where`
-    // (web/src/api/envelope.ts:1417), which is the capturedAt value, so the field
+    // (web/src/api/envelope.ts:1476), which is the capturedAt value, so the field
     // that supplies the address is checked first and its own failure cannot use
     // it: `plan sample: field "capturedAt" is …`, the noun with no address. A
     // timestamp typed as a number is the same shape — the parser type-checks it
@@ -2150,7 +2259,7 @@ describe("parsePlanSampleView", () => {
 
   it("type-checks the four optional fields without requiring them", () => {
     // `sql`, `plan`, `planHash` and `message` all carry `omitempty`
-    // (web/src/api/envelope.ts:1435-1452), so an absent one is legal — the second
+    // (web/src/api/envelope.ts:1494-1511), so an absent one is legal — the second
     // fixture row proves it by having no plan and no planHash — and a present one
     // must still be the type the contract gives it. `plan` is the one field whose
     // type is not a string, and its check rejects the bare array Postgres's own
@@ -2190,7 +2299,7 @@ describe("parsePlanSampleView", () => {
 
   it("rejects a row that is not an object", () => {
     // The `isRecord` gate every parser in the file leads with
-    // (web/src/api/envelope.ts:65-67). `[]` is the half worth naming: `typeof`
+    // (web/src/api/envelope.ts:66-68). `[]` is the half worth naming: `typeof`
     // says object, so without the Array.isArray clause an array row would reach
     // the capturedAt check and fail with a field error about a row that has no
     // fields to be missing.
@@ -2216,7 +2325,7 @@ describe("fetchQueryPlans", () => {
     // (`1c78f88:api/openapi.yaml:1962-1969`) because the shared component is optional.
     // R3.4 makes a fingerprint canonical only *within* a cluster, so the pair is
     // part of the address rather than a filter on it — the same split
-    // `web/src/api/client.ts:425` makes for the detail route.
+    // `web/src/api/client.ts:431` makes for the detail route.
     expect(vi.mocked(globalThis.fetch).mock.calls[0]?.[0]).toBe(
       `/api/v1/insights/queries/${FIXTURE_QUERY_DETAIL.fingerprint}/plans` +
         `?namespace=${FIXTURE_QUERY_DETAIL.namespace}&cluster=${FIXTURE_QUERY_DETAIL.cluster}`,
@@ -2418,7 +2527,7 @@ describe("parseFindingView", () => {
     // 3 sequence, 5 setup and 4 xmin, and `meta.total` equals the row count as
     // every envelope fixture is asserted on rather than trusted. Unlike the
     // others, no Go-side canonicality guard reads this file back yet; the ask is
-    // recorded at `web/src/api/fixtures.ts:249`.
+    // recorded at `web/src/api/fixtures.ts:262`.
     expect(rows).toHaveLength(12);
     expect(FIXTURE_FINDINGS.meta.total).toBe(rows.length);
     expect(rows.filter((r) => r.kind === "sequence_exhaustion")).toHaveLength(3);
@@ -2660,7 +2769,7 @@ describe("the fixture payload", () => {
  * `Envelope<Row>`). Neither half reaches the request line: `efdabb3` shipped
  * `terminateSession` building `/api/v1/sessions/48213?...` for a route the
  * contract publishes as `/api/v1/sessions/{pid}/terminate`, and the suite was
- * green because `web/src/api/client.test.ts:1466` asserted the same suffix-less string the
+ * green because `web/src/api/client.test.ts:1469` asserted the same suffix-less string the
  * fetcher built — a fixture pins the body, and the bug was in the URL. A6 found
  * it from the page three commits later; `9790fda` fixed it.
  *
@@ -2791,6 +2900,11 @@ describe("every fetcher path is a contract path", () => {
       name: "fetchClientAddresses",
       body: FIXTURE_CLIENT_ADDRESSES,
       call: () => fetchClientAddresses(http, { namespace: "open-webui", limit: 50 }),
+    },
+    {
+      name: "fetchWaitEventTypes",
+      body: FIXTURE_WAIT_EVENT_TYPES,
+      call: () => fetchWaitEventTypes(http, { namespace: "open-webui", limit: 50 }),
     },
     // R8.3's PromQL pair. Both take the same params type (`MetricsQueryParams`,
     // with `MetricsSystemParams` an alias of it) and both return
