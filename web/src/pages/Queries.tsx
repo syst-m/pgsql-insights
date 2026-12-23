@@ -40,6 +40,18 @@
  * tells *not installed* from *installed and quiet* is the `extensionInstalled`
  * prop's story, below.
  *
+ * ── the chart toolbar on the table ─────────────────────────────────────────
+ *
+ * R5.6's per-chart toolbar mounted on the table as well as on the three System
+ * Insights panels, and the mount is the reason this page's `card-head` no
+ * longer draws itself: `ChartToolbar` owns the head and this page hands it the
+ * count, the column menu and the density toggle as `actions`. Two of the four
+ * controls are inert here and each says so. There is no plot inside the card,
+ * so Download PNG has nothing to photograph; and there is no plot surface to
+ * drag across, so zoom names what it needs. The CSV and the Prometheus/Grafana
+ * deep link both work — the CSV is the visible columns, the link is R9.5's
+ * per-query execution-time entry.
+ *
  * ── the URL ────────────────────────────────────────────────────────────────
  *
  * `PageProps<QueryResponse>` is A4's generic (commit 033919a) and exists for
@@ -67,15 +79,30 @@ import { QUERY_NOUN } from "../api/envelope";
 import { FIXTURE_QUERIES } from "../api/fixtures";
 import type { QueryResponse, QuerySeries, QuerySeriesEnvelope, QueryView } from "../api/types";
 import { buildPath, type PageProps } from "../routes";
-import { TIME_RANGES, type SortDir, type SortKey, type TimeRange, type UrlState } from "../state/urlState";
+import { TIME_RANGES, rangeSeconds, type SortDir, type SortKey, type TimeRange, type UrlState } from "../state/urlState";
 import { listParamsFrom, useQueries } from "../state/useQueries";
 import { seriesParamsFor, useQuerySeries } from "../state/useQuerySeries";
-import { formatTimestamp } from "../lib/format";
+import { epochSeconds, formatTimestamp } from "../lib/format";
+import {
+  ChartToolbar,
+  type CsvTable,
+  PER_QUERY_EXECUTION_METRIC,
+  perQueryPromql,
+  PROMETHEUS_METRICS_QUERY_PATH,
+  type TimeWindow,
+} from "../components/ChartToolbar";
 import { ColumnMenu, useColumnVisibility } from "../components/ColumnMenu";
 import { SEARCH_ATTR } from "../components/KeyboardShortcuts";
 import { ShortcutHelp, useKeyboardShortcuts } from "../components/KeyboardShortcuts";
 import { ExtensionNotInstalled } from "../components/ExtensionNotInstalled";
-import { QUERY_COLUMNS, QueryTable, isQuerySortKey, type QuerySortKey } from "../components/QueryTable";
+import {
+  QUERY_COLUMNS,
+  loadCellFor,
+  QueryTable,
+  isQuerySortKey,
+  textCell,
+  type QuerySortKey,
+} from "../components/QueryTable";
 import { DensityToggle, type Density } from "../components/VirtualList";
 import {
   QUERY_COPY,
@@ -380,6 +407,49 @@ export function QueriesPage(props: QueriesPageProps) {
 
   const columns = useColumnVisibility({ viewId: "queries", columns: QUERY_COLUMNS });
 
+  // ── R5.6 on the table ────────────────────────────────────────────────────
+  //
+  // Two window-bound values, and both exist because the toolbar is a table
+  // rather than a plot. The window is the URL's own range ending at the
+  // payload's stamp — the same `meta.generatedAt` the page header prints, so
+  // the deep link and the header can never disagree about what "now" was. It is
+  // fixed: there is no plot surface here to drag over, so the zoom control
+  // disables itself and names why (R10.12's disabled-with-a-reason case), which
+  // is also the one reason Download PNG is inert — the table *is* the card's
+  // frame. `rangeSeconds` is the preset's duration in the API's unit rather
+  // than a sixth copy of the map `Tags.tsx` and `useQueries.ts` each kept.
+  const tableWindow = useMemo<TimeWindow>(() => {
+    const end = epochSeconds(resp.meta.generatedAt) ?? 0;
+    return { start: end - rangeSeconds(state.range), end };
+  }, [resp.meta.generatedAt, state.range]);
+
+  // The visible columns in the table's own declared order — the order
+  // `QUERY_COLUMNS` gives and not the order the menu happens to persist.
+  const shownColumns = useMemo(
+    () => QUERY_COLUMNS.filter((column) => columns.visible.includes(column.key)),
+    [columns.visible],
+  );
+  // The CSV is the visible columns of the served set. A sparkline cell has no
+  // text and no load bar, so `textCell` returns "" for it and the column
+  // exports empty rather than being dropped: dropping it would make the export
+  // disagree with the table on screen about what is being looked at.
+  const tableCsv = useMemo<CsvTable>(
+    () => ({
+      header: shownColumns.map((column) => column.label),
+      rows: rows.map((row) =>
+        shownColumns.map((column) => {
+          // A load cell carries its formatted value except in the third state,
+          // where the source has not run and the only thing to say is that — so
+          // the `"text" in` guard is the union's own, and the cell falls through
+          // to `textCell`'s empty string rather than to `undefined`.
+          const load = loadCellFor(row, column.key);
+          return load !== null && "text" in load ? load.text : textCell(row, column.key);
+        }),
+      ),
+    }),
+    [rows, shownColumns],
+  );
+
   // The one piece of local state the page owns. R10.16's URL contract lists
   // page, cluster, row, tab, sort, dir, filters and range — density is not on
   // it, and `Fleet.tsx`'s "the page owns no state of its own beyond the data"
@@ -443,15 +513,23 @@ export function QueriesPage(props: QueriesPageProps) {
 
       <FilterRow filters={filters} databases={databases} patch={patch} />
 
-      <section className="card">
-        <div className="card-head">
-          <h2 className="card-title">Queries</h2>
-          <div className="card-actions">
-            <span className="card-meta num">{rows.length} shown</span>
-            <ColumnMenu columns={QUERY_COLUMNS} visible={columns.visible} onChange={columns.setVisible} />
-            <DensityToggle density={density} onChange={setDensity} />
-          </div>
-        </div>
+      <section className="card" data-panel="queries">
+        <ChartToolbar
+          title="Queries"
+          promql={perQueryPromql(PER_QUERY_EXECUTION_METRIC)}
+          metricsPath={PROMETHEUS_METRICS_QUERY_PATH}
+          window={tableWindow}
+          csv={tableCsv}
+          renderPlot={false}
+          actions={
+            <>
+              <span className="card-meta num">{rows.length} shown</span>
+              <ColumnMenu columns={QUERY_COLUMNS} visible={columns.visible} onChange={columns.setVisible} />
+              <DensityToggle density={density} onChange={setDensity} />
+            </>
+          }
+          note="The CSV is the visible columns of the served set, in the table's own column order, over the URL's range. There is no plot inside this card — the table is it — so Download PNG has nothing to photograph and zoom names what it needs; both are R10.12's disabled-with-a-reason case, and the deep link names R9.5's per-query execution-time entry."
+        />
         <QueryTable
           rows={rows}
           columns={columns.visible}

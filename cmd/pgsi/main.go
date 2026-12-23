@@ -267,7 +267,7 @@ type serveFlags struct {
 	// field needs no normalisation to express it.
 	allowAnalyzeWrite *bool
 
-	// R12.8's --allow-actions (`requirements.md:475`) and R3.15's --cluster and
+	// R12.8's --allow-actions (`requirements.md:477`) and R3.15's --cluster and
 	// --dry-run (`requirements.md:322`). All three are declared here rather than in
 	// a per-command FlagSet because newServeFlags is the one place this binary
 	// declares a flag — which is why runConfig calls it instead of declaring its own
@@ -541,7 +541,7 @@ func newServeFlags(pre prescan) *serveFlags {
 
 	// --- R12.8 action gate, R3.15 enablement ---------------------------------
 	// The default is the empty string, which parseAllowActions reads as the empty
-	// action set — `requirements.md:475`'s "off by default so a read-only product
+	// action set — `requirements.md:477`'s "off by default so a read-only product
 	// cannot become a mutation surface by surprise". The value grammar (a
 	// comma-separated list of action names, plus the true/false/none spellings
 	// R4.1's row kept) is parseAllowActions's and is documented there rather than

@@ -134,7 +134,7 @@ def read_limits(path: str = REQUIREMENTS) -> tuple[int, int, str]:
 # The endpoint table: declared input (see the header's second decision).
 #
 # `route` is the path as registered — the same string form
-# `internal/api/openapi_gen_test.go:154-185` pins in its `want` slice, so the
+# `internal/api/openapi_gen_test.go:154-186` pins in its `want` slice, so the
 # two lists are comparable string-for-string. `spec` names the requirement that
 # names the route. `plane` is the verdict:
 #

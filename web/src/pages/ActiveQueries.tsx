@@ -180,7 +180,7 @@ export function ActiveQueriesPage(props: ActiveQueriesPageProps): ReactElement {
   //     mutation never reaches the read's error state, so without this slot the
   //     only feedback for a refused terminate is a row that quietly stays.
   //   · `density` — R10.18's compact/comfortable choice, held as page state
-  //     exactly as `web/src/pages/Queries.tsx:388` holds it and passed to the
+  //     exactly as `web/src/pages/Queries.tsx:458` holds it and passed to the
   //     table the same way. The primitive owns row height, which is why a table
   //     that skips the primitive cannot offer the toggle either.
   //   · `scrollTop` — the window's other input. It has to be state:
@@ -196,7 +196,7 @@ export function ActiveQueriesPage(props: ActiveQueriesPageProps): ReactElement {
     if (target && typeof target.scrollTop === "number") setScrollTop(target.scrollTop);
   }, []);
   /** R4.7's link target, in the page's own nav model — `onPatch` with the detail
-   *  page and the fingerprint as the row, the shape `Queries.tsx:463` uses, not a
+   *  page and the fingerprint as the row, the shape `Queries.tsx:541` uses, not a
    *  URL string. One callback serves both affordances: the `queryid` cell's link
    *  and R10.25's `Enter`, which hands back a row id (a pid here), so the row has
    *  to be looked up before its fingerprint can be passed on. */

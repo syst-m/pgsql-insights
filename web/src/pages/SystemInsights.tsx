@@ -270,7 +270,7 @@ export const SUMMARY_CARDS: readonly SummaryCard[] = [
  *  docblock at `web/src/components/LoadBars.tsx:127` says it is "the same
  *  marker, not a second one"; A3's S150 (`docs/reviews/finding-index.md:220`,
  *  filed in `06320f8`) is the finding that this file printed the glyph without
- *  it. R10.13 (`requirements.md:426`) is the chart rule — "no chart renders as
+ *  it. R10.13 (`requirements.md:428`) is the chart rule — "no chart renders as
  *  a blank box without a one-line explanation" — and it is cited at the chart
  *  frame below, not here.
  *

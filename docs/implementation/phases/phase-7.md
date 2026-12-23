@@ -34,7 +34,7 @@ vacated (roster §3); the page half stays A4's.
 
 ## Requirement → file → status (R14.8)
 
-The eleven ids the §7.2 row at `requirements.md:414` claims — R5.1–R5.8, R5.10, R9.7,
+The eleven ids the §7.2 row at `requirements.md:416` claims — R5.1–R5.8, R5.10, R9.7,
 R10.10 — rowed once each. R5.2 now reads `validated`: that is the reviewer's word, and the
 evidence behind it is the DTO's ten DB families (`internal/api/dto/system.go:100`) checked
 row-by-row against `testdata/api/system.json` and both checked against the route that serves

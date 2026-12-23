@@ -1,7 +1,7 @@
 /* The Databases page — R10.3's seventh page, R3.7's by-database rollup, served
  * by R8.2's `GET /api/v1/insights/databases`.
  *
- * R10.3 (`requirements.md:416`) names the page in its list of fourteen; R3.7
+ * R10.3 (`requirements.md:418`) names the page in its list of fourteen; R3.7
  * (`:312`) is what the page is *about* — "the by-database / by-user /
  * by-client-address rollups" — and this file is the by-database third of that.
  * The route entry is `routes.ts:240-250` (`page: "databases"`,
@@ -107,7 +107,7 @@ export type DatabasesPageProps = PageProps<Envelope<DatabaseView>> & {
    *  computed from the query store, which is what `pg_stat_statements` feeds, so
    *  an empty set is ambiguous in the same way the tags page's is; the envelope
    *  does not carry the answer, so it is a prop here exactly as it is one on
-   *  `Queries.tsx:45` and `Tags.tsx:177`, with the same default of *unknown*. */
+   *  `Queries.tsx:57` and `Tags.tsx:177`, with the same default of *unknown*. */
   extensionInstalled?: boolean;
 };
 

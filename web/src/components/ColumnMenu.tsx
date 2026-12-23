@@ -1,6 +1,6 @@
 /* R10.20 — the column-visibility menu.
  *
- * `requirements.md:433` (R10.20) requires "**Column-visibility menu** on every
+ * `requirements.md:435` (R10.20) requires "**Column-visibility menu** on every
  * wide table, with a documented default column set and a persisted per-view
  * selection." Three nouns, three pieces of this file:
  *

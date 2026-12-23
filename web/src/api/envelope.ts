@@ -409,7 +409,7 @@ export function parseQueryDetailView(raw: unknown): QueryDetailView {
  *  other two parsers: it throws or returns, and the caller casts.
  *
  *  Required and nullable are two questions, and this note used to answer the
- *  first with the second. `dto/series.go:69-76` declares seven fields, every one
+ *  first with the second. `dto/series.go:75-82` declares seven fields, every one
  *  with a plain json tag and no `omitempty`, and `ae05c96:api/openapi.yaml:2930-2937`
  *  lists all seven under `required` — so an absent key is a contract break for
  *  every field. Two of the seven are separately marked `nullable: true`
@@ -1367,7 +1367,7 @@ export function parseEventView(raw: unknown): EventView {
 
 /** `PlanSampleView` — R3.10's captured plan, the row of the fourth envelope.
  *
- *  The field list is `internal/api/dto/queries.go:465-533`'s struct and not a
+ *  The field list is `internal/api/dto/queries.go:479-547`'s struct and not a
  *  list written here, and the required/type-checked split comes straight off its
  *  `omitempty` tags: `capturedAt`, `method` and `availability` have none and are
  *  required, `sql`, `plan`, `planHash` and `message` all have one and are

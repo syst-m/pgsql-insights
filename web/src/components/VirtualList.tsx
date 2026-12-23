@@ -1,6 +1,6 @@
 /* R10.18 — virtualization and density, as one primitive.
  *
- * `requirements.md:431` (R10.18) requires "**Table virtualization + density
+ * `requirements.md:433` (R10.18) requires "**Table virtualization + density
  * toggle** (compact / comfortable) on every table that can exceed 100 rows, so
  * R10.14's budget survives a 500-row page."
  *

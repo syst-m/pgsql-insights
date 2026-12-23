@@ -23,7 +23,7 @@ import (
 	"github.com/syst-m/pgsql-insights/internal/api"
 )
 
-// TestParseAllowActions pins R12.8's value grammar (`requirements.md:475`), which
+// TestParseAllowActions pins R12.8's value grammar (`requirements.md:477`), which
 // is the half of the requirement a Go bool cannot express: the value names each
 // mutation individually, so "which actions are allowed" is a set question and not
 // a yes/no one.

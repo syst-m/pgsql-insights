@@ -29,7 +29,7 @@ import {
   exportPlotPng,
   grafanaExplore,
   isZoomed,
-  pgsiMetricsSystem,
+  pgsiMetricsRoute,
   prometheusGraph,
   rfc3339,
   slug,
@@ -91,7 +91,12 @@ function layOut(el: HTMLElement, left: number, width: number): void {
 
 describe("rfc3339", () => {
   it("renders an epoch-second value the way the API's own emitters do", () => {
-    expect(rfc3339(1_700_000_000)).toBe("2023-11-14T22:13:20.000Z");
+    // No sub-second field. `toISOString` always writes `.000Z`, which is what
+    // this used to return — while every stamp the API emits, `generatedAt` among
+    // them, is written whole seconds in `testdata/api/*.json`. R10.21 names the
+    // format and the contract spells it; a deep link carrying `.000Z` was the
+    // one spelling the rest of the repo never used.
+    expect(rfc3339(1_700_000_000)).toBe("2023-11-14T22:13:20Z");
   });
 
   it("answers the empty string for a value that is not a number", () => {
@@ -232,11 +237,11 @@ describe("prometheusGraph", () => {
   });
 });
 
-describe("pgsiMetricsSystem", () => {
+describe("pgsiMetricsRoute", () => {
   it("uses the contract's parameter names, not Prometheus'", () => {
     // `promqlQuery` (api/openapi.yaml:3569) with `query` as the alias; `startTime`
     // and `endTime` (:3579, :3592).
-    const url = new URL(`https://pgsi.example${pgsiMetricsSystem("up", HOUR)}`);
+    const url = new URL(`https://pgsi.example${pgsiMetricsRoute("up", HOUR)}`);
     expect(url.pathname).toBe(PROMETHEUS_METRICS_SYSTEM_PATH);
     expect(url.searchParams.get("promqlQuery")).toBe("up");
     expect(url.searchParams.get("query")).toBeNull();
@@ -247,9 +252,9 @@ describe("pgsiMetricsSystem", () => {
   it("always emits both bounds, because one bound alone is a 400", () => {
     // api/openapi.yaml:3619-3621: "Set with `endTime` or not at all: one bound
     // alone is 400." A window with a zero start still gets a start.
-    const url = new URL(`https://pgsi.example${pgsiMetricsSystem("up", { start: 0, end: 0 })}`);
-    expect(url.searchParams.get("startTime")).toBe("1970-01-01T00:00:00.000Z");
-    expect(url.searchParams.get("endTime")).toBe("1970-01-01T00:00:00.000Z");
+    const url = new URL(`https://pgsi.example${pgsiMetricsRoute("up", { start: 0, end: 0 })}`);
+    expect(url.searchParams.get("startTime")).toBe("1970-01-01T00:00:00Z");
+    expect(url.searchParams.get("endTime")).toBe("1970-01-01T00:00:00Z");
   });
 });
 
@@ -268,7 +273,7 @@ describe("deepLink", () => {
       `https://p.example/${prometheusGraph("up", HOUR)}`,
     );
     // Neither configured: the app's own route, which the binary always serves.
-    expect(deepLink("up", HOUR)).toBe(pgsiMetricsSystem("up", HOUR));
+    expect(deepLink("up", HOUR)).toBe(pgsiMetricsRoute("up", HOUR));
   });
 
   it("normalises a trailing slash so the join never doubles it", () => {
@@ -283,7 +288,7 @@ describe("deepLink", () => {
 
   it("treats a whitespace-only base as unset", () => {
     expect(deepLink("up", HOUR, { grafanaBase: "  ", prometheusBase: " " })).toBe(
-      pgsiMetricsSystem("up", HOUR),
+      pgsiMetricsRoute("up", HOUR),
     );
   });
 });

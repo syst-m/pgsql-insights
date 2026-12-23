@@ -19,7 +19,7 @@
  * carry. So the page is two things, both from that one table:
  *
  *   · a **KPI row of stat tiles**, one per class — its row for "a handful of
- *     headline numbers", and the same reading `base.css:1054`'s `.stat-row`
+ *     headline numbers", and the same reading `base.css:1055`'s `.stat-row`
  *     already records for R3.9's statistics ("Tiles, not a chart: the skill's
  *     answer for a single number is a tile, not a plot"); and
  *   · the **event list**, newest first — which is the route's own default sort
@@ -87,7 +87,7 @@
  * The derivation lives *here*, not in `StatePanel.tsx`: `web/src/components/**` is
  * A6's (`docs/agents.md` §5), and `derivePoolersPanelState` is the tenth
  * per-payload derivation in a file that would need an eleventh for a page that is
- * not its own. `Poolers.tsx:274-286` set the precedent for the other half of the
+ * not its own. `Poolers.tsx:277-289` set the precedent for the other half of the
  * same problem — extra props on the page rather than a widened shared type.
  *
  * No polling: R5.9 names no interval, and R10.8's 15 s belongs to Active Queries.
@@ -274,7 +274,7 @@ export const EVENTS_COPY: Record<Exclude<PanelState, "ready">, PanelCopy> = {
 /* ── the page ──────────────────────────────────────────────────────────────── */
 
 export type EventsTimelinePageProps = PageProps<Envelope<EventView>> & {
-  /** R5.10's configured-or-not flag, for the reason `Poolers.tsx:274-286` gives
+  /** R5.10's configured-or-not flag, for the reason `Poolers.tsx:277-289` gives
    *  for `metricsOverride`: `PageProps.fixtureOverride` is typed to the one
    *  payload the route names, and a page whose requirement spans a fact the
    *  envelope does not carry takes it as an extra prop rather than widening the
@@ -489,7 +489,7 @@ function PageHeader({
  *  rule, and the route is `scope: "cluster"` (`web/src/routes.ts:339`), so there
  *  is no fleet-wide form to fall back to.
  *
- *  `db`, `sort` and `cursor` are unmapped for the reasons `Poolers.tsx:562-566`
+ *  `db`, `sort` and `cursor` are unmapped for the reasons `Poolers.tsx:565-569`
  *  gives for its own (`UrlState` has no per-database filter, its `SortKey` names
  *  the *fleet* table's columns, and paging is a route capability no page owns
  *  yet); the route's default sort is `-at` and the page renders newest-first
@@ -530,8 +530,8 @@ export function eventsKey(params: EventsParams): string {
 
 /** `fetchEvents` (`web/src/api/client.ts:1011`) behind R10.22's refetch envelope.
  *
- *  `usePoolersFetch`'s body (`Poolers.tsx:654`), inlined for the same reason
- *  `Poolers.tsx:59` gives (`web/src/state/` has no `useEvents` to import). The
+ *  `usePoolersFetch`'s body (`Poolers.tsx:657`), inlined for the same reason
+ *  `Poolers.tsx:61` gives (`web/src/state/` has no `useEvents` to import). The
  *  four rules that make a fetch correct rather than merely working: abort the
  *  previous request and abort on unmount, so a slow response for the cluster you
  *  navigated away from cannot overwrite the one you are on; R10.22's

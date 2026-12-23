@@ -37,7 +37,7 @@
  *
  * Why the search target is an attribute and not a ref prop. `/` needs the page's
  * search input, but only two pages have one (`web/src/pages/Fleet.tsx:209`,
- * `web/src/pages/Queries.tsx:551`), and threading an optional ref prop through
+ * `web/src/pages/Queries.tsx:629`), and threading an optional ref prop through
  * the hook's args means every page passes one or passes `undefined`. The
  * `SEARCH_ATTR` convention below is one attribute on the input that has it and
  * nothing on the ones that don't, so `/` degrades to a no-op by absence rather
@@ -120,7 +120,7 @@ export interface UseKeyboardShortcutsArgs<R extends string = string> {
    *  table omits it and the two keys become no-ops. */
   rows?: readonly string[];
   /** `Enter`: what "open" means for a row. `Fleet.tsx:124` navigates to the
-   *  cluster, `Queries.tsx:448` to the query detail. A page whose rows have
+   *  cluster, `Queries.tsx:466` to the query detail. A page whose rows have
    *  nothing to open (the three rollup tables) omits it and `Enter` no-ops. */
   onOpen?: (rowId: string) => void;
   /** `t`: the cycle. `urlState.ts:141`'s `TIME_RANGES` plus the page's current

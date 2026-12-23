@@ -38,20 +38,22 @@
  *
  * Nine framed `Sparkline`s per pooler, stacked in a column — the small-multiple
  * answer the skill gives for a payload of measures that do not share a unit, and
- * the same one `../components/QueryLoadChart.tsx:170` reaches for its four R9.5
- * metrics. One axis per frame, never a dual axis: `cl_waiting` (a count),
- * `client_server_ratio` (a dimensionless ratio), `saturation` (a boolean pair)
- * and `sv_active` (a count) would be four measures on one y-scale if they shared
- * a chart, which is the #1 mistake the skill's anti-patterns list names.
+ * the same one `../components/QueryLoadChart.tsx:466` reaches for its six
+ * R9.5 measures — four before G3 took the set the DTO carries. One axis per
+ * frame, never a dual axis: `cl_waiting` (a count), `client_server_ratio` (a
+ * dimensionless ratio), `saturation` (a boolean pair) and `sv_active` (a count)
+ * would be four measures on one y-scale if they shared a chart, which is the #1
+ * mistake the skill's anti-patterns list names.
  *
  * Colour is `--series-1` through the one `.spark-line` rule, for the reason
- * `../components/QueryLoadChart.tsx:47-56` gives at length: in a small multiple the entity is
- * the frame, the figcaption already names it in words, and a legend is forbidden
- * on a one-series plot. Status colours stay reserved. Each frame's values get
- * `formatValue` from `POOLER_CHARTS` — counts through `formatNumber`, the ratio
- * at two digits, bytes through `formatSize`, `wait_time` through
- * `formatDurationMs` (the family is in microseconds, the formatter takes ms), and
- * `saturation` through a yes/no formatter because plotting a boolean as a
+ * `../components/QueryLoadChart.tsx:53-59` gives at length: in a small multiple
+ * the entity is the frame, the figcaption already names it in words, and a
+ * legend is forbidden on a one-series plot. Status colours stay reserved. Each
+ * frame's values get `formatValue` from `POOLER_CHARTS` — counts through
+ * `formatNumber`, the ratio at two digits, bytes through `formatSize`,
+ * `wait_time` through `formatDurationMs` (the family is in microseconds, the
+ * formatter takes ms), and `saturation` through a yes/no formatter because
+ * plotting a boolean as a
  * 0/1 line and labelling it "0" would be a chart that lies about its own units.
  *
  * ── the rest of the page ────────────────────────────────────────────────────
@@ -112,7 +114,8 @@ interface PoolerChart {
   /** The catalogue family, as it appears in the series' `__name__` label. */
   metric: string;
   /** The human title in the figcaption. The metric name rides beside it, the
-   *  way `../components/QueryLoadChart.tsx:203-206` puts both in every frame head. */
+   *  way `../components/QueryLoadChart.tsx:491-494` puts both in every frame
+   *  head. */
   label: string;
   /** R10.19's formatter for this family's unit. Required by `Sparkline`'s
    *  framed variant, and the reason the array carries one per entry rather than
@@ -448,9 +451,9 @@ function PoolerSection({
  *  `web/src/api/types.ts:333-348`). Nothing is computed: a "max clients per server" row
  *  would be this page's opinion about two numbers the pooler itself states.
  *
- *  It is a `<dl>` in the shared `.rl-grid` (`web/src/styles/base.css:1494`) because that is the
+ *  It is a `<dl>` in the shared `.rl-grid` (`web/src/styles/base.css:1495`) because that is the
  *  app's one label/value grid and a second one would be the `.kv-grid` fold
- *  candidate `web/src/styles/base.css:1518-1523` already lists. */
+ *  candidate `web/src/styles/base.css:1519-1524` already lists. */
 export function PoolerConfigPanel({ pooler }: { pooler: PoolerView }): ReactElement {
   const parameters = pooler.parameters ?? {};
   const rows: readonly [string, string][] = [

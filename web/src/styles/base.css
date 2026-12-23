@@ -967,22 +967,23 @@ button.query-link {
   max-width: 100%;
 }
 
-/* Mark spec: a 2px line with round join and cap, in the first slot of the fixed
-   categorical order. One series, so no legend — the title names it. */
+/* Mark spec: a 2px line with round join and cap. The hue comes from the
+   --spark-hue variable the frame sets, falling back to the first slot of the
+   fixed categorical order; one series, so no legend — the title names it. */
 .spark-line {
   fill: none;
-  stroke: var(--series-1);
+  stroke: var(--spark-hue, var(--series-1));
   stroke-width: 2;
   stroke-linejoin: round;
   stroke-linecap: round;
 }
 
-/* The hovered point: surface-coloured fill with a series-coloured stroke, which
-   is the 2px surface ring the mark spec asks for on a mark that sits on the line
-   it belongs to. */
+/* The hovered point: surface-coloured fill with the frame's own hue as its
+   stroke, which is the 2px surface ring the mark spec asks for on a mark that
+   sits on the line it belongs to. */
 .spark-marker {
   fill: var(--surface-1);
-  stroke: var(--series-1);
+  stroke: var(--spark-hue, var(--series-1));
   stroke-width: 2;
 }
 
@@ -1103,7 +1104,7 @@ button.query-link {
 
 /* --- R10.7 load chart: small multiples ----------------------------------- */
 
-/* One column. Four metrics on three different scales is the dual-axis case the
+/* One column. Six metrics on three different scales is the dual-axis case the
    skill calls the #1 chart mistake, and the fix it names is small multiples —
    which only read as a family when they stack and share the x-domain, not when
    they tile into a grid whose columns imply a shared y. */
@@ -1930,7 +1931,7 @@ kbd {
 
 /* --- R10.11 pooler page: the per-pooler frame and its two columns ---------- */
 
-/* The per-pooler frame (`web/src/pages/Poolers.tsx:393`'s `<section>`). It draws
+/* The per-pooler frame (`web/src/pages/Poolers.tsx:396`'s `<section>`). It draws
    its own shell rather than carrying `card` as a second class because the
    requirement's subject is one block *per pooler* and the block needs a name of
    its own — `data-pooler` is what the test selects on, and a class is the only
@@ -1945,7 +1946,7 @@ kbd {
   border-radius: var(--radius-card);
 }
 
-/* R10.11's "beside them" (`web/src/pages/Poolers.tsx:403`): the chart set left,
+/* R10.11's "beside them" (`web/src/pages/Poolers.tsx:406`): the chart set left,
    R6.5's configuration right, in one grid so the pairing is the layout and not a
    caption. The chart column is `minmax(0, 1fr)` — a grid item's default
    `min-width: auto` lets one wide sparkline svg push its column past the viewport
@@ -1958,7 +1959,7 @@ kbd {
 }
 
 /* Below the width where the pair squeezes the sparklines, the config panel goes
-   under the charts. That is the DOM's own order (`Poolers.tsx:403-404` lists
+   under the charts. That is the DOM's own order (`web/src/pages/Poolers.tsx:406-407` lists
    charts then config), so the reading order never disagrees with the source. */
 @media (max-width: 1100px) {
   .pooler-layout {
@@ -1966,7 +1967,7 @@ kbd {
   }
 }
 
-/* The chart column (`web/src/pages/Poolers.tsx:404`): one column, the rule
+/* The chart column (`web/src/pages/Poolers.tsx:407`): one column, the rule
    `.small-multiples` (`:1095`) gives for the same reason — metrics on three
    different scales are the dual-axis case, and the fix is multiples that stack and
    share the x-domain, not a grid whose columns imply a shared y. Nine families is
@@ -1979,7 +1980,7 @@ kbd {
   min-width: 0;
 }
 
-/* The configuration panel (`web/src/pages/Poolers.tsx:470`). `rl-grid` (`:474`)
+/* The configuration panel (`web/src/pages/Poolers.tsx:473`). `rl-grid` (`:477`)
    draws the label/value pairs inside it; this is the frame around them, `card`'s
    shell again for the reason `.pooler-card` gives. The padding is 12px against the
    card's 16px because the panel is a two-column grid whose rows are 4px apart —
@@ -1995,7 +1996,7 @@ kbd {
 
 /* Four pages write this pair (`web/src/pages/Fleet.tsx:181`,
    `web/src/pages/Databases.tsx:260`, `web/src/pages/ClientAddresses.tsx:254`,
-   `web/src/pages/Poolers.tsx:539`) and no rule defined it, so every header's
+   `web/src/pages/Poolers.tsx:542`) and no rule defined it, so every header's
    Range picker has been rendering as a bare UA `<select>` under loose text. One
    rule here covers all four call sites — the fix the fold note at `:1503-1508`
    points at, which is "one rule for N call sites", not "a fifth copy". */
@@ -2290,4 +2291,51 @@ kbd {
      `?? []` defect wearing a border. */
   text-align: right;
   overflow-wrap: anywhere;
+}
+
+/* --- R10.7 load chart: the per-frame hue ---------------------------------- */
+
+/* Six measures, one hue each, in the fixed slot order the categorical palette
+   assigns and never cycles (`tokens.css:39-44`, dark step `:121-128` and
+   `:170-177`). Each class sets the `--spark-hue` variable that `.spark-line`
+   and `.spark-marker` read, so the mark rules above stay one rule for six
+   frames instead of six rules for one frame each.
+   Per-entity classes, the shape `.qla-key--exec` / `.qla-key--io` already use —
+   and appended at the end of the file so adding them moves no line number any
+   other file cites. The values are `var(--series-N)` and not literals: the file
+   writes no hex, and `make palette-check` scans `tokens.css` for the table. */
+.spark-hue--exec {
+  --spark-hue: var(--series-1); /* blue    — execution time */
+}
+
+.spark-hue--io {
+  --spark-hue: var(--series-2); /* orange  — IO wait. The same slot
+                                   `QueryLoadArea` gives its IO band, so the two
+                                   charts do not give one measure two hues. */
+}
+
+.spark-hue--lock {
+  --spark-hue: var(--series-3); /* aqua    — lock wait */
+}
+
+.spark-hue--rows {
+  --spark-hue: var(--series-4); /* yellow  — rows */
+}
+
+.spark-hue--hit {
+  --spark-hue: var(--series-5); /* magenta — shared blocks hit */
+}
+
+.spark-hue--read {
+  --spark-hue: var(--series-6); /* green   — shared blocks read */
+}
+
+/* The head's right-hand cluster, when a card brings both its own actions and a
+   chart toolbar (R5.6): `.card-head` distributes free space between its
+   children, so the two clusters would drift apart across the head. The auto
+   margin takes all of it, which keeps them one group at the right. A card with
+   a single cluster matches nothing and is untouched — `SystemInsights.tsx`'s
+   head is unchanged by the rule it cannot see. */
+.card-head > .card-actions + .card-actions {
+  margin-left: auto;
 }

@@ -30,6 +30,7 @@ import type { ClientConfig } from "../api/client";
 import { FIXTURE_QUERY_DETAIL } from "../api/fixtures";
 import type { QueryDetailView, QuerySeries } from "../api/types";
 import { buildPath } from "../routes";
+import { PER_QUERY_EXECUTION_METRIC, perQueryPromql } from "../components/ChartToolbar";
 import { DEFAULT_STATE, type UrlState } from "../state/urlState";
 import { formatTimestamp, utcTitle } from "../lib/format";
 import { detailParamsFrom, QueryDetailPage, type QueryDetailPageProps } from "./QueryDetail";
@@ -219,10 +220,75 @@ describe("QueryDetailPage", () => {
     // arrives as a prop. A page that accepts it and never forwards it typechecks
     // and renders an empty panel — this is the assertion that catches that.
     const withSeries = renderPage();
-    expect(withSeries.container.querySelectorAll("[data-panel='load'] .small-multiple")).toHaveLength(4);
+    expect(withSeries.container.querySelectorAll("[data-panel='load'] .small-multiple")).toHaveLength(6);
     const without = renderPage({ series: undefined });
     expect(without.container.querySelector("[data-panel='load'] .small-multiples")).toBeNull();
     expect(without.container.querySelector("[data-panel='load'] .chart-empty")).not.toBeNull();
+  });
+
+  /* ── G6's mount ──────────────────────────────────────────────────────────
+   *
+   * The toolbar was mounted by `SystemInsights.tsx` alone and the two query
+   * pages had no export at all. Three assertions, and they are different jobs:
+   * the structure says the toolbar is here, the deep link says it is pointed at
+   * the right family over the right window, and the empty case says the four
+   * controls name what they need when there is nothing to act on. */
+
+  it("mounts the chart toolbar on the load card, owning the card head", () => {
+    const { container } = renderPage();
+    const panel = container.querySelector("[data-panel='load']");
+    // The title the toolbar renders *is* the card's heading — `aria-labelledby`
+    // points at it — so the page draws no second head and the panel gains no
+    // nested card: the chart renders with `renderCard={false}` for exactly this.
+    expect(panel?.querySelector("h2.card-title")?.textContent).toBe("Load");
+    expect(panel?.querySelector("h2.card-title")?.getAttribute("id")).toBe("qd-chart-title");
+    expect(panel?.querySelectorAll(".card-head")).toHaveLength(1);
+    expect(panel?.tagName).toBe("SECTION");
+    const toolbar = panel?.querySelector("[data-role='chart-toolbar']");
+    expect(toolbar?.getAttribute("aria-label")).toBe("Load chart toolbar");
+    expect(toolbar?.querySelectorAll("[data-role]")).toHaveLength(4);
+    // The page's own cluster rides in the `actions` slot beside the control row,
+    // and the frames are inside the plot surface rather than above it.
+    expect(panel?.querySelector(".card-actions:not(.chart-toolbar) .card-meta")?.textContent).toBe("2 minutes");
+    expect(container.querySelectorAll("[data-panel='load']")).toHaveLength(1);
+    expect(panel?.querySelectorAll("[data-role='plot']")).toHaveLength(1);
+    expect(panel?.querySelectorAll("[data-role='plot'] .small-multiple")).toHaveLength(6);
+    // R10.13's explanation lives in the card note the toolbar renders, and the
+    // deep link names R9.5's per-query entry — the caveat is written into the
+    // note rather than left to be assumed.
+    expect(panel?.querySelector(".card-note")?.textContent).toContain("per-query execution-time entry");
+  });
+
+  it("points the deep link at the per-query entry over the series' own span", () => {
+    // The window is `seriesWindow(points)`, not the URL's range: the page's range
+    // is a preset and the series may hold fewer minutes than it covers. And the
+    // expression is the catalogue's own string, because the route matches the
+    // whole expression and a `fingerprint=` matcher would be a 400.
+    const { container } = renderPage();
+    const href = container.querySelector("[data-panel='load'] [data-role='deep-link']")?.getAttribute("href") ?? "";
+    const url = new URL(href, "https://pgsi.example");
+    expect(url.pathname).toBe("/api/v1/metrics/query");
+    expect(url.searchParams.get("promqlQuery")).toBe(perQueryPromql(PER_QUERY_EXECUTION_METRIC));
+    expect(url.searchParams.get("startTime")).toBe("2026-11-20T09:11:00Z");
+    expect(url.searchParams.get("endTime")).toBe("2026-11-20T09:12:00Z");
+  });
+
+  it("disables the four controls when there is no series, each naming its own need", () => {
+    // The case the mount is most likely to get wrong: with no series the chart
+    // hands back one sentence and no frames, so PNG has nothing to photograph,
+    // the CSV would be a header row and nothing else, the zoom would arm a
+    // gesture over an empty frame, and the link would spell 1970 for both bounds.
+    // A control that stays enabled there is a control that acts on nothing.
+    const { container } = renderPage({ series: undefined });
+    const panel = container.querySelector("[data-panel='load']");
+    const disabled = Array.from(panel?.querySelectorAll("button[disabled]") ?? []).map((b) =>
+      b.getAttribute("data-role"),
+    );
+    expect(disabled).toEqual(["zoom", "download-png", "download-csv"]);
+    const link = panel?.querySelector("[data-role='deep-link']");
+    expect(link?.tagName).toBe("SPAN");
+    expect(link?.getAttribute("aria-disabled")).toBe("true");
+    expect(link?.getAttribute("title")).toContain("disabled, needs");
   });
 
   it("renders the payload it is given, not only the fixture", () => {

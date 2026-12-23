@@ -138,3 +138,27 @@ export function daysUntil(value: string | null, now: Date = new Date()): number 
   if (date === null) return null;
   return Math.floor((date.getTime() - now.getTime()) / 86_400_000);
 }
+
+/** The same string as epoch **seconds**, `null` when it is not one.
+ *
+ *  Appended at the end of the file, the convention `styles/base.css` states for
+ *  its own appends and `state/urlState.ts`'s `rangeSeconds` uses: a file other
+ *  files cite by line number gains a line at the bottom and moves none.
+ *
+ *  It exists for R5.6's window arithmetic. A `TimeWindow` is a pair of epoch
+ *  seconds (`ChartToolbar.tsx`'s `TimeWindow`), a payload stamp is an RFC 3339
+ *  string, and every mount that turns a payload into a window has to cross that
+ *  seam — the two query pages both do, once for the payload's `generatedAt` and
+ *  once per series point. `parseDate` is the gate (it validates the string
+ *  against R10.21's shape before `new Date` sees it), so this is `parseDate`
+ *  with the unit converted: milliseconds to seconds, rounded, because a
+ *  fractional second in the payload is noise and a window bound that is
+ *  `1764.... .4` cannot be compared with one that is not.
+ *
+ *  `null` rather than `0` for a bad stamp, for the reason `parseDate` gives: a
+ *  zero is a timestamp — the epoch — and a window built from two zeros is a
+ *  different claim from "this payload carries no usable stamp". */
+export function epochSeconds(value: string | null): number | null {
+  const date = parseDate(value);
+  return date === null ? null : Math.round(date.getTime() / 1000);
+}

@@ -637,7 +637,7 @@ describe("useAlertsFetch — the R10.22 envelope (S96/S97)", () => {
 
   it("issues exactly one query per rule, each with the rule's own expr", () => {
     // The route takes one `query` param, so sixteen rules cannot share one
-    // request the way Poolers' nine families can (`Poolers.tsx:194`'s
+    // request the way Poolers' nine families can (`Poolers.tsx:197`'s
     // `{__name__=~"a|b"}` selector). The set of `query=` params is therefore the
     // set of rule exprs — and a hook that queried one rule for all sixteen rows,
     // or dropped a rule, fails here rather than rendering a plausible table.

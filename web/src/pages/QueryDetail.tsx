@@ -27,7 +27,7 @@
  * and `?user=`; with both omitted the header's `database` and `user` name the
  * highest-`total_exec_ms` `(datname, usename)` pair that fingerprint has in that
  * cluster, ties broken lexicographically (`requirements.md:203`, A3's ruling on
- * the question `internal/api/query_detail.go:93` routed). Two things follow, and
+ * the question `internal/api/query_detail.go:91` routed). Two things follow, and
  * both are handled by keeping param extraction in one exported function:
  *
  *   - the two optionals arrive in `UrlState` when A4 widens it (the standing ask;
@@ -44,19 +44,51 @@
  * `requirement: "R10.7"`, `path: "/c/:ns/:name/queries/:fingerprint"`) and its
  * `component:` is this file — the file-plus-entry pair that replaced the old
  * `App.tsx` if-chain. The flip A4 owed this file has happened.
+ *
+ * ── R5.6 on the load card ────────────────────────────────────────────────
+ *
+ * The load block is the one on this page with an export story, so it is the one
+ * that mounts R5.6's `ChartToolbar`: drag-to-zoom over the six frames, a CSV of
+ * the plotted minutes, a PNG of the column, and the R9.5 deep link. The toolbar
+ * renders the card head and the plot frame, so the section keeps only the
+ * `data-panel` and `aria-labelledby` attributes this page's contract with its own
+ * tests needs, and the chart renders with `renderCard={false}`.
+ *
+ * Two of the four controls need a decision from the page rather than from the
+ * component. The un-zoomed window is the span the series covers
+ * (`seriesWindow`), not the URL's range: the samples are per minute and the store
+ * answers what it has. And a zoom that outlives its data — the series refetches
+ * to a shorter span — is dropped back to the full window rather than clamped into
+ * it, because a clamped window is a range the reader never chose and never saw
+ * change.
  */
 
-import { useMemo, type ReactElement } from "react";
+import { useMemo, useState, type ReactElement } from "react";
 
 import { FIXTURE_QUERY_DETAIL } from "../api/fixtures";
-import type { QueryDetailView, QuerySeries } from "../api/types";
+import type { QueryDetailView, QuerySeries, QuerySeriesPoint } from "../api/types";
 import { buildPath, type PageProps } from "../routes";
 import type { UrlState } from "../state/urlState";
 import { useQueryDetail } from "../state/useQueryDetail";
 import { seriesParamsFor, useQuerySeries } from "../state/useQuerySeries";
 import { formatTimestamp, utcTitle } from "../lib/format";
 
-import { QueryLoadChart } from "../components/QueryLoadChart";
+import {
+  ChartToolbar,
+  PER_QUERY_EXECUTION_METRIC,
+  perQueryPromql,
+  PROMETHEUS_METRICS_QUERY_PATH,
+  type TimeWindow,
+} from "../components/ChartToolbar";
+import {
+  exportLoadPng,
+  loadCsvTable,
+  loadEmptyNote,
+  minutesLabel,
+  QueryLoadChart,
+  seriesWindow,
+  sliceSeries,
+} from "../components/QueryLoadChart";
 import { LatencyHistogram } from "../components/LatencyHistogram";
 import { PlanList } from "../components/PlanList";
 import { RecommendationList } from "../components/RecommendationList";
@@ -172,6 +204,37 @@ export function QueryDetailPage(props: QueryDetailPageProps): ReactElement {
     props.series ??
     seriesData.series?.data.find((entry) => entry.fingerprint === view.fingerprint);
 
+  // ── R5.6's load window ────────────────────────────────────────────────────
+  //
+  // The un-zoomed window is the span the samples cover, so it is derived from
+  // the data rather than from `state.range`: the URL's range is the request's
+  // window and the store answers what it has, which is not the same interval.
+  //
+  // A zoom outlives its data whenever the series refetches to a shorter span.
+  // It is dropped rather than clamped into the new full window, because a
+  // clamped window is a range the reader never drew and never saw change — the
+  // toolbar's own `Reset zoom` restores `fullWindow`, and dropping makes the two
+  // agree instead of disagreeing after a refetch.
+  const points = useMemo<readonly QuerySeriesPoint[]>(() => series?.points ?? [], [series]);
+  const fullLoadWindow = useMemo<TimeWindow>(() => seriesWindow(points), [points]);
+  const [zoom, setZoom] = useState<TimeWindow | null>(null);
+  const loadWindow = useMemo<TimeWindow>(
+    () =>
+      zoom !== null && zoom.start >= fullLoadWindow.start && zoom.end <= fullLoadWindow.end
+        ? zoom
+        : fullLoadWindow,
+    [fullLoadWindow, zoom],
+  );
+  // The chart takes the slice, not the whole series: R5.6's zoom is the page's
+  // decision and the chart's only knowledge is what it is handed. The CSV takes
+  // the same slice, so an export carries the minutes the frames are drawing and
+  // not the minutes the store happened to answer.
+  const plot = useMemo<QuerySeries | undefined>(
+    () => (series === undefined ? undefined : { ...series, points: sliceSeries(points, loadWindow) }),
+    [loadWindow, points, series],
+  );
+  const loadCsv = useMemo(() => loadCsvTable(plot?.points ?? []), [plot]);
+
   // Every hook above runs before this return: a hook below an early return is a
   // different hook count between renders, which is the rule `Fleet.tsx:66-67`
   // states for its column menu. A detail URL with no fingerprint has nothing to
@@ -186,6 +249,15 @@ export function QueryDetailPage(props: QueryDetailPageProps): ReactElement {
   // `/c/:ns/:name/queries/:fingerprint` spells the same level — so the crumb
   // renders four levels: the spec's three plus the list the route passes through.
   const clusterId = `${view.namespace}/${view.cluster}`;
+
+  // Nothing to plot: no series at all, or a series with no samples in it. Both
+  // cases hand the toolbar no children, which is what disables Download PNG — a
+  // frame holding only R10.13's sentence has nothing to photograph — and both
+  // disable the zoom and the deep link, which then name their own reason
+  // (R10.12) instead of arming a gesture over an empty frame or linking a window
+  // of `1970-01-01T00:00:00Z` for both bounds.
+  const empty = plot === undefined || plot.points.length === 0;
+  const promql = empty ? "" : perQueryPromql(PER_QUERY_EXECUTION_METRIC);
 
   return (
     // The extracted params are on the element so the extraction is observable
@@ -252,8 +324,44 @@ export function QueryDetailPage(props: QueryDetailPageProps): ReactElement {
 
       {/* The four blocks, in R10.7's own order: load chart, latency, plans,
           recommendations. Each is its own card and its own component file, so a
-          reviewer can audit one requirement at a time. */}
-      <QueryLoadChart series={series} />
+          reviewer can audit one requirement at a time. The load card is the one
+          R5.6's toolbar owns, so its section carries the toolbar's head and only
+          the attributes this page's contract with its own tests needs. */}
+      <section className="card" data-panel="load" aria-labelledby="qd-chart-title">
+        <ChartToolbar
+          titleId="qd-chart-title"
+          title="Load"
+          /* The catalogue's own text and not a re-typed expression: the route
+             matches on the whole string, so a `fingerprint=` matcher added here
+             would be a 400 rather than this row's rate. Which is why the note
+             says what the link names instead of leaving it to be assumed. */
+          promql={promql}
+          window={loadWindow}
+          fullWindow={fullLoadWindow}
+          onWindowChange={empty ? undefined : setZoom}
+          /* Gated with the other three, for the same reason the PNG is: an empty
+             payload's CSV is a header row and nothing else, and a control whose
+             file has no data in it is the same control as one with nothing to
+             photograph. */
+          csv={empty ? undefined : loadCsv}
+          /* The six frames stacked into one image, rather than the generic
+             path's single `<svg>` — the card is six of them in a column and a
+             plot of one frame is not the plot. */
+          exportPng={exportLoadPng}
+          metricsPath={PROMETHEUS_METRICS_QUERY_PATH}
+          note="Per-minute samples for this fingerprint (R8.11's series endpoint). The deep link names R9.5's per-query execution-time entry — the family these numbers come from — because the route matches the catalogue's whole expression and cannot carry this row's fingerprint alone."
+          /* The count is the minutes the panel is showing, which is the whole
+             series until a zoom narrows it — the same number the frames draw. */
+          actions={
+            series === undefined ? undefined : (
+              <span className="card-meta num">{minutesLabel(plot?.points.length ?? 0)}</span>
+            )
+          }
+          emptyNote={loadEmptyNote(series)}
+        >
+          {empty ? undefined : <QueryLoadChart series={plot} renderCard={false} />}
+        </ChartToolbar>
+      </section>
       <LatencyHistogram latency={view.latency} />
       <PlanList plans={view.plans} planChanges={view.planChanges} />
       <RecommendationList

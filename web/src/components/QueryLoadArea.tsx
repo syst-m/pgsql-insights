@@ -37,7 +37,7 @@
  *                         `dto/queries.go:77`) — R3.2's derived load column, a
  *                         per-query scalar on a list row, so not a band. A3
  *                         admitted `io_time` to the family (5668cb3), A2 put it
- *                         on the DTO (`dto/series.go:64`, 51f4485) and mirrored
+ *                         on the DTO (`dto/series.go:70`, 51f4485) and mirrored
  *                         it (`api/types.ts:742`, d2ffbfb), and the catalogue
  *                         mints `aggregate.io_time`
  *                         (`api/promql_catalogue.go:313`) as the derived entry
@@ -263,10 +263,10 @@ export type QueryLoadSeriesKey = "exec" | "io";
  *  pins these four values to the two invocations the header records, which is
  *  what turns the header's claim into something that can fail.
  *
- *  The render does not read this for its colours: `web/src/styles/base.css:1557`
- *  and `web/src/styles/base.css:1576` map `--series-1` onto the exec key and the
- *  exec band, and `web/src/styles/base.css:1561` and
- *  `web/src/styles/base.css:1582` do the same for IO, because an area needs
+ *  The render does not read this for its colours: `web/src/styles/base.css:1558`
+ *  and `web/src/styles/base.css:1577` map `--series-1` onto the exec key and the
+ *  exec band, and `web/src/styles/base.css:1562` and
+ *  `web/src/styles/base.css:1583` do the same for IO, because an area needs
  *  `color-mix()` and a stroke width that an inline `var()` would have to
  *  restate. The constant is the inventory the legend and the test both key on,
  *  not the styling path. */

@@ -191,7 +191,7 @@ describe("POOLER_CHARTS — the nine families", () => {
       formatSize(8412093),
     );
     // The family is in microseconds (the exporter's HELP line, at
-    // `web/src/pages/Poolers.tsx:177`); `formatDurationMs` takes ms, so the chart
+    // `Poolers.tsx:180`); `formatDurationMs` takes ms, so the chart
     // divides. A formatter that multiplied would render "17m 23s" for 1.04 ms.
     expect(byMetric.get("pgsi_pgbouncer_stats_total_wait_time")!(1042.5)).toBe(
       formatDurationMs(1042.5 / 1000),
@@ -354,7 +354,7 @@ describe("PoolerConfigPanel", () => {
       expect(dd.getAttribute("class"), `${label} is not marked num`).toBeNull();
     }
     // The one always-present row keeps its `num` class even though a namespace is
-    // not a number: `FragmentRow` (`Poolers.tsx:486`) keys the class off the
+    // not a number: `FragmentRow` (`Poolers.tsx:489`) keys the class off the
     // *value*, not off the field's type, so `num` means "there is something here"
     // and the em-dash arm above is the complete statement of the rule.
     expect(rows.find(([label]) => label === "Namespace")![1].getAttribute("class")).toBe("num");

@@ -1,4 +1,4 @@
-/* The chart's own contract: R10.9's bar half (`requirements.md:422`) and the
+/* The chart's own contract: R10.9's bar half (`requirements.md:424`) and the
  * dataviz mark specs the component header claims to follow.
  *
  * Organised by the three exports, because each is a separate contract and the

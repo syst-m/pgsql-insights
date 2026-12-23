@@ -5,7 +5,7 @@
  * The route entry is `routes.ts:274` (`page: "client-addresses"`,
  * `requirement: "R10.3 · R3.7 · R6.4"`, `path: "/c/:ns/:name/client-addresses"`);
  * its `component:` was `null` until this commit, the same half-pair shape
- * `843986b` was for Tags. R10.3 (`requirements.md:416`) names the page; R3.7
+ * `843986b` was for Tags. R10.3 (`requirements.md:418`) names the page; R3.7
  * (`:312`) is what it is about — "the by-database / by-user / by-client-address
  * rollups" — and this file is the by-client-address third of that.
  *

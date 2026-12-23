@@ -31,6 +31,32 @@
  * same argument `SystemInsights.tsx`'s placeholder made before this component
  * existed: an inert control that does not say why is R10.12's failure mode in
  * button form.
+ *
+ * ── G6: the two query mounts ────────────────────────────────────────────────
+ *
+ * This file had one consumer. `SystemInsights.tsx` mounted it on eleven system
+ * panels and no query page mounted it at all, so the two pages R5.6 is about —
+ * the per-query list and the per-query detail — had no export of any kind while
+ * the system page had four controls on every panel. G6 mounts it on both, and
+ * three changes in this file were what the mounts asked for:
+ *
+ *  - **`actions`**, a slot for the card head's own content. The Queries card
+ *    head already carries a row count, a column menu and a density toggle;
+ *    without the slot the toolbar row would have been the head's only child and
+ *    the page's controls nowhere, and with a wrapper div instead the head's DOM
+ *    would have gained a level on one page and not the others.
+ *  - **`metricsPath`**, which of R8.3's pair the app's own route is. The system
+ *    panels evaluate the system family; the query pages evaluate R9.5's
+ *    per-query family, and the catalogue matches on the whole expression.
+ *  - **`svgBox`** and **`rasterToPng`**, exported. The load chart exports six
+ *    frames stacked into one document, and a document composed by the caller has
+ *    no element to photograph — the generic path could only ever see one frame.
+ *    Finding that the generic path was also drawing the canvas onto *itself*
+ *    (`drawImage(canvas, …)`, which is a no-op) came out of the same read: the
+ *    PNG control had never produced a PNG on any page.
+ *
+ * `pgsiMetricsSystem` became `pgsiMetricsRoute` in the same pass, the name being
+ * the claim the parameter disproves.
  */
 
 import {
@@ -66,7 +92,13 @@ export interface TimeWindow {
  *  toolbar is worse than an empty bound. */
 export function rfc3339(epochSeconds: number): string {
   if (!Number.isFinite(epochSeconds)) return "";
-  return new Date(Math.trunc(epochSeconds) * 1000).toISOString();
+  // `toISOString` always writes three decimal digits and the API's own emitters
+  // never do — `testdata/api/*.json` spell `generatedAt` as `…T09:12:03Z` — and
+  // the truncation above guarantees the field can only ever be `.000`, so it is
+  // dropped. G6 is why it matters: the two query mounts hand this the payload's
+  // own stamp, and a deep link spelling the same instant a second way is a
+  // second instant as far as a reader is concerned.
+  return new Date(Math.trunc(epochSeconds) * 1000).toISOString().replace(/\.000Z$/, "Z");
 }
 
 /* ── Download CSV ─────────────────────────────────────────────────────────── */
@@ -182,94 +214,183 @@ export type PngExporter = (plot: Element | null, stem: string) => Promise<PlotIm
 
 export const SVG_XMLNS = "http://www.w3.org/2000/svg";
 
-/** The plot's markup as a data URL, or null when the element has nothing to
- *  serialize. `XMLSerializer` is the browser path; `outerHTML` is the fallback
- *  for a host that has a DOM but not the serializer. */
-function serializeSvg(svg: Element): string | null {
+/** The plot's markup as a standalone SVG document string, or null when the
+ *  element has nothing to serialize. `XMLSerializer` is the browser path;
+ *  `outerHTML` is the fallback for a host that has a DOM but not the serializer.
+ *
+ *  Exported, and split away from the href builder below by G6, for one reason: a
+ *  caller that composes its own `<svg>` has markup and not an element to hand.
+ *  The stacked load chart nests six frames into one document the page owns, and
+ *  the two consumers of a document want different forms of it — the download
+ *  wants an href, the canvas wants the string. */
+export function svgMarkup(svg: Element): string | null {
   let raw: string | null = null;
   if (typeof XMLSerializer === "function") raw = new XMLSerializer().serializeToString(svg);
   else if (typeof svg.outerHTML === "string" && svg.outerHTML.length > 0) raw = svg.outerHTML;
   if (raw === null || raw.length === 0) return null;
   // A serialized fragment loses the namespace declaration the inline element
   // inherits from its parent, and an SVG without it is not an image.
-  const markup = /\bxmlns=/.test(raw)
+  return /\bxmlns=/.test(raw)
     ? raw
     : raw.replace(/^<svg(?=[\s>])/, `<svg xmlns="${SVG_XMLNS}"`);
+}
+
+/** SVG markup as the data URL a file hand-off takes.
+ *
+ *  Takes the markup and not the element, so the raster path below can build the
+ *  same URL from a document it composed itself. */
+export function svgDataUrl(markup: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`;
 }
 
-/** Load an image href, resolving once it decodes and rejecting when it cannot. */
-function loadImage(href: string): Promise<void> {
+/** Load an image href, resolving with the decoded element and rejecting when it
+ *  cannot decode.
+ *
+ *  The element rather than `void`, because the raster path has to draw
+ *  *something*: this function used to resolve nothing and the caller then drew
+ *  the canvas onto itself, which is a no-op — every PNG it produced was a
+ *  transparent 300×150 rectangle. Two latent bugs in one line, and both were
+ *  invisible while jsdom answered null for `getContext`, because the branch that
+ *  hid them is the branch the test suite always took. */
+export function loadImage(href: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     if (typeof Image !== "function") {
       reject(new Error("no Image constructor"));
       return;
     }
     const img = new Image();
-    img.onload = () => resolve();
+    img.onload = () => resolve(img);
     img.onerror = () => reject(new Error(`image failed to load: ${href.slice(0, 48)}`));
     img.src = href;
   });
 }
 
-/** Rasterize a plot to a PNG data URL.
+/** Rasterize finished SVG markup to a PNG data URL, or hand back null when the
+ *  host has no canvas to draw it on.
  *
- *  The plot's `<svg>` is serialized and drawn onto a 2d canvas, which is the
- *  only in-browser route from vector markup to a PNG — there is no `svg → png`
- *  encoder in the platform. Where the host has no canvas (jsdom answers
- *  "Not implemented" and returns a null context, which is also what
- *  `web/src/components/HealthBar.tsx:66` probes) the serialized SVG is returned
- *  instead, and the filename's extension follows the bytes: `chart.svg`, not
- *  `chart.png` over SVG content. Downloading something is better than
- *  downloading nothing, and naming SVG bytes `.png` is the lie the extension
- *  exists to prevent.
+ *  Markup to canvas is the only in-browser route from vector markup to a PNG —
+ *  there is no `svg → png` encoder in the platform: the document is loaded as an
+ *  image and the image is drawn onto a 2d context. A null return is the honest
+ *  answer and not a failure. jsdom answers "Not implemented" for `getContext` and
+ *  returns a null context, which is also what `web/src/components/HealthBar.tsx:66`
+ *  probes, and both callers read the null as "fall back to the SVG bytes".
+ *
+ *  Exported because the stacked load chart needs the raster without an element to
+ *  photograph: `QueryLoadChart.exportLoadPng` composes the six frames into one
+ *  document, so the caller — not this file's generic path — is the one that knows
+ *  the image's width and height. */
+export async function rasterToPng(
+  markup: string,
+  width: number,
+  height: number,
+  stem: string,
+): Promise<PlotImage | null> {
+  if (typeof document === "undefined") return null;
+  if (!(width > 0) || !(height > 0)) return null;
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext?.("2d") ?? null;
+  if (ctx === null || typeof canvas.toDataURL !== "function") return null;
+
+  canvas.width = Math.ceil(width);
+  canvas.height = Math.ceil(height);
+  try {
+    const img = await loadImage(svgDataUrl(markup));
+    ctx.drawImage(img, 0, 0);
+    return { href: canvas.toDataURL("image/png"), filename: `${stem}.png`, mime: "image/png" };
+  } catch {
+    // A canvas that exists but cannot decode the document (a foreignObject, a
+    // font it cannot resolve) has no raster, and the caller falls back.
+    return null;
+  }
+}
+
+/** Rasterize a plot element to a PNG data URL.
+ *
+ *  Where the host has no canvas the serialized SVG is returned instead, and the
+ *  filename's extension follows the bytes: `chart.svg`, not `chart.png` over SVG
+ *  content. Downloading something is better than downloading nothing, and naming
+ *  SVG bytes `.png` is the lie the extension exists to prevent.
  *
  *  A plot drawn to a `<canvas>` rather than an `<svg>` (the R10.6 sparkline
  *  variant) is served by the same rule once it exposes its own export: the
  *  `exportPng` prop replaces this function wholesale, so a chart that can
- *  produce a better image than the generic path is not limited by it. */
+ *  produce a better image than the generic path is not limited by it. Query
+ *  Detail takes that prop — six frames in one card is a document no single
+ *  element can be photographed as. */
 export async function exportPlotPng(plot: Element | null, stem: string): Promise<PlotImage | null> {
   if (plot === null) return null;
   const svg = matchesSvg(plot) ? plot : plot.querySelector("svg");
   if (svg === null) return null;
-  const svgHref = serializeSvg(svg);
-  if (svgHref === null) return null;
+  const markup = svgMarkup(svg);
+  if (markup === null) return null;
 
-  const svgFallback: PlotImage = { href: svgHref, filename: `${stem}.svg`, mime: "image/svg+xml" };
-  if (typeof document === "undefined") return svgFallback;
+  const svgFallback: PlotImage = {
+    href: svgDataUrl(markup),
+    filename: `${stem}.svg`,
+    mime: "image/svg+xml",
+  };
+  const box = svgBox(svg);
+  if (box === null) return svgFallback;
 
-  const canvas = document.createElement("canvas");
-  const ctx = canvas.getContext?.("2d") ?? null;
-  if (ctx === null || typeof canvas.toDataURL !== "function") return svgFallback;
-
-  const width = positiveAttr(svg, "width") ?? canvas.width;
-  const height = positiveAttr(svg, "height") ?? canvas.height;
-  if (width <= 0 || height <= 0) return svgFallback;
-  try {
-    canvas.width = width;
-    canvas.height = height;
-    await loadImage(svgHref);
-    ctx.drawImage(canvas, 0, 0);
-    return { href: canvas.toDataURL("image/png"), filename: `${stem}.png`, mime: "image/png" };
-  } catch {
-    // A canvas that exists but cannot decode the SVG (a foreignObject, a font
-    // it cannot resolve) still has a serializable plot, so the SVG is the file.
-    return svgFallback;
-  }
+  return (await rasterToPng(markup, box.width, box.height, stem)) ?? svgFallback;
 }
 
 function matchesSvg(el: Element): boolean {
   return typeof el.matches === "function" && el.matches("svg");
 }
 
-/** An element attribute as a positive integer, or null. SVG charts here carry
- *  explicit `width`/`height` (`web/src/components/QueryLoadChart.tsx:165-167`),
- *  which is what the raster needs; a plot sized by CSS alone has no number to
- *  read and takes the fallback path. */
+/** An element attribute as a positive integer, or null.
+ *
+ *  `Number("100%")` is NaN, so the guard rejects a percentage width along with
+ *  the missing and the zero — which is the whole point, because it is the shape
+ *  every `<svg>` in this app actually carries (see `svgBox`). */
 function positiveAttr(el: Element, name: string): number | null {
   if (typeof el.getAttribute !== "function") return null;
   const n = Number(el.getAttribute(name));
   return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** A plot's size in user units. */
+export interface SvgBox {
+  width: number;
+  height: number;
+}
+
+/** The plot's size, `viewBox` first and `width`/`height` attributes second.
+ *
+ *  The order is the finding. Every `<svg>` this app renders in a chart frame is
+ *  written `width="100%"` with a pixel `height` — the sparkline does exactly that
+ *  (`web/src/components/Sparkline.tsx:299-302`) — so the attribute route reads
+ *  NaN for the width and the raster came out at the canvas's default 300×150 and
+ *  squashed. `exportPlotPng` had been doing that to every plot it was handed
+ *  since the day it was written; the `viewBox` is the only number the component
+ *  states that is the plot's own width, so it is asked first and the attributes
+ *  are the fallback for a plot that states no viewBox. */
+export function svgBox(el: Element): SvgBox | null {
+  if (typeof el.getAttribute === "function") {
+    const vb = el.getAttribute("viewBox") ?? el.getAttribute("viewbox");
+    if (vb !== null) {
+      const parts = vb.trim().split(/[\s,]+/).map(Number);
+      // Four numbers is a viewBox; the third and fourth are the width and height.
+      // Bound locally because `noUncheckedIndexedAccess` makes `parts[2]`
+      // `number | undefined`, and the guard is what proves it isn't.
+      const width = parts[2];
+      const height = parts[3];
+      if (
+        parts.length === 4 &&
+        parts.every((n) => Number.isFinite(n)) &&
+        width !== undefined &&
+        height !== undefined &&
+        width > 0 &&
+        height > 0
+      ) {
+        return { width, height };
+      }
+    }
+  }
+  const width = positiveAttr(el, "width");
+  const height = positiveAttr(el, "height");
+  return width === null || height === null ? null : { width, height };
 }
 
 /* ── the Prometheus/Grafana deep link ─────────────────────────────────────── */
@@ -284,12 +405,46 @@ export interface DeepLinkOptions {
   prometheusBase?: string;
   /** The datasource Grafana's Explore payload names. */
   datasourceUid?: string;
+  /** Which of R8.3's pair the app's own route is. Defaults to the system route;
+   *  the two query pages pass `PROMETHEUS_METRICS_QUERY_PATH`, because the
+   *  expression they can name is a per-query catalogue entry and the route that
+   *  evaluates it is the one that serves that family. */
+  metricsPath?: string;
 }
 
 /** R8.3's system route, the default target. `web/src/api/types.ts:1324-1328`
  *  enumerates R8.3's pair and `requirements.md:207` names this one as R5.6's
  *  external-link destination. */
 export const PROMETHEUS_METRICS_SYSTEM_PATH = "/api/v1/metrics/system";
+
+/** R8.3's per-query route — the other half of the pair, and the target of the
+ *  two query mounts. `internal/api/promql_catalogue.go:67` is the Go side's name
+ *  for it, and the catalogue's R9.5 entries all carry it as their endpoint. */
+export const PROMETHEUS_METRICS_QUERY_PATH = "/api/v1/metrics/query";
+
+/** The expression R9.5's per-query family is catalogued as, for one metric.
+ *
+ *  Verbatim from the catalogue's own builder — `topk(50, sum by (namespace,
+ *  cluster, pod, instance_role, fingerprint, queryid) (rate(<metric>[5m])))` —
+ *  which is the same N the exporter exports (`metrics.topN` defaults to 50), so
+ *  the number means the same thing on both sides. Spelled here rather than
+ *  copied per page because both query mounts name it, and a deep link that
+ *  re-typed the expression would be a link to a query the route rejects: the
+ *  catalogue matches on the whole string, and an unmatched expression is a 400
+ *  unless a Prometheus is configured to evaluate it (`c26e552:api/openapi.yaml:4315`). */
+export function perQueryPromql(metric: string): string {
+  return `topk(50, sum by (namespace, cluster, pod, instance_role, fingerprint, queryid) (rate(${metric}[5m])))`;
+}
+
+/** The metric name both query mounts hand to `perQueryPromql`: R9.5's
+ *  per-query execution time. Its catalogue entry is the first aggregate row at
+ *  `internal/api/promql_catalogue.go:197`, and the `Query` string every
+ *  per-query entry carries is built at `internal/api/promql_catalogue.go:242`.
+ *  It is the one of the five per-query families a chart deep link can name
+ *  without also naming the row: the route matches the whole expression, so the
+ *  expression carries no `fingerprint=` matcher and the link opens the family
+ *  the page's numbers come from rather than that fingerprint's series. */
+export const PER_QUERY_EXECUTION_METRIC = "pgsi_query_execution_time_seconds_total";
 
 /** Normalise a base URL: null when absent, no trailing slash otherwise (a base
  *  of `https://x/` producing `https://x//explore` is the whole bug class). */
@@ -330,14 +485,24 @@ export function prometheusGraph(promql: string, window: TimeWindow): string {
  *  (`a20a874:api/openapi.yaml:3535-3536`, with `query` as the documented alias),
  *  `startTime` (`60cedf8:api/openapi.yaml:4990`) and `endTime` (`60cedf8:api/openapi.yaml:4997`),
  *  and `a20a874:api/openapi.yaml:3585-3587` requires the two bounds together — "one
- *  bound alone is 400" — which is why this function always emits both. */
-export function pgsiMetricsSystem(promql: string, window: TimeWindow): string {
+ *  bound alone is 400" — which is why this function always emits both.
+ *
+ *  `pgsiMetricsSystem` until G6, when the Queries and Query Detail mounts needed
+ *  the other half of R8.3's pair and the name became the claim it was not. The
+ *  path is a parameter with the system route as its default, so every existing
+ *  call — and the route R10.10's ruling names as this control's target — reads
+ *  the same as it did. */
+export function pgsiMetricsRoute(
+  promql: string,
+  window: TimeWindow,
+  path: string = PROMETHEUS_METRICS_SYSTEM_PATH,
+): string {
   const params = new URLSearchParams({
     promqlQuery: promql,
     startTime: rfc3339(window.start),
     endTime: rfc3339(window.end),
   });
-  return `${PROMETHEUS_METRICS_SYSTEM_PATH}?${params.toString()}`;
+  return `${path}?${params.toString()}`;
 }
 
 /** R5.6's fourth control, built from the panel's PromQL.
@@ -345,7 +510,8 @@ export function pgsiMetricsSystem(promql: string, window: TimeWindow): string {
  *  Precedence is the order the requirement names its targets in: Grafana, then
  *  Prometheus, then — when a deployment has configured neither — the app's own
  *  R8.3 route, which is the route R10.10's ruling calls this control's target and
- *  which always exists because the binary serves it.
+ *  which always exists because the binary serves it. Which of the pair it is comes
+ *  from `opts.metricsPath`.
  *
  *  Returns null when there is no PromQL to build from. That is the disabled
  *  state, and the caller renders it as one with the reason in the `title`
@@ -360,13 +526,14 @@ export function deepLink(promql: string, window: TimeWindow, opts: DeepLinkOptio
   const prometheus = base(opts.prometheusBase);
   if (prometheus !== null) return `${prometheus}/${prometheusGraph(query, window)}`;
 
-  return pgsiMetricsSystem(query, window);
+  return pgsiMetricsRoute(query, window, opts.metricsPath);
 }
 
 /** The disabled reason for the link, in the same shape the other controls use:
  *  `<label>: disabled, needs <field>.` */
 export const DEEP_LINK_LABEL = "View in Prometheus/Grafana";
-export const DEEP_LINK_NEEDS = "the panel's PromQL, which `SystemGroupView.promql` carries";
+export const DEEP_LINK_NEEDS =
+  "the panel's PromQL — `SystemGroupView.promql` on System Insights, the R9.5 per-query catalogue entry on the query pages";
 
 /** The other three controls' disabled reasons, in the same
  *  `<label>: disabled, needs <field>.` shape. The PNG and CSV wording is carried
@@ -541,6 +708,16 @@ export interface ChartToolbarProps extends DeepLinkOptions {
    *  from on the pages that have one (`SystemInsights.tsx`'s
    *  `${group.measures} · ${group.source}`). */
   note?: string;
+  /** Content the page owns in the card head, between the title and the control
+   *  row: the Queries page's row count, column menu and density toggle.
+   *
+   *  A slot rather than a wrapper. The head is `display: flex` with
+   *  `justify-content: space-between`, and the stylesheet's
+   *  `.card-head > .card-actions + .card-actions { margin-left: auto }` is what
+   *  keeps the page's cluster and the toolbar apart when both are present — so
+   *  the head keeps its own two-children shape on every page and gains no level
+   *  on the one that mounts the toolbar. */
+  actions?: ReactNode;
   /** The plot. Omitted while a panel has no plot to show — which today is every
    *  group on `SystemInsights.tsx`, since Phase 7 owns the drawing — and its
    *  absence is what disables Download PNG. */
@@ -572,6 +749,7 @@ export function ChartToolbar({
   csv,
   fetchCsv,
   note,
+  actions,
   children,
   emptyNote,
   exportPng = exportPlotPng,
@@ -580,6 +758,7 @@ export function ChartToolbar({
   grafanaBase,
   prometheusBase,
   datasourceUid,
+  metricsPath,
 }: ChartToolbarProps): ReactElement {
   const [armed, setArmed] = useState(false);
   const [selection, setSelection] = useState<{ from: number; to: number } | null>(null);
@@ -587,7 +766,7 @@ export function ChartToolbar({
 
   const full = fullWindow ?? window_;
   const action = zoomAction(window_, full, armed);
-  const link = deepLink(promql, window_, { grafanaBase, prometheusBase, datasourceUid });
+  const link = deepLink(promql, window_, { grafanaBase, prometheusBase, datasourceUid, metricsPath });
 
   /** The plot's pixel width, measured from the frame. A host that lays nothing
    *  out answers 0, and `windowFromPixels` treats that as "no mapping" rather
@@ -688,6 +867,7 @@ export function ChartToolbar({
         <h2 className="card-title" id={titleId}>
           {title}
         </h2>
+        {actions === undefined ? null : <div className="card-actions">{actions}</div>}
         <div
           className="card-actions chart-toolbar"
           data-role="chart-toolbar"

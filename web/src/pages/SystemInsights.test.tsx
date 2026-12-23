@@ -48,7 +48,7 @@ import { describe, expect, it, vi, type MockInstance } from "vitest";
 import type { ClientConfig } from "../api/client";
 import { FIXTURE_CLUSTERS, FIXTURE_GENERATED_AT, FIXTURE_SYSTEM } from "../api/fixtures";
 import type { Envelope, FleetRow, InstanceView, SystemGroupView } from "../api/types";
-import { pgsiMetricsSystem } from "../components/ChartToolbar";
+import { pgsiMetricsRoute } from "../components/ChartToolbar";
 import { formatNumber, formatTimestamp, NULL_VALUE } from "../lib/format";
 import { DEFAULT_STATE, type UrlState } from "../state/urlState";
 import {
@@ -404,7 +404,7 @@ describe("R5.6's chart toolbar", () => {
     // from, not a page-level URL.
     expect(link?.tagName).toBe("A");
     expect(link?.getAttribute("href")).toBe(
-      pgsiMetricsSystem(row?.promql ?? "", defaultChartWindow(FULL.meta.generatedAt)),
+      pgsiMetricsRoute(row?.promql ?? "", defaultChartWindow(FULL.meta.generatedAt)),
     );
   });
 

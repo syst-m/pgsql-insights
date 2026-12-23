@@ -409,7 +409,7 @@ describe("parseQuerySeries", () => {
     // (`grep -c null` → `0`), so every other assertion in this block runs on a
     // payload where both nullable fields carry values. R8.3's ruling at
     // `7cecc49` (A1's `d0ea2c4`) made `lockTimeSeconds` and `ioTimeSeconds`
-    // `*float64` — `dto/series.go:75-76`, `nullable: true` at
+    // `*float64` — `dto/series.go:81-82`, `nullable: true` at
     // `ae05c96:api/openapi.yaml:2958` and `:2968` — so a fingerprint with no lock waits
     // answers with a null, and until this commit that response failed the parse:
     // `typeof null === "object"`, which is not `"number"`.
@@ -418,7 +418,7 @@ describe("parseQuerySeries", () => {
   });
 
   it("checks ioTimeSeconds, the field this parser never checked", () => {
-    // `dto/series.go:69-76` declares seven fields and `ae05c96:api/openapi.yaml:2930-2937`
+    // `dto/series.go:75-82` declares seven fields and `ae05c96:api/openapi.yaml:2930-2937`
     // requires seven; the parser checked six, and `ioTimeSeconds` was the
     // missing one (A2 filed it). Before this commit a point with no
     // `ioTimeSeconds` key parsed, and the returned row asserted a field its own
@@ -434,7 +434,7 @@ describe("parseQuerySeries", () => {
   it("still rejects null in a non-nullable slot", () => {
     // The half that keeps the parser a parser: teaching two slots to accept null
     // must not teach the other four. `executionTimeSeconds` is a plain `float64`
-    // (`dto/series.go:71`), so a null there is a contract break, not an absence —
+    // (`dto/series.go:77`), so a null there is a contract break, not an absence —
     // and the message says `expected number`, with no `or null`.
     expect(() =>
       parseQuerySeries({

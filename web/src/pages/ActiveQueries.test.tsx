@@ -819,7 +819,7 @@ describe("ActiveQueriesPage — the queryid link (R4.7's second half)", () => {
   it("patches the URL to the query detail page when the link is clicked", () => {
     const { onPatch } = renderWithFingerprint(FP);
     fireEvent.click(screen.getByTestId("queryid-link"));
-    // The page's own nav model — `onPatch`, the shape `Queries.tsx:463` uses —
+    // The page's own nav model — `onPatch`, the shape `Queries.tsx:541` uses —
     // not a URL string built in the cell.
     expect(onPatch).toHaveBeenCalledWith({ page: "query-detail", row: FP });
   });

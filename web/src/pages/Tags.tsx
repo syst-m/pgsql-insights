@@ -1,7 +1,7 @@
 /* The Tags page — R10.3's ninth page, R3.12's answer, served by R8.2's
  * `GET /api/v1/insights/tags`.
  *
- * R10.3 (`requirements.md:416`) names the page in its list of fourteen; R3.12
+ * R10.3 (`requirements.md:418`) names the page in its list of fourteen; R3.12
  * (`:317`) is what the page is *about*, and this file is that requirement's UI
  * half. The route entry is `routes.ts:259-269` (`page: "tags"`,
  * `requirement: "R10.3 · R3.12 · R8.2"`, `endpoint: "GET /api/v1/insights/tags"`,
@@ -94,7 +94,7 @@
  * and this is a page-level one, so the catalogue is the one place both kinds
  * are listed.
  *
- * `extensionInstalled` is the sibling of the prop `pages/Queries.tsx:45` carries.
+ * `extensionInstalled` is the sibling of the prop `pages/Queries.tsx:57` carries.
  * tags envelope has no presence field — R3.1's per-database detection is
  * `dto.ExtensionPresenceView`, which A1 added at `dto/queries.go:268` for the
  * *queries* route — so `unavailable` renders on an explicit `false` and every
@@ -172,7 +172,7 @@ export const TAG_COLUMNS: readonly ColumnDef[] = [
 export type TagsPageProps = PageProps<Envelope<TagView>> & {
   /** R3.1's per-database presence, for the R10.27 screen. See the header's
    *  last section: the tags envelope does not carry it, so it is a prop here
-   *  exactly as it is one on `Queries.tsx:45`, with the same default of
+   *  exactly as it is one on `Queries.tsx:57`, with the same default of
    *  *unknown*. */
   extensionInstalled?: boolean;
 };
@@ -201,7 +201,7 @@ export function TagsPage(props: TagsPageProps): ReactElement {
   const columns = useColumnVisibility({ viewId: "tags", columns: TAG_COLUMNS });
 
   // R10.18's two halves, from the one primitive the requirement is satisfied
-  // through elsewhere: `web/src/pages/Queries.tsx:388` holds `density` as page
+  // through elsewhere: `web/src/pages/Queries.tsx:458` holds `density` as page
   // state and hands it to `QueryTable`, and `web/src/pages/ActiveQueries.tsx:192`
   // does the same. `useVirtualWindow` is a hook, so it belongs above the early
   // return with the rest of them; `density` and `scrollTop` are its two inputs

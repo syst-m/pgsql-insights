@@ -377,7 +377,7 @@ paths:
         body and not the generic: the generic has exactly two keys (`data`,
         `meta`) and this page needs two payload sections plus meta. The
         requirement's own wording is why the rows are a second key rather than
-        nested in the buckets -- `dto/wait_events.go:127-133` gives it: the
+        nested in the buckets -- `dto/wait_events.go:139-145` gives it: the
         buckets reference the rows, so nesting them would put every session in
         the response twice, once as a row and once as somebody's bucket-mate,
         with nothing guaranteeing the two copies agree.

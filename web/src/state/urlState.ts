@@ -306,3 +306,40 @@ export function subscribeToHistory(
   target.addEventListener("popstate", onPop);
   return () => target.removeEventListener("popstate", onPop);
 }
+
+/* ── the presets as durations ─────────────────────────────────────────────── */
+
+/** The five `TIME_RANGES` as windows in **seconds** — the export the standing
+ *  ask named: `Tags.tsx` and `useQueries.ts` each kept a private record copy of
+ *  this map, keyed by preset and valued in seconds, and each docblocked the
+ *  duplication as an ask on this file, "the file that defines the set and so
+ *  the file that should own its durations". This is that export, added at the
+ *  **end of the file** so adding it moves no line number any other file cites —
+ *  the convention `base.css` states for its own appends, and the reason it
+ *  applies here too. The two private copies collapse into it in a later commit,
+ *  which is a cite-retarget sweep of its own and not a ride on this one.
+ *
+ *  A function rather than a record so the type does the checking:
+ *  `Record<TimeRange, number>` makes a sixth preset a compile error at every
+ *  declaration, and a *third* declaration would need the same treatment three
+ *  times. The map is `RANGE_SECONDS` below; the function is the only name this
+ *  block exports.
+ *
+ *  A window is a duration, not an end bound: the caller supplies the `to`
+ *  (the payload's `generatedAt`, or the newest minute the store returned) and
+ *  this gives the `from`. It exists here because R5.6's deep link carries the
+ *  range the panel is showing, and the two pages that mount a chart toolbar
+ *  each have to name that range in the API's own unit. */
+export function rangeSeconds(range: TimeRange): number {
+  return RANGE_SECONDS[range];
+}
+
+/** The five presets in seconds. R10.15's set — `1 h / 6 h / 1 d / 7 d / 30 d`,
+ *  the fifth of the six `custom` ships with R10.15's auto-refresh rule. */
+const RANGE_SECONDS: Record<TimeRange, number> = {
+  "1h": 3_600,
+  "6h": 21_600,
+  "1d": 86_400,
+  "7d": 604_800,
+  "30d": 2_592_000,
+};

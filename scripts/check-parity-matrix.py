@@ -776,7 +776,7 @@ CONTENT_EXEMPT = {
         ":235 is the quoted alias line `// `QueriesEnvelope = Envelope[QueryView]` up to the commit "
         "that adopted this`; the type the row names, `dto.QueriesResponse`, is declared at :219",
     ("docs/implementation/deviations.md", "internal/api/dto/queries.go", "235-235"):
-        "the same cite as IMPLEMENTATION.md:259's row and the same reason: the alias line at :235, "
+        "the same cite as IMPLEMENTATION.md:261's row and the same reason: the alias line at :235, "
         "the type at :219",
     ("docs/agents.md", "scripts/check-parity-matrix.py", "271-277"):
         "the roster doc cites `tracked_files()` at a range that is now the body of another function "
@@ -790,9 +790,9 @@ CONTENT_EXEMPT = {
     ("docs/implementation/phases/phase-3.md", "internal/store/store.go", "151-208"):
         "the range opens on `// ApplicationTagSource is R3.13's `--application-tag-source`` while the "
         "claim is `RecordClientAddress`, declared at :145 and :149 -- the range is six lines late",
-    ("docs/implementation/phases/phase-4.md", "internal/api/dto/queries.go", "624-624"):
-        "the string `TagsSource` exists nowhere in internal/api/dto/queries.go at the worktree (grep "
-        "count 0), so no line of that file can satisfy the claim; :624 is `type TagView struct {`",
+    ("docs/implementation/phases/phase-4.md", "internal/api/dto/queries.go", "643-643"):
+        "the R9.6 cell binds the claim `TagsSource` to the queries.go cite; the token is declared in "
+        "internal/api/tags.go, nowhere in queries.go (grep count 0). :643 is `//`; `TagView` is at :653",
     ("docs/implementation/phases/phase-6-record-r3.10.md", "internal/collector/statements.go", "520-520"):
         "the record's `COMMIT` is SQL uppercase and the file has no uppercase COMMIT token (grep count "
         "0); :520 is `// R3.10: plans are captured here, on this transaction and before the commit; "

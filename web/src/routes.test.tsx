@@ -196,9 +196,9 @@ const IMPLEMENTED: ReadonlyArray<{ page: Page; location: string; fixture: unknow
     heading: "System Insights",
   },
   // R10.11's pooler page, mounted by the `web/src/routes.ts:316` `component:` flip that
-  // shipped this page. `PoolersPageProps` (`Poolers.tsx:274`) is
+  // shipped this page. `PoolersPageProps` (`Poolers.tsx:277`) is
   // `PageProps<Envelope<PoolerView>>` plus an optional `metricsOverride`
-  // (`Poolers.tsx:285`) — the route's two legs (the pooler list and R8.3's
+  // (`Poolers.tsx:288`) — the route's two legs (the pooler list and R8.3's
   // system-metrics query) have two payload types, so `fixtureOverride` carries
   // the envelope and `metricsOverride` would carry the `PromQLQueryResponse`.
   // With it unset the page reads the fetched metrics and renders the charts the

@@ -35,7 +35,7 @@
  *                        R5.3's series yet (the standing ask on A4), so the
  *                        page has nothing to draw and says so. This is the
  *                        distinction R10.13's chart rule draws in
- *                        `QueryLoadChart.tsx:127` — "the app has not asked yet"
+ *                        `QueryLoadChart.tsx:249` — "the app has not asked yet"
  *                        and "the store has no minutes" are different answers
  *                        and printing one for the other is the bug.
  *   - `"none"`           asked, and no source is configured. This is R5.3's
@@ -56,9 +56,9 @@
  *
  * Measured against R10.23's two clauses: the panel paints only ink —
  * `--text-secondary` on the empty line and the detail
- * (`web/src/styles/base.css:1460-1465`), `--text-muted` on the source labels
- * (`web/src/styles/base.css:1492-1495`), `--text-primary` on their values
- * (`web/src/styles/base.css:1497-1500`) — so the greyscale clause has no series
+ * (`web/src/styles/base.css:1461-1466`), `--text-muted` on the source labels
+ * (`web/src/styles/base.css:1493-1496`), `--text-primary` on their values
+ * (`web/src/styles/base.css:1498-1501`) — so the greyscale clause has no series
  * pair to separate, and the state reaches the reader through
  * `data-state="unavailable"` on the section and the `COPY` sentence beside it
  * rather than through a fill.

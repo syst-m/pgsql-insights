@@ -51,7 +51,8 @@ import {
 // `QuerySortKey` comes from the table, not the page: the page imports it from
 // there too, and re-exporting it from `Queries.tsx` would put a second home on a
 // union whose first home is what `QueryTable.test.tsx` asserts key-by-key.
-import type { QuerySortKey } from "../components/QueryTable";
+import { QUERY_COLUMNS, type QuerySortKey } from "../components/QueryTable";
+import { PER_QUERY_EXECUTION_METRIC, perQueryPromql, type Download } from "../components/ChartToolbar";
 import { ROW_HEIGHT } from "../components/VirtualList";
 
 const rows = FIXTURE_QUERIES.queries;
@@ -368,7 +369,7 @@ describe("the page's states (R10.12, in the queries' nouns)", () => {
     expect(within(banner).getByText("Partial results")).toBeInTheDocument();
     // The body is composed from the payload (R10.22), not from a `partial` key —
     // and asserting the whole string is deliberate: this is the test that went
-    // red when A4 parameterised `partialBanner`'s noun. `Queries.tsx:431` now
+    // red when A4 parameterised `partialBanner`'s noun. `Queries.tsx:501` now
     // passes `QUERY_NOUN`, so the sentence counts queries; before that it said
     // "1 cluster served" above a *queries* payload, which satisfied R10.22's
     // served-count while naming the wrong thing.
@@ -376,10 +377,194 @@ describe("the page's states (R10.12, in the queries' nouns)", () => {
     expect(container.querySelector("table.data")).not.toBeNull();
   });
 
+  it("a payload that is truncated *and* partial says both, in one sentence", () => {
+    // The case the fixture only ever had one of: the test above sets
+    // `truncated: false` and this sets both halves. R10.22's banner is two
+    // clauses joined by a period, and the paging clause is gated on
+    // `meta.truncated && meta.nextCursor !== undefined` — so a banner that
+    // dropped it would pass the test above and fail only here.
+    const partial: QueryResponse = {
+      ...EMPTY,
+      meta: {
+        total: 7,
+        truncated: true,
+        nextCursor: "eyJvZmZzZXQiOjF9",
+        generatedAt: FIXTURE_GENERATED_AT,
+        loading: ["cookbook"],
+      },
+      queries: [first],
+    };
+    const { container } = renderPage({ fixtureOverride: partial });
+    const banner = container.querySelector(".banner") as HTMLElement;
+    expect(
+      within(banner).getByText(
+        "1 query served, more pages available. 1 namespace still in the first discovery pass (cookbook).",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("truncated with no cursor is the same sentence as partial alone", () => {
+    // The other half of the pair, and the reason both tests exist: the flag on
+    // its own must not invent a cursor. `nextCursor` is `omitempty` and absent
+    // on the last page, so "truncated, no cursor" is a page the route said is
+    // short without saying where the rest is — and the banner's claim is the
+    // served count and the discovery pass, nothing more.
+    const partial: QueryResponse = {
+      ...EMPTY,
+      meta: { total: 7, truncated: true, generatedAt: FIXTURE_GENERATED_AT, loading: ["cookbook"] },
+      queries: [first],
+    };
+    const { container } = renderPage({ fixtureOverride: partial });
+    const banner = container.querySelector(".banner") as HTMLElement;
+    expect(within(banner).getByText("Partial results")).toBeInTheDocument();
+    expect(
+      within(banner).getByText(
+        "1 query served. 1 namespace still in the first discovery pass (cookbook).",
+      ),
+    ).toBeInTheDocument();
+    expect(banner.textContent).not.toContain("more pages");
+  });
+
   it("a populated payload renders no banner and no panel", () => {
     const { container } = renderPage();
     expect(container.querySelector(".banner")).toBeNull();
     expect(container.querySelector(".state-panel")).toBeNull();
+  });
+});
+
+/* ── R5.6 on the table (G6) ─────────────────────────────────────────────────
+ *
+ * The toolbar was mounted by `SystemInsights.tsx` alone; the Queries and Query
+ * Detail pages had no export at all. What is tested here is what only this mount
+ * decides: the page hands the toolbar its own head cluster instead of drawing a
+ * head, the CSV is the table rather than the series, and the two controls that
+ * cannot act here are the two the table's own shape makes inert.
+ *
+ * The download seam is the click. `downloadFile` appends an anchor to the body,
+ * clicks it and removes it, so the page has no prop to intercept it with — a
+ * capture-phase listener on `document` sees the anchor while it is still
+ * attached, and the `preventDefault` is what stops jsdom navigating to the data
+ * URL instead of "downloading" it. */
+
+/** An epoch in seconds as the API spells one: RFC 3339 UTC with no sub-second
+ *  field, which is how `testdata/api/*.json` writes `generatedAt` and how R10.21
+ *  names the format. `toISOString` always emits `.000Z`, so the expectation is
+ *  not that and the comparison is not the component's own helper. */
+function stamp(epoch: number): string {
+  return new Date(Math.trunc(epoch) * 1000).toISOString().replace(/\.000Z$/, "Z");
+}
+
+/** The CSV's lines, decoded out of the href the page handed the browser. */
+function csvLines(files: readonly Download[]): string[] {
+  const href = (files[0] as Download).href;
+  return decodeURIComponent(href.slice(href.indexOf(",") + 1)).trim().split("\r\n");
+}
+
+describe("R5.6's toolbar on the table (G6)", () => {
+  /** Click a control and return every file the hand-off produced. */
+  function clicked(container: HTMLElement, name: string | RegExp): Download[] {
+    const seen: Download[] = [];
+    const record = (event: Event): void => {
+      const anchor = event.target as HTMLAnchorElement | null;
+      if (anchor === null || anchor.tagName !== "A") return;
+      event.preventDefault();
+      seen.push({ href: anchor.getAttribute("href") ?? "", filename: anchor.download });
+    };
+    document.addEventListener("click", record, true);
+    try {
+      fireEvent.click(within(container).getByRole("button", { name }));
+    } finally {
+      document.removeEventListener("click", record, true);
+    }
+    return seen;
+  }
+
+  it("mounts the toolbar, and the page hands it its own head cluster", () => {
+    const { container } = renderPage();
+    const card = container.querySelector("[data-panel='queries']") as HTMLElement;
+    // The title the toolbar renders *is* the card's heading, so the page draws no
+    // second head — the R10.6 card keeps its shape and gains no level.
+    expect(card.querySelector("h2.card-title")?.textContent).toBe("Queries");
+    expect(card.querySelectorAll(".card-head")).toHaveLength(1);
+    const toolbar = card.querySelector("[data-role='chart-toolbar']") as HTMLElement;
+    expect(toolbar.getAttribute("aria-label")).toBe("Queries chart toolbar");
+    expect(toolbar.querySelectorAll("[data-role]")).toHaveLength(4);
+    // The page's cluster rides in the slot beside the control row.
+    expect(card.querySelector(".card-actions:not(.chart-toolbar) .card-meta")?.textContent).toBe(
+      `${rows.length} shown`,
+    );
+    // The table is the card's frame: there is no plot surface inside it, which is
+    // what makes Download PNG this mount's one inert control.
+    expect(card.querySelectorAll("table.data")).toHaveLength(1);
+    expect(card.querySelector("[data-role='plot']")).toBeNull();
+  });
+
+  it("exports the served rows under the table's own column labels", () => {
+    const { container } = renderPage();
+    const lines = csvLines(clicked(container, "Download CSV"));
+    // One line per served row — no virtual spacer, no repeated header — and the
+    // header is the column set in the table's own declared order.
+    expect(lines).toHaveLength(rows.length + 1);
+    expect(lines[0]).toBe(QUERY_COLUMNS.map((column) => column.label).join(","));
+    // The first column is the query, so a row begins with the row's own text and
+    // the file is the table rather than the series behind its sparkline column.
+    expect(lines[1]?.startsWith(`${first.query},`)).toBe(true);
+    expect(lines[0]).toContain("Load sparkline");
+  });
+
+  it("follows the column menu, so the file cannot disagree with the screen", () => {
+    // The claim "the visible columns" makes. A CSV of all fourteen under a menu
+    // showing thirteen is a file that disagrees with the table about what is
+    // being looked at, and the two controls are one feature's two halves.
+    const { container } = renderPage();
+    fireEvent.click(within(container).getByRole("button", { name: /Columns/ }));
+    fireEvent.click(within(document.body).getByLabelText("Analyze latency"));
+    expect(within(container).getByRole("button", { name: /Columns/ }).textContent).toContain(
+      `${QUERY_COLUMNS.length - 1}/${QUERY_COLUMNS.length}`,
+    );
+    const lines = csvLines(clicked(container, "Download CSV"));
+    expect(lines[0]).toBe(QUERY_COLUMNS.filter((column) => column.key !== "analyzeLatency").map((column) => column.label).join(","));
+    expect(lines).toHaveLength(rows.length + 1);
+  });
+
+  it("disables the two controls the table cannot act on, and names what they need", () => {
+    // R10.12's disabled-with-a-reason, on the two controls the table's own shape
+    // disarms: a frame holding no plot has nothing to photograph, and no plot
+    // surface to drag across.
+    const { container } = renderPage();
+    const png = within(container).getByRole("button", { name: /Download PNG/ }) as HTMLButtonElement;
+    expect(png.disabled).toBe(true);
+    expect(png.getAttribute("title")).toContain("disabled, needs");
+    const zoom = within(container).getByRole("button", { name: /Drag to zoom/ }) as HTMLButtonElement;
+    expect(zoom.disabled).toBe(true);
+    expect(zoom.getAttribute("title")).toContain("disabled, needs");
+    // The two that are armed: the CSV is the table and the deep link is the
+    // per-query family, both of which exist before any click.
+    expect((within(container).getByRole("button", { name: /Download CSV/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("points the deep link at the per-query entry over the URL's range", () => {
+    // The window is the URL's preset ending at the payload's own stamp — the
+    // same `meta.generatedAt` the page header prints — and the expression is the
+    // catalogue's own string, because the route matches the whole expression.
+    const { container } = renderPage();
+    const href = (container.querySelector("[data-role='deep-link']") as HTMLAnchorElement).getAttribute("href") ?? "";
+    const url = new URL(href, "https://pgsi.example");
+    const end = Date.parse(FIXTURE_GENERATED_AT) / 1000;
+    expect(url.pathname).toBe("/api/v1/metrics/query");
+    expect(url.searchParams.get("promqlQuery")).toBe(perQueryPromql(PER_QUERY_EXECUTION_METRIC));
+    expect(url.searchParams.get("endTime")).toBe(stamp(end));
+    expect(url.searchParams.get("startTime")).toBe(stamp(end - 86_400));
+  });
+
+  it("the deep link's range follows the preset the URL names", () => {
+    // Six hours rather than the default day: the window is `rangeSeconds(state
+    // .range)`, and a mount that hardcoded the default would pass the test above.
+    const { container } = renderPage({ state: { ...URL_STATE, range: "6h" } });
+    const href = (container.querySelector("[data-role='deep-link']") as HTMLAnchorElement).getAttribute("href") ?? "";
+    const url = new URL(href, "https://pgsi.example");
+    const end = Date.parse(FIXTURE_GENERATED_AT) / 1000;
+    expect(url.searchParams.get("startTime")).toBe(stamp(end - 21_600));
   });
 });
 

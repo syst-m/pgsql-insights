@@ -1,4 +1,4 @@
-/* R10.9's page shell (`requirements.md:422`, `web/src/routes.ts:228-238`).
+/* R10.9's page shell (`requirements.md:424`, `web/src/routes.ts:228-238`).
  *
  * The chart's own maths is tested in `WaitEventsChart.test.tsx`; what this file
  * owns is the page's four clauses, in the order the page renders them:
