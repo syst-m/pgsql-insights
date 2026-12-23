@@ -101,7 +101,7 @@ in Prometheus" but "can this be a label at a price": a number that aggregates is
 string you would read is not.
 
 R9.1 requires the tagging to be *in this file*, so it is here and not only in the root
-README's metrics catalogue (`README.md:180`). Every capability the spec names, with the plane
+README's metrics catalogue (`README.md:186`). Every capability the spec names, with the plane
 that serves it:
 
 | Capability | Plane | Req | Why that plane |

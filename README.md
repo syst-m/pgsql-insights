@@ -43,10 +43,14 @@ helm repo add pgsi https://syst-m.github.io/pgsql-insights
 helm install pgsi pgsi/pgsi -n pgsi --create-namespace && make verify
 ```
 
-`make verify` port-forwards `svc/pgsi` and curls `/healthz`, `/api/v1/version` and
-`/metrics` through the Service — the same check R11.14's acceptance runs and the same
-one `helm test pgsi` runs from the chart's own test hook. Then open
-`http://localhost:8080/`.
+`make verify` port-forwards `svc/pgsi` (`127.0.0.1:18080` → the Service's `8080`) and
+curls `/healthz`, `/api/v1/version` and `/metrics` through the Service — the same check
+R11.14's acceptance runs and the same one `helm test pgsi` runs from the chart's own
+test hook. That tunnel is the check's plumbing, not a browsing route: it is killed when
+verify ends. The route is the Service itself. The chart's `service.type`
+(`chart/values.yaml:128`) is `LoadBalancer`, so on the reference cluster the UI is
+already up at `http://10.10.111.143:8080/` the moment `helm install` returns — open
+that.
 
 From a source checkout without Helm, the equivalent is one command:
 
@@ -87,10 +91,12 @@ generated manifests the golden test for R11.13 and R16.4.
 `ServiceAccount`, namespaced `Role` + `RoleBinding` (R12.1's verb set, R12.3 — a
 `ClusterRole`/`ClusterRoleBinding` appear **only** with `rbac.allNamespaces=true`),
 `ConfigMap`, `PersistentVolumeClaim` (RWO, R11.15), `Deployment` (`strategy: Recreate`
-because an RWO volume cannot attach to two pods), `Service` (`ClusterIP :8080`, port
-named `http`), `ServiceMonitor`, and a `helm test` pod that curls `/healthz` through the
-Service (R16.4). Ingress, NetworkPolicy and PodDisruptionBudget templates exist and are
-off by default; `values-production.yaml` turns on ingress and the NetworkPolicy.
+because an RWO volume cannot attach to two pods), `Service` (`LoadBalancer :8080`, port
+named `http` — the type the Quickstart's address rests on, and the reason the golden at
+`deploy/plain-yaml/all.yaml` renders the kind it does), `ServiceMonitor`, and a
+`helm test` pod that curls `/healthz` through the Service (R16.4). Ingress,
+NetworkPolicy and PodDisruptionBudget templates exist and are off by default;
+`values-production.yaml` turns on ingress and the NetworkPolicy.
 
 Both probes are `httpGet` — the image is distroless, which has no shell, so an exec
 probe cannot run (R11.2). The pod runs as uid/gid 65532 with a read-only root

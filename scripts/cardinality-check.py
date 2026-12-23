@@ -7,7 +7,7 @@ stays under the documented bound**". The budget half shipped in
 `chart/README.md` §Cardinality budget (that is R9.10's file). The assertion half
 was named twice and never written: `chart/README.md:295` calls it "the artifact
 that settles it" and says "when it lands, its printed number replaces the
-hand-computed one here"; `README.md:209` says "(once `scripts/cardinality-check.py`
+hand-computed one here"; `README.md:215` says "(once `scripts/cardinality-check.py`
 lands) asserted in CI". This is that file.
 
 Two design decisions, both load-bearing:
