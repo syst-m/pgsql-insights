@@ -321,7 +321,7 @@ These apply to every slot.
    face of whoever caused that one, and the fix is a chase (`60cedf8` moved four `web/src` cites
    and `c0a5cd5` retargeted them). Ruled: the explicit-rev form the 2026-11-26 R14.4 ruling wrote
    for phase-table rows generalises to **any** cite into a **generated** file, in any file type —
-   `web/src/api/client.ts:753` is as bound by it as an `IMPLEMENTATION.md` phase row, because the
+   `web/src/api/client.ts:757` is as bound by it as an `IMPLEMENTATION.md` phase row, because the
    rule's subject is the target's volatility, not the table the cite sits in. The target set is
    `GENERATED_CITED` in the checker (today: `api/openapi.yaml` alone — `deploy/plain-yaml/all.yaml`
    and `docs/licenses/*.txt` are cited only by path, which cannot go stale), and

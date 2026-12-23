@@ -22,6 +22,11 @@
  *    count line reading *rows* rather than `meta.total` (the truncated-*and*-
  *    partial misread R10.22's lesson names), and the fetch hook's R10.22
  *    envelope.
+ * 6. **the payload fetch** — the page's own route since R4.3's landed:
+ *    `useWaitEventsFetch`'s R10.22 envelope. The cases above pin the payload
+ *    with `fixtureOverride`; the hook block below feeds the same page over the
+ *    http arm, and the one case that renders without an override lands on the
+ *    fetched frame.
  *
  * Rendered directly, not through `<App>`: the mount is `routes.test.tsx`'s to
  * assert, and `PageProps<T>` exists so a page test can pass the props the shell
@@ -34,9 +39,9 @@
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ClientConfig, WaitEventTypesParams } from "../api/client";
-import { FIXTURE_ACTIVE_QUERIES, FIXTURE_WAIT_EVENT_TYPES } from "../api/fixtures";
-import type { ActiveQueriesResponse, SessionView, WaitEventTypeView } from "../api/types";
+import type { ClientConfig, WaitEventTypesParams, WaitEventsParams } from "../api/client";
+import { FIXTURE_ACTIVE_QUERIES, FIXTURE_WAIT_EVENT_TYPES, FIXTURE_WAIT_EVENTS } from "../api/fixtures";
+import type { SessionView, WaitEventBucketView, WaitEventTypeView, WaitEventsResponse } from "../api/types";
 import { DEFAULTS } from "../components/ColumnMenu";
 import { formatDurationMs, formatNumber, formatPercent, formatTimestamp } from "../lib/format";
 import { DEFAULT_STATE, type UrlState } from "../state/urlState";
@@ -45,8 +50,10 @@ import {
   WAIT_EVENTS_COLUMNS,
   WAIT_EVENTS_DEFAULTS,
   useWaitEventTypesFetch,
+  useWaitEventsFetch,
   waitEventTypesKey,
   waitEventTypesParamsFrom,
+  waitEventsKey,
   WaitEventsPage,
   type WaitEventsPageProps,
 } from "./WaitEvents";
@@ -68,8 +75,11 @@ const URL_STATE: UrlState = {
   cluster: CLUSTER_ID,
 };
 
-const LOCK = FIXTURE_ACTIVE_QUERIES.data[0]!;
-const CLIENT = FIXTURE_ACTIVE_QUERIES.data[1]!;
+/** The payload's four sessions, named by the pair they wait on. The page's
+ *  default drill opens on `LOCK` — the bucket carrying 2 out of the three. */
+const LOCK = FIXTURE_WAIT_EVENTS.sessions[0]!; // 41288, Lock/transactionid
+const LOCK2 = FIXTURE_WAIT_EVENTS.sessions.find((s) => s.waitEventType === "Lock" && s.pid !== LOCK.pid)!; // 41311
+const CLIENT = FIXTURE_WAIT_EVENTS.sessions.find((s) => s.waitEventType === "Client")!; // 41102
 
 function rowWith(row: SessionView, overrides: Partial<SessionView>): SessionView {
   return { ...row, ...overrides };
@@ -81,23 +91,25 @@ function renderPage(overrides: Partial<WaitEventsPageProps> = {}) {
     state: URL_STATE,
     onPatch,
     cfg: CFG,
-    fixtureOverride: FIXTURE_ACTIVE_QUERIES,
+    fixtureOverride: FIXTURE_WAIT_EVENTS,
     ...overrides,
   };
   return { ...render(<WaitEventsPage {...props} />), onPatch };
 }
 
-/** The fixture with its payload replaced, for the states the shipped fixture
- *  cannot show (an empty set, a partial one). `meta` carries over so a test about
- *  one cell does not also move the header stamp. */
-/** A fetch that answers the wait-event-types route with `body` and the
- *  active-queries route with the fixture, discriminated on the URL — the page
- *  fetches both on the http arm, and the misread test needs the types route to
- *  answer something the fixture's bytes do not. */
+/** A fetch that answers the wait-event-types route with `body`, the wait-events
+ *  route with the payload fixture, and anything else with the active-queries
+ *  fixture — discriminated on the URL, because the page fetches its two routes
+ *  on the http arm and the misread test needs the types route to answer
+ *  something the fixture's bytes do not. */
 function stubWaitTypes(body: unknown) {
   globalThis.fetch = vi.fn(async (input: unknown) => {
     const url = String(input);
-    const payload = url.includes("wait-event-types") ? body : FIXTURE_ACTIVE_QUERIES;
+    const payload = url.includes("wait-event-types")
+      ? body
+      : url.includes("wait-events")
+        ? FIXTURE_WAIT_EVENTS
+        : FIXTURE_ACTIVE_QUERIES;
     const text = JSON.stringify(payload);
     return {
       ok: true,
@@ -114,11 +126,30 @@ function typesWith(data: WaitEventTypeView[]): typeof FIXTURE_WAIT_EVENT_TYPES {
   return { ...FIXTURE_WAIT_EVENT_TYPES, data };
 }
 
-function respWith(data: SessionView[], meta?: Partial<ActiveQueriesResponse["meta"]>) {
+/** The payload fixture with its cells and rows replaced, for the states the
+ *  shipped fixture cannot show (an empty set, a partial one, an unrecognised
+ *  pair). Each row becomes one single-count cell — the shape the collector's
+ *  rollup sends for one backend — and `meta` carries over except `total`, which
+ *  follows the rows, so a test about one cell does not also move the banner's
+ *  served count. */
+function respWith(
+  rows: SessionView[],
+  meta?: Partial<WaitEventsResponse["meta"]>,
+): WaitEventsResponse {
   return {
-    ...FIXTURE_ACTIVE_QUERIES,
-    data,
-    meta: { ...FIXTURE_ACTIVE_QUERIES.meta, ...meta },
+    ...FIXTURE_WAIT_EVENTS,
+    buckets: rows.map(
+      (r): WaitEventBucketView => ({
+        waitEventType: r.waitEventType,
+        waitEvent: r.waitEvent,
+        count: 1,
+        unknownWaitEvent: r.unknownWaitEvent,
+        sessionPids: [r.pid],
+      }),
+    ),
+    sessions: rows,
+    meta: { ...FIXTURE_WAIT_EVENTS.meta, total: rows.length, ...meta },
+    preCutSessions: rows.length,
   };
 }
 
@@ -149,10 +180,10 @@ describe("WaitEventsPage — the shell (R10.9, R10.21)", () => {
     const { container } = renderPage();
     expect(container.querySelector('[data-panel="wait-events"]')).not.toBeNull();
     expect(container.querySelector('[data-panel="wait-events-drill"]')).not.toBeNull();
-    // Three sessions, three distinct types, so three bars — the number on the
-    // card's meta line and the number of bars are the same count.
+    // Four sessions in three buckets: the bars are the bucket count, and the
+    // card's meta line pairs it with the carried session total.
     expect(container.querySelectorAll("svg path[fill^='var(--blue-']")).toHaveLength(3);
-    expect(screen.getByText("3 sessions · 3 buckets")).toBeInTheDocument();
+    expect(screen.getByText("4 sessions · 3 buckets")).toBeInTheDocument();
   });
 
   it("stamps the header with the payload's generatedAt, UTC on hover (R10.21)", () => {
@@ -161,8 +192,8 @@ describe("WaitEventsPage — the shell (R10.9, R10.21)", () => {
     expect(meta).not.toBeNull();
     // The rendered text is the local rendering; the hover title is the absolute
     // UTC string from the payload — R10.21's pair, both from one field.
-    expect(meta!.getAttribute("title")).toBe(`${FIXTURE_ACTIVE_QUERIES.meta.generatedAt} UTC`);
-    expect(meta!.textContent).toContain(formatTimestamp(FIXTURE_ACTIVE_QUERIES.meta.generatedAt));
+    expect(meta!.getAttribute("title")).toBe(`${FIXTURE_WAIT_EVENTS.meta.generatedAt} UTC`);
+    expect(meta!.textContent).toContain(formatTimestamp(FIXTURE_WAIT_EVENTS.meta.generatedAt));
   });
 
   it("shows the refresh interval the page actually polls at", () => {
@@ -188,30 +219,31 @@ describe("WaitEventsPage — the shell (R10.9, R10.21)", () => {
 describe("WaitEventsPage — the drill follows the chart", () => {
   it("opens on the first bucket and shows its sessions", () => {
     const { container } = renderPage();
-    // Three buckets tied at one session each, so the sort's tie-break (label asc)
-    // picks `Client`; the chart marks it and the drill shows it.
+    // The buckets are not tied: `Lock` carries 2 of the payload's 4 sessions and
+    // the other two carry 1 each, so count-desc puts Lock first and the drill
+    // opens on it with both of its rows.
     const marked = container.querySelector('rect[role="button"][aria-current="true"]');
-    expect(marked!.getAttribute("aria-label")).toBe("Client: 1 of 3 sessions");
+    expect(marked!.getAttribute("aria-label")).toBe("Lock: 2 of 4 sessions");
     const drill = container.querySelector('[data-panel="wait-events-drill"]');
-    expect(drill!.querySelector("h2")!.textContent).toBe("Client");
+    expect(drill!.querySelector("h2")!.textContent).toBe("Lock");
     const rows = drill!.querySelectorAll('[data-testid="wait-event-sessions"] tbody tr');
-    expect(rows).toHaveLength(1);
+    expect(rows).toHaveLength(2);
     expect(rows[0]!.querySelector("th")).toBeNull();
-    expect(rows[0]!.querySelector("td")!.textContent).toBe(String(CLIENT.pid));
+    expect(rows[0]!.querySelector("td")!.textContent).toBe(String(LOCK.pid));
   });
 
   it("moves the drill when a bar is clicked", () => {
     const { container } = renderPage();
     const hits = container.querySelectorAll('rect[role="button"]');
     expect(hits).toHaveLength(3);
-    fireEvent.click(hits[2]!); // Lock
+    fireEvent.click(hits[1]!); // Client
     const drill = container.querySelector('[data-panel="wait-events-drill"]');
-    expect(drill!.querySelector("h2")!.textContent).toBe("Lock");
+    expect(drill!.querySelector("h2")!.textContent).toBe("Client");
     expect(
       container.querySelector('rect[role="button"][aria-current="true"]')!.getAttribute("aria-label"),
-    ).toBe("Lock: 1 of 3 sessions");
+    ).toBe("Client: 1 of 4 sessions");
     expect(drill!.querySelector('[data-testid="wait-event-sessions"] tbody td')!.textContent).toBe(
-      String(LOCK.pid),
+      String(CLIENT.pid),
     );
   });
 
@@ -220,7 +252,7 @@ describe("WaitEventsPage — the drill follows the chart", () => {
     const rows = container.querySelectorAll('[data-testid="wait-event-rows"] tbody tr');
     expect(rows).toHaveLength(1);
     const cells = [...rows[0]!.querySelectorAll("th,td")].map((c) => c.textContent);
-    expect(cells).toEqual(["ClientRead", "1", String(CLIENT.pid)]);
+    expect(cells).toEqual(["transactionid", "2", `${LOCK.pid}, ${LOCK2.pid}`]);
   });
 
   it("marks an unrecognised pair in the cell, not only on the bar", () => {
@@ -275,10 +307,10 @@ describe("WaitEventsPage — the column set (R10.20)", () => {
         .children,
     ].map((td) => td.textContent);
     expect(cells).toEqual([
-      String(CLIENT.pid),
-      "ClientRead",
-      CLIENT.query,
-      "idle in transaction",
+      String(LOCK.pid),
+      "transactionid",
+      LOCK.query,
+      "active",
       "orders",
       "disabled",
     ]);
@@ -292,7 +324,7 @@ describe("WaitEventsPage — the states (R10.12, R10.22)", () => {
     const { container } = renderPage({ fixtureOverride: respWith([]) });
     const panel = container.querySelector('[data-state="empty"]');
     expect(panel).not.toBeNull();
-    expect(panel!.querySelector(".state-title")!.textContent).toBe("No sessions to bucket");
+    expect(panel!.querySelector(".state-title")!.textContent).toBe("No wait events to bucket");
     // No chart, no drill: the page is the state panel and nothing else.
     expect(container.querySelector('[data-panel="wait-events"]')).toBeNull();
     expect(container.querySelector('[data-panel="wait-events-drill"]')).toBeNull();
@@ -308,15 +340,16 @@ describe("WaitEventsPage — the states (R10.12, R10.22)", () => {
 
   it("banners a partial payload with the composed body (R10.22)", () => {
     const { container } = renderPage({
-      fixtureOverride: respWith(FIXTURE_ACTIVE_QUERIES.data, { loading: ["orders"] }),
+      fixtureOverride: respWith(FIXTURE_WAIT_EVENTS.sessions, { loading: ["orders"] }),
     });
     const banner = container.querySelector(".banner[role='status']");
     expect(banner).not.toBeNull();
     expect(banner!.querySelector("strong")!.textContent).toBe("Partial results");
-    // The body is composed from the payload, not the table's fixed string: it has
-    // to name the namespace that is still loading.
+    // The body is composed from the payload, not the table's fixed string: the
+    // served count is the rows' own, and the tail names the namespace still
+    // loading.
     expect(banner!.querySelector("span")!.textContent).toBe(
-      "3 sessions served. 1 namespace still in the first discovery pass (orders).",
+      "4 sessions served. 1 namespace still in the first discovery pass (orders).",
     );
     // A partial payload still renders the chart — the banner is over real content.
     expect(container.querySelector('[data-panel="wait-events"]')).not.toBeNull();
@@ -493,6 +526,81 @@ describe("useWaitEventTypesFetch — the R10.22 envelope", () => {
   });
 });
 
+/* ── 7. the payload fetch ─────────────────────────────────────────────────── */
+
+describe("useWaitEventsFetch — the page's own route (R4.3, R10.9)", () => {
+  // Annotated `WaitEventsParams`, not the pair the page derives inline — the
+  // same reasoning the types block above gives. `pollMs` 0 switches the interval
+  // off (the hook's own `pollMs <= 0` guard), so these cases exercise the fetch
+  // and the hold rule without a timer in the way.
+  const PARAMS: WaitEventsParams = { namespace: "open-webui", cluster: "open-webui-pg" };
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  it("keys on the cluster pair and nothing else", () => {
+    expect(waitEventsKey(PARAMS)).toBe("open-webui/open-webui-pg");
+    expect(waitEventsKey({ namespace: "", cluster: "" })).toBe("/");
+  });
+
+  it("fetches once and lands the payload", async () => {
+    const text = JSON.stringify(FIXTURE_WAIT_EVENTS);
+    let calls = 0;
+    globalThis.fetch = () => {
+      calls += 1;
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        text: async () => text,
+        json: async () => JSON.parse(text) as unknown,
+      } as unknown as Response);
+    };
+    const { result } = renderHook(() => useWaitEventsFetch(HTTP_CFG, PARAMS, 0));
+    await waitFor(() => expect(result.current.state.phase).toBe("ready"));
+    expect(calls).toBe(1);
+    expect(result.current.state.waitEvents).toEqual(FIXTURE_WAIT_EVENTS);
+  });
+
+  it("holds the last good frame when a refresh fails (R10.22)", async () => {
+    // The same line the types block asserts, on the page's own route: a failed
+    // fetch over a good frame is ready-with-the-frame-kept, not an error screen
+    // replacing rows that still have data in them.
+    const open: ((res: Response) => void)[] = [];
+    globalThis.fetch = () =>
+      new Promise<Response>((resolve) => {
+        open.push(resolve);
+      });
+    const resolve = (n: number, body: unknown, ok = true, status = 200) => {
+      const text = JSON.stringify(body);
+      open[n]!(
+        {
+          ok,
+          status,
+          statusText: ok ? "OK" : "Internal Server Error",
+          text: async () => text,
+          json: async () => JSON.parse(text) as unknown,
+        } as unknown as Response,
+      );
+    };
+    const { result } = renderHook(() => useWaitEventsFetch(HTTP_CFG, PARAMS, 0));
+    await act(async () => {
+      resolve(0, respWith(FIXTURE_WAIT_EVENTS.sessions.slice(0, 1)));
+    });
+    expect(result.current.state.waitEvents?.sessions).toHaveLength(1);
+
+    act(() => result.current.refresh());
+    await act(async () => {
+      resolve(1, {}, false, 500);
+    });
+    expect(result.current.state.phase).toBe("ready");
+    expect(result.current.state.waitEvents?.sessions).toHaveLength(1);
+    expect(result.current.state.error).not.toBeNull();
+    expect(result.current.state.refreshing).toBe(false);
+  });
+});
+
 describe("R4.1's Status cell on the bucket drill", () => {
   // The same wiring as the Active Queries page, on the drill's session table:
   // the cell is `SessionStatusChip` (`../components/StatusGlyph`), so R4.1's
@@ -507,7 +615,7 @@ describe("R4.1's Status cell on the bucket drill", () => {
     expect(rows.length).toBeGreaterThan(0);
     for (const tr of rows) {
       const pid = tr.querySelector("td")?.textContent?.trim() ?? "";
-      const row = FIXTURE_ACTIVE_QUERIES.data.find((s) => String(s.pid) === pid);
+      const row = FIXTURE_WAIT_EVENTS.sessions.find((s) => String(s.pid) === pid);
       expect(row, `no fixture row for pid ${pid}`).not.toBeNull();
       const chip = tr.querySelector(".status-chip");
       expect(chip, `row ${pid}`).not.toBeNull();

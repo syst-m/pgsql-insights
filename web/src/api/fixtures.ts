@@ -44,6 +44,7 @@ import apiSystemMetricJson from "../../../testdata/api/system-metric.json";
 import apiTagsJson from "../../../testdata/api/tags.json";
 import apiUsersJson from "../../../testdata/api/users.json";
 import apiWaitEventTypesJson from "../../../testdata/api/wait-event-types.json";
+import apiWaitEventsJson from "../../../testdata/api/wait-events.json";
 
 import { emptyEnvelope, parseSearchResponse, toFleetResponse, toQueriesResponse, type RowExtras } from "./envelope";
 import type {
@@ -66,6 +67,7 @@ import type {
   TerminateResponse,
   UserView,
   WaitEventTypeView,
+  WaitEventsResponse,
 } from "./types";
 
 /** The drift check, in one line.
@@ -186,6 +188,18 @@ export const FIXTURE_CLIENT_ADDRESSES: Envelope<ClientAddressView> = apiClientAd
  *  `FIXTURE_ENVELOPE` is, so a json tag renamed on `dto.WaitEventTypeView`
  *  without regenerating the fixture fails the typecheck here. */
 export const FIXTURE_WAIT_EVENT_TYPES: Envelope<WaitEventTypeView> = apiWaitEventTypesJson;
+
+/** GET /api/v1/insights/wait-events — R4.3's rollup and R10.9's payload: the
+ *  named body `WaitEventsResponse`, and the fixture the page falls back to on
+ *  every arm until the first good frame lands. Four buckets' worth of cells and
+ *  four sessions, and the arithmetic test the Go side keeps
+ *  (`wait_events_test.go`'s `TestWaitEventBucketArithmeticMatchesRows`) holds
+ *  here too: every `sessionPids` entry resolves against `sessions`, and the
+ *  `count`s equal the pid lists they name — which is what makes the carried
+ *  count assertable at all. Assigned, not cast: the same one-line drift check
+ *  `FIXTURE_SYSTEM` is, so a json tag renamed on `dto.WaitEventBucketView`
+ *  (`internal/api/dto/wait_events.go:92`) fails the typecheck here. */
+export const FIXTURE_WAIT_EVENTS: WaitEventsResponse = apiWaitEventsJson;
 
 /** GET /api/v1/poolers — R8.2's pgbouncer poolers, flattened out of the cluster
  *  nesting (`0147824:api/openapi.yaml:969` `listPoolers`, `da2d4dc`). One row and

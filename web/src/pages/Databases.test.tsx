@@ -102,7 +102,7 @@ describe("DatabasesPage — the table (R10.3's seventh page)", () => {
   it("renders the shell for a cluster URL", () => {
     const { container } = renderPage();
     expect(container.querySelector('[data-page="databases"]')).not.toBeNull();
-    // The exact `routes.ts:242` title, which `routes.test.tsx:50-67`'s
+    // The exact `routes.ts:242` title, which `routes.test.tsx:51-68`'s
     // `R10_3_TITLES` asserts for the nav and this asserts for the page.
     expect(screen.getByRole("heading", { level: 1, name: "Databases" })).toBeInTheDocument();
     expect(screen.getByTestId("databases-table")).toBeInTheDocument();
@@ -203,7 +203,7 @@ describe("DatabasesPage — the header", () => {
   });
 
   it("offers the five R10.15 presets and patches the URL on change", () => {
-    // `DatabasesParams` takes `from`/`to` (`client.ts:766`), so the window is
+    // `DatabasesParams` takes `from`/`to` (`client.ts:770`), so the window is
     // part of what this page asks for and R10.15's five presets are the only
     // vocabulary for stating one.
     const { onPatch } = renderPage();

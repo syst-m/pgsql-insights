@@ -22,7 +22,7 @@
 // change to the set leaves the old rows answering with the old one, and a bucket
 // count cannot be re-derived into the durations behind it. Storing the duration and
 // computing the buckets at read time keeps R3.9's bucket list in exactly one place
-// — LatencyBucketLe below — which is the same property phase-6.md:230 credits the
+// — LatencyBucketLe below — which is the same property phase-6.md:236 credits the
 // UI half for ("the bucket list itself comes from the payload, not from a second
 // copy in TS").
 //

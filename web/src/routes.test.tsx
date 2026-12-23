@@ -22,6 +22,7 @@ import {
   FIXTURE_QUERIES,
   FIXTURE_TAGS,
   FIXTURE_USERS,
+  FIXTURE_WAIT_EVENTS,
 } from "./api/fixtures";
 import { FIXTURE_ALERTS } from "./pages/Alerts";
 import { FULL_SYSTEM_ENVELOPE } from "./pages/SystemInsights";
@@ -135,12 +136,13 @@ const IMPLEMENTED: ReadonlyArray<{ page: Page; location: string; fixture: unknow
     heading: "Active Queries",
   },
   // R10.9's wait-events page, mounted by the `component:` flip that followed
-  // `be7f042`. Its props are `PageProps<ActiveQueriesResponse>` and the fixture
-  // is the same `testdata/api/active-queries.json` the chart's suite groups.
+  // `be7f042`. Its props are `PageProps<WaitEventsResponse>` — the page's own
+  // payload since R4.3's route landed — so the entry carries the wait-events
+  // golden, the same `testdata/api/wait-events.json` the chart's suite buckets.
   {
     page: "wait-events",
     location: `/c/${CLUSTER}/wait-events`,
-    fixture: FIXTURE_ACTIVE_QUERIES,
+    fixture: FIXTURE_WAIT_EVENTS,
     heading: "Wait Events",
   },
   // R3.7's by-database rollup, mounted by the `web/src/routes.ts:261` `component:` flip

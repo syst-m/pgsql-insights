@@ -6,7 +6,7 @@
  * contract, and a fifth spelling of it is a fifth place for the rules to drift.
  * `./ClientAddresses.test.tsx:359-391` is the single-payload precedent for the
  * banner pair; this file carries the same two cases with `EVENT_NOUN`
- * (`../api/envelope.ts:1722`), because the composed sentence counts events here
+ * (`../api/envelope.ts:1839`), because the composed sentence counts events here
  * and a copied string would test the wrong noun.
  *
  * What this file has that the others do not comes from S243, a3's finding on
@@ -132,7 +132,7 @@ describe("EVENT_CLASSES / tokenForClass / labelForClass", () => {
   });
 
   it("has a roster entry for every class the contract's fixture carries", () => {
-    // The cross-check S243's file lacks: `web/src/api/fixtures.ts:242` imports
+    // The cross-check S243's file lacks: `web/src/api/fixtures.ts:256` imports
     // the payload from `testdata/api/events.json`, which is generated from the
     // Go DTO, so the fixture's class strings are the Go side's spelling. A class
     // that appears on the wire with no roster entry renders its raw value
@@ -303,11 +303,11 @@ describe("deriveEventsPanelState", () => {
   }
 
   it("reads a banner from partialBanner, not from copyFor", () => {
-    // `copyFor` (`web/src/components/StatePanel.tsx:912`) returns the table copy
+    // `copyFor` (`web/src/components/StatePanel.tsx:932`) returns the table copy
     // whenever the banner does not compose, so `copyFor(...) !== null` is true for
     // every non-ready state and a derivation written that way returns `partial`
     // for every populated payload. The page must ask `partialBanner` directly, as
-    // `StatePanel.tsx:498` does.
+    // `StatePanel.tsx:517` does.
     const noBanner = envelopeWith([row("backup", "2026-11-20T09:11:42Z")]);
     expect(partialBanner(noBanner, EVENT_NOUN)).toBeNull();
     expect(deriveEventsPanelState({ phase: "ready", events: noBanner })).toBe("ready");
@@ -357,7 +357,7 @@ describe("EventsTimelinePage — R10.22's banner", () => {
     // only in its easy form (`./Poolers.test.tsx:436-467`,
     // `./ClientAddresses.test.tsx:359-391`). Two rows served out of a `total` of
     // seven, a cursor for the rest, and a namespace that failed to sync: the
-    // served count comes from `data.length` (`../api/envelope.ts:1676-1679`), never
+    // served count comes from `data.length` (`../api/envelope.ts:1793-1796`), never
     // from `meta.total` — reading `total` here would say "7 events served" above
     // a list of two, which is the bug the fleet suite shipped green.
     const env = envelopeWith(FIXTURE_EVENTS.data.slice(0, 2), {
@@ -461,7 +461,7 @@ describe("EventsTimelinePage — the header", () => {
   it("renders the cluster itself for an event whose subject is empty", () => {
     // `web/src/api/types.ts:1178` says an empty `subject` means the cluster,
     // which is an answer and not a missing one — the fixture's phase-transition
-    // row is exactly that case (`web/src/api/fixtures.ts:242`).
+    // row is exactly that case (`web/src/api/fixtures.ts:256`).
     const { container } = renderPage();
     const rowEl = [...container.querySelectorAll<HTMLElement>(".event-row")].find(
       (li) => li.dataset.class === "phase-transition",
@@ -620,7 +620,7 @@ describe("useEventsFetch", () => {
       await Promise.resolve();
     });
     // The full query string, not just the path: `search(params)` serialises every
-    // param the route takes that the page sets (`web/src/api/client.ts:1133`), so
+    // param the route takes that the page sets (`web/src/api/client.ts:1186`), so
     // a page that dropped `namespace` from the request would still get a 200 and
     // a payload from the wrong scope.
     expect(requested).toBe(

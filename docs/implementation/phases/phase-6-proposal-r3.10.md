@@ -28,7 +28,7 @@ Measured `2026-11-28T12:00:32Z` · gate `rc=1` · by A5 · classification: `exis
 ## 1. Current state (measured)
 
 ```
-R3.10  in-progress  docs/implementation/phases/phase-6.md:231  code 13  first 62740ed42594@2026-11-24T12:30:44Z  latest 65ed2eec565a@2026-11-22T23:52:42Z  doc 23  first 189093a6582e@2026-11-28T01:18:38Z  cites 0  consistent
+R3.10  in-progress  docs/implementation/phases/phase-6.md:238  code 13  first 62740ed42594@2026-11-24T12:30:44Z  latest 65ed2eec565a@2026-11-22T23:52:42Z  doc 23  first 189093a6582e@2026-11-28T01:18:38Z  cites 0  consistent
 ```
 
 The row's own status cell already says which half is missing, in as many words: *"the two
@@ -49,7 +49,7 @@ Spec text, verbatim from the shell's §4 (`4f7c9ab:requirements.md:101`; the she
 
 > **R3.10** | **Plan samples.** Capture `EXPLAIN (FORMAT JSON)` for top-N queries on a bounded schedule (default 5 plans/minute/cluster, Cloud SQL's `queryPlansPerMinute` default; Enterprise Plus allows 200 — we expose the knob and default to the cheap value). Three constraints the 0.1.0 text missed: (a) the stored template is normalized (`$1`,`$2`) and truncated, so `EXPLAIN` of it is a syntax error — we EXPLAIN the **first-seen raw text** (R3.4) and **skip truncated rows**; (b) for a parameterized statement we use `PREPARE` + `EXPLAIN EXECUTE` to get the generic plan rather than a pet plan; (c) on a `pg_monitor`-only deployment (R12.4) the role has statistics visibility but **no `SELECT` on application tables**, so EXPLAIN returns `permission denied for table …` — we report `unavailable (insufficient table privileges)` as a state, not as a per-query failure. `EXPLAIN ANALYZE` is **never** run automatically (it executes the statement); it is available on explicit user request, and only for `SELECT`s unless `--allow-analyze-write=true`. |
 
-The row at `docs/implementation/phases/phase-6.md:231` is the assignment of this requirement to
+The row at `docs/implementation/phases/phase-6.md:238` is the assignment of this requirement to
 Phase 6, and it explains its own presence there ("The row lives here rather than in §3.7 because
 §3.7 says so in as many words"). Everything the requirement names is missing from the tree:
 there is no code path that produces a `PlanSampleView` — the dto type exists

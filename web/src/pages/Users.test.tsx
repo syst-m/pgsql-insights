@@ -8,8 +8,8 @@
  * file's alone is the `userName` pair the page header exists to keep honest:
  *
  * 1. **the row's identity field is `userName`, and `user` does not exist.**
- *    `api/types.ts:978`'s `UserView` has `userName`; `client.ts:809`'s
- *    `UsersParams` has `userName`; `client.ts:819`'s docblock is one long
+ *    `api/types.ts:978`'s `UserView` has `userName`; `client.ts:813`'s
+ *    `UsersParams` has `userName`; `client.ts:823`'s docblock is one long
  *    warning that `user` is the *other* vocabulary's spelling (Postgres says
  *    `rolname`) and that "a caller that passes `{ user: "app" }` to this route
  *    sends a param the server ignores". Both failure modes are silent — `row.user`
@@ -97,7 +97,7 @@ describe("UsersPage — the table (R10.3's eighth page)", () => {
   it("renders the shell for a cluster URL", () => {
     const { container } = renderPage();
     expect(container.querySelector('[data-page="users"]')).not.toBeNull();
-    // The exact `routes.ts:253` title, which `routes.test.tsx:50-67`'s
+    // The exact `routes.ts:253` title, which `routes.test.tsx:51-68`'s
     // `R10_3_TITLES` asserts for the nav and this asserts for the page.
     expect(screen.getByRole("heading", { level: 1, name: "Users" })).toBeInTheDocument();
     expect(container.querySelector('[data-testid="users-table"]')).not.toBeNull();
@@ -199,7 +199,7 @@ describe("UsersPage — the header", () => {
   });
 
   it("offers the five R10.15 presets and patches the URL on change", () => {
-    // `UsersParams` takes `from`/`to` (`client.ts:812`), so the window is part of
+    // `UsersParams` takes `from`/`to` (`client.ts:816`), so the window is part of
     // what this page asks for and R10.15's five presets are the only vocabulary
     // for stating one.
     const { onPatch } = renderPage();
@@ -314,7 +314,7 @@ describe("UsersPage — R10.12's named states", () => {
     // `copyFor` composes the sentence from the response rather than using
     // `USERS_COPY.partial`'s fixed body, and the noun is the page's own — the
     // sentence counts users, not the clusters the fleet's copy counts. The
-    // singular/plural pair comes from `envelope.ts:1409`'s `USER_NOUN`, so
+    // singular/plural pair comes from `envelope.ts:1526`'s `USER_NOUN`, so
     // "5 users" here is also the assertion that the page passed a noun at all.
     const { container } = renderPage({
       fixtureOverride: {
@@ -417,7 +417,7 @@ describe("usersParamsFrom", () => {
   });
 
   it("leaves db and sort unmapped", () => {
-    // `UsersParams` (`client.ts:814`) declares the eight uniform params and has
+    // `UsersParams` (`client.ts:818`) declares the eight uniform params and has
     // no `userName` field at all — the route has one, the TS type does not, so
     // there is nothing here to map (`Users.tsx:267-272`'s paragraph). `db` reads
     // oddly on a by-user rollup and `UrlState.SortKey` names the *fleet* table's

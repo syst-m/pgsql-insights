@@ -1,12 +1,12 @@
 /* Where the pages get their data from.
  *
- * Nineteen routes, two sources, one interface (R1.5's contract):
+ * Twenty routes, two sources, one interface (R1.5's contract):
  *
  *              http     — GET /api/v1/… on the same origin as the page, plus
  *              the one POST (R4.5's terminate, the only route in the contract
  *              that changes anything). Because the Go binary serves the SPA
  *              itself (R10.1), same-origin is the normal case and no CORS or
- *              base-URL config is needed. The nineteen routes here are nineteen
+ *              base-URL config is needed. The twenty routes here are twenty
  *              of the thirty-six the contract marks `x-status: implemented`
  *              (`grep -c 'x-status: implemented' api/openapi.yaml`: 22 at
  *              `62740ed`, 23 since `db265b6`, 28 at `ce5a166`, 31 since
@@ -28,7 +28,8 @@
  *              `/metrics/query` and `/metrics/system`, R5.9's `/events`
  *              (`17abc98`), R10.17's `/search` (`33c8834`),
  *              `/insights/findings` (`8589f5c`), G12's
- *              `/insights/wait-event-types` (`436a3d1`) and R10.10's
+ *              `/insights/wait-event-types` (`436a3d1`), R4.3's
+ *              `/insights/wait-events` (`6002a30`) and R10.10's
  *              `/insights/system/{metric}` (`d72e464`) — one fetcher each, and
  *              every one taken from the shapes the contract states
  *              rather than a shape invented here. The earlier wording here
@@ -68,6 +69,7 @@ import {
   FIXTURE_USERS,
   FIXTURE_CLIENT_ADDRESSES,
   FIXTURE_WAIT_EVENT_TYPES,
+  FIXTURE_WAIT_EVENTS,
   FIXTURE_SYSTEM_METRIC,
   FIXTURE_METRICS_QUERY,
   FIXTURE_METRICS_SYSTEM,
@@ -92,6 +94,7 @@ import {
   parseTerminateResponse,
   parseUserView,
   parseWaitEventTypeView,
+  parseWaitEventsResponse,
   toFleetResponse,
 } from "./envelope";
 import type {
@@ -111,6 +114,7 @@ import type {
   TagView,
   TerminateResponse,
   UserView,
+  WaitEventsResponse,
   WaitEventTypeView,
 } from "./types";
 
@@ -935,6 +939,55 @@ export async function fetchWaitEventTypes(
   return parseEnvelope(json, parseWaitEventTypeView);
 }
 
+/* ── the wait-events route (R4.3, R10.9) ───────────────────────────────────── */
+
+/** `GET /api/v1/insights/wait-events` — R4.3's wait-event rollup and the
+ *  sessions its buckets name: R10.9's page payload, and the one page body here
+ *  that is not the generic envelope. The entry `60cedf8:api/openapi.yaml:363` states
+ *  the reason the body is `WaitEventsResponse` rather than
+ *  `Envelope[WaitEventBucketView]`: the generic has exactly two keys, and the
+ *  page needs two payload sections — the buckets and the rows — plus meta. So
+ *  this is one of R8.4's five named, non-envelope bodies and the http arm parses
+ *  it with `parseWaitEventsResponse` (`web/src/api/envelope.ts:909`) instead of
+ *  wrapping `parseEnvelope` — the fifth after active-queries, terminate, the
+ *  query list and search, and the first since `be36ca0` landed the DTO.
+ *
+ *  The params are the two the entry requires, `namespace` and `cluster`, inline
+ *  rather than `$ref`s: the rollup is computed over one cluster's
+ *  `pg_stat_activity` read and there is no fleet-wide rollup to fall back to.
+ *  The other five of R8.4's list parameters are absent for the reasons the
+ *  entry gives — `db` is a column of each row, `from`/`to` have no window to
+ *  name because the rollup is the same live snapshot R4.1's list reads, and
+ *  `limit`/`sort` are fixed by the collector. So `WaitEventsParams` carries the
+ *  cluster pair and nothing else, and the fetcher has no window vocabulary.
+ *
+ *  The fixture arm serves `testdata/api/wait-events.json` — the three buckets
+ *  and four sessions the golden carries — for every cluster, the same
+ *  single-fixture compromise the dimensions fetchers make. */
+export type WaitEventsParams = {
+  namespace?: string;
+  cluster?: string;
+};
+
+export async function fetchWaitEvents(
+  cfg: ClientConfig,
+  params: WaitEventsParams = {},
+  opts: FetchOptions = {},
+): Promise<WaitEventsResponse> {
+  if (cfg.source === "fixture") {
+    // Params ignored on this arm: one fixture, the three buckets
+    // `testdata/api/wait-events.json` carries.
+    await delay(cfg);
+    return FIXTURE_WAIT_EVENTS;
+  }
+  const json = await getJSON(
+    cfg,
+    `/api/v1/insights/wait-events${search(params)}`,
+    opts,
+  );
+  return parseWaitEventsResponse(json);
+}
+
 /* ── the system-metric route (R5.7, R8.2) ─────────────────────────────────── */
 
 /** `GET /api/v1/insights/system/{metric}` — R5.7's per-instance series for one
@@ -1180,7 +1233,7 @@ export type QueryPlansParams = {
  *  `prepare_execute` sample with a plan and one
  *  `unavailable (insufficient table privileges)` `explain` sample with a message
  *  and no plan, which is R3.10's (c) pair. The http arm parses with
- *  `parsePlanSampleView` (`web/src/api/envelope.ts:1553`) rather than casting,
+ *  `parsePlanSampleView` (`web/src/api/envelope.ts:1670`) rather than casting,
  *  for the reason the file header gives. */
 export async function fetchQueryPlans(
   cfg: ClientConfig,
@@ -1354,7 +1407,7 @@ export async function fetchSearch(
  *
  *  The fixture arm returns `FIXTURE_FINDINGS`, the twelve rows the Go projection
  *  wrote (`web/src/api/fixtures.ts:262`); the http arm parses with
- *  `parseFindingView` (`web/src/api/envelope.ts:1884`) rather than casting, for
+ *  `parseFindingView` (`web/src/api/envelope.ts:2001`) rather than casting, for
  *  the reason this file's header gives. Placement below `fetchSearch` is the file's
  *  growth rule rather than an ordering judgement: the routes sit in the order they
  *  were implemented, the error classes sit at the bottom, and the last route added

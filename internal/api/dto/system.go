@@ -11,7 +11,7 @@
 // sentence, mark it the standing ask on A2, and move it to `web/src/api/types.ts`
 // when the Go DTO does" (requirements.md:207). Two components are holding interim
 // copies on the strength of that sentence — `SystemGroupView` at
-// 1e24eb1:web/src/components/StatePanel.tsx:271 and the `MetricFamilyKey` union at
+// 1e24eb1:web/src/components/StatePanel.tsx:290 and the `MetricFamilyKey` union at
 // web/src/pages/SystemInsights.tsx:144 — and both are marked as A2's to replace.
 // This is the replacement; the TS side moves in the commit that follows.
 //
@@ -140,7 +140,7 @@ func IsMetricFamily(name string) bool {
 // GET /api/v1/insights/system, and one tab's headline number on R10.10's page.
 //
 // The three fields are the three the requirements name, and they are the same
-// three the interim at 1e24eb1:web/src/components/StatePanel.tsx:271 declares, so the
+// three the interim at 1e24eb1:web/src/components/StatePanel.tsx:290 declares, so the
 // TS move is a re-export rather than a rewrite:
 //
 //   - `group` is which family the row answers. R10.10's metric-group tabs are

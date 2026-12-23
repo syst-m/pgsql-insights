@@ -5,7 +5,7 @@
  * The route entry is `web/src/routes.ts:332-340` (`page: "events"`, `requirement:
  * "R5.9"`, `endpoint: "GET /api/v1/events"`, `path: "/c/:ns/:name/events"`);
  * `web/src/routes.ts:338`'s `component:` was `null` until this commit. The client mirror landed
- * first — `web/src/api/client.ts:1134` (`fetchEvents`) shipped in `c1acd9e` with
+ * first — `web/src/api/client.ts:1187` (`fetchEvents`) shipped in `c1acd9e` with
  * no page to mount it — so this file is the half that gives the route a body.
  *
  * ── the form, and why it is not a chart ─────────────────────────────────────
@@ -65,7 +65,7 @@
  * carry no per-class configuration field, so an empty `data` cannot say whether
  * the producers were configured and silent or never configured at all. The
  * precedent for a page that needs a fact its payload does not carry is
- * `StatePanel.tsx:94-96`: the page takes it as a prop, defaults it to *unknown*,
+ * `StatePanel.tsx:95-97`: the page takes it as a prop, defaults it to *unknown*,
  * and unknown renders the plain empty rather than guessing. `sourceConfigured`
  * below is that prop, generalised — one flag for the events surface rather than
  * one per class, because the server declares none per class and minting six
@@ -80,8 +80,8 @@
  * the payload's field, not a per-row one, which is what `web/src/api/types.ts:1143`
  * says the envelope's `generatedAt` is for.
  *
- * R10.22's banner comes from `copyFor` (`web/src/components/StatePanel.tsx:912`)
- * with `EVENT_NOUN` (`web/src/api/envelope.ts:1732`), the noun `c1acd9e` left out
+ * R10.22's banner comes from `copyFor` (`web/src/components/StatePanel.tsx:932`)
+ * with `EVENT_NOUN` (`web/src/api/envelope.ts:1849`), the noun `c1acd9e` left out
  * of the `*_NOUN` list while it added the payload the banner counts.
  *
  * The derivation lives *here*, not in `StatePanel.tsx`: `web/src/components/**` is
@@ -189,7 +189,7 @@ export function countsByClass(env: Envelope<EventView>): Map<string, number> {
  *  the route's own default sort (`internal/api/events.go:130-131`, `-at`).
  *
  *  Sorted here rather than trusted from the server because the fixture arm returns
- *  the file verbatim (`web/src/api/client.ts:1133`'s docblock says the arm cannot
+ *  the file verbatim (`web/src/api/client.ts:1186`'s docblock says the arm cannot
  *  disagree with the wire shape but also does not re-run the server's ORDER BY),
  *  and a timeline whose order is a property of the response rather than of the
  *  page is a timeline a fixture can render wrong. */
@@ -206,7 +206,7 @@ export interface EventsPanelInput {
   /** Set when the fetch failed. */
   error?: string;
   /** R5.10's answer to "was this measured at all", for the reason
-   *  `StatePanel.tsx:94-96` gives for `QueryPanelInput.extensionInstalled`: the
+   *  `StatePanel.tsx:95-97` gives for `QueryPanelInput.extensionInstalled`: the
    *  payload cannot say it, so the page is told. `undefined` — every caller
    *  today — is *unknown*, and unknown renders the plain empty. */
   sourceConfigured?: boolean;
@@ -249,7 +249,7 @@ export const EVENTS_COPY: Record<Exclude<PanelState, "ready">, PanelCopy> = {
     body: "The events route answered, and this cluster has no events in the window.",
   },
   // `partial` is the one state whose wording is not the page's own: `copyFor`
-  // (`web/src/components/StatePanel.tsx:912`) swaps in the composed banner
+  // (`web/src/components/StatePanel.tsx:932`) swaps in the composed banner
   // whenever there is a source, and every one of the ten tables there titles it
   // "Partial results" — a tenth name for the same state would be R16.8's
   // objection, so this one copies the house string.
@@ -528,7 +528,7 @@ export function eventsKey(params: EventsParams): string {
   return `${params.namespace ?? ""}/${params.cluster ?? ""}`;
 }
 
-/** `fetchEvents` (`web/src/api/client.ts:1134`) behind R10.22's refetch envelope.
+/** `fetchEvents` (`web/src/api/client.ts:1187`) behind R10.22's refetch envelope.
  *
  *  `usePoolersFetch`'s body (`Poolers.tsx:657`), inlined for the same reason
  *  `Poolers.tsx:61` gives (`web/src/state/` has no `useEvents` to import). The

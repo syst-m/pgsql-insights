@@ -14,18 +14,23 @@
  * 4px-rounded data end — so the page does not invent a second chart grammar for
  * the same job; that helper is imported rather than copied a third time.
  *
- * The grouping rules mirror the Go rollup instead of inventing a client-side one:
- * `internal/collector/activity.go:690` `WaitEventRollup(sessions)` groups by
- * `waitKey{Type, Event}` (`internal/collector/activity.go:636`) and sorts count
- * desc → type → event; `web/src/api/types.ts:825` `SessionView` is the payload
- * shape this chart reads, since the coordinator's ruling on the route is that
- * there is no `/insights/wait-events` DTO and the page renders from
- * `ActiveQueriesResponse`. One documented divergence, marked at its site below:
- * the Go rollup *excludes* sessions with no wait event
- * (`internal/collector/activity.go:697-699`), because a session that is not
- * waiting has nothing to roll up. This chart keeps them as their own bucket so the
- * bars' total equals the payload's session count — the number the page header
- * prints — instead of silently falling short of it.
+ * The grouping is read from the payload rather than recomputed. The
+ * coordinator's ruling — the page renders from `ActiveQueriesResponse` — stood
+ * until R4.3's own route landed (`6002a30`), and the page then drew its bars
+ * from rows it regrouped in TypeScript: `waitBuckets` mirrored the Go rollup,
+ * and the mirror was the second copy `internal/api/dto/wait_events.go`'s header
+ * exists to reverse. Now `WaitEventsResponse` (`web/src/api/types.ts:1598`)
+ * carries the rollup's own cells — the groups `WaitEventRollup(sessions)`
+ * (`internal/collector/activity.go:690`) produced by keying on `{Type, Event}`
+ * (`internal/collector/activity.go:636`), sorted count desc → type → event
+ * (`internal/collector/activity.go:713`) — and `waitBuckets` folds those cells
+ * into one bucket per `wait_event_type`. The not-waiting sessions the rollup
+ * skips (`internal/collector/activity.go:697`) are absent from the payload the
+ * same way they are absent from the Go output, so the `not-waiting` bucket kind
+ * dies with the derivation. Counts are carried off the cells and never
+ * re-derived: the response's rows are R4.1's top-50 cut while the rollup counted
+ * every session, so above 50 backends the two disagree and a re-derived bar
+ * would contradict the page header built from the payload.
  *
  * Colour: one blue ramp, four steps, assigned by value. The `pg_wait_events` type
  * set is larger than the skill's eight-slot categorical ceiling, and the ceiling
@@ -92,25 +97,29 @@
 import { useState, type ReactElement } from "react";
 import { scaleLinear } from "d3-scale";
 
-import type { SessionView } from "../api/types";
+import type { SessionView, WaitEventsResponse } from "../api/types";
 import { NULL_VALUE } from "../lib/format";
 import { dataEndPath, measureText } from "./HealthBar";
 
-/** The three kinds of bucket the payload's sessions can fall into.
+/** The two kinds of bucket the payload's cells can fall into.
  *
  *  `named` is a real `wait_event_type`; `unrecognised` is the R10.9/`R4.3` case
- *  the server flags with `unknownWaitEvent` (`web/src/api/types.ts:845`, whose
+ *  the server flags with `unknownWaitEvent` (`web/src/api/types.ts:1583`, whose
  *  docblock names this page as its consumer: the UI must be able to say which of
- *  the backends waiting on a pair is a name the server should not know);
- *  `not-waiting` is a session with an empty pair. The coordinator's ruling is that
- *  the flag is "a third bucket, not a subset of a named type", which is what the
- *  branch in `waitBuckets` implements. */
-export type WaitBucketKind = "named" | "unrecognised" | "not-waiting";
+ *  the backends waiting on a pair is a name the server should not know). The
+ *  coordinator's ruling that the flag is "a third bucket, not a subset of a named
+ *  type" survives the switch to the payload as the second. `not-waiting` was the
+ *  third while the page derived its buckets from rows: the Go rollup skips a
+ *  session that is not waiting (`internal/collector/activity.go:697`), so the
+ *  payload cannot carry one and the kind has gone. */
+export type WaitBucketKind = "named" | "unrecognised";
 
 /** One event inside a bucket — the client-side twin of
  *  `internal/collector/activity.go:624` `WaitEventCount{Type, Event, Count,
  *  Unknown}`, minus `Unknown` because here the unknown-ness is the *bucket*, not a
- *  per-row flag. R4.3's second tab ("per-event counts") is `events`. */
+ *  per-row flag. R4.3's second tab ("per-event counts") is `events`. The count
+ *  is the cell's own, carried from the payload rather than re-derived — the same
+ *  top-50 asymmetry `waitBuckets` states applies at this level too. */
 export interface WaitEventRow {
   event: string;
   count: number;
@@ -120,7 +129,7 @@ export interface WaitEventRow {
 /** One bar: a bucket, its session count, and the two drill payloads. */
 export interface WaitBucket {
   /** Stable React key and the id `onSelect` round-trips. A named bucket's key is
-   *  its `wait_event_type`; the other two kinds are singletons keyed by kind. */
+   *  its `wait_event_type`; the unrecognised kind is the singleton, keyed by kind. */
   key: string;
   /** Human label. Equals `wait_event_type` for a named bucket. */
   label: string;
@@ -133,58 +142,70 @@ export interface WaitBucket {
   sessions: SessionView[];
 }
 
-/** Group sessions into buckets, mirroring `WaitEventRollup`
- *  (`internal/collector/activity.go:690`): group by the `{type, event}` pair, sort
- *  count desc → name asc, at two levels.
+/** Fold the payload's cells into buckets and resolve their pids to rows.
  *
- *  Divergence from the Go function, and the reason: the Go rollup skips the empty
- *  pair (`internal/collector/activity.go:697-699`) because a session that is not
- *  waiting has nothing to roll up. A chart whose bars sum to fewer sessions than
- *  the page's own header prints is the "chart lies about the total" case, so the
- *  empty pair becomes a `not-waiting` bucket here instead of disappearing. */
-export function waitBuckets(sessions: readonly SessionView[]): WaitBucket[] {
+ *  Mirrors the shape of `WaitEventRollup` (`internal/collector/activity.go:690`)
+ *  without re-deriving it: the cells it produced arrive on the wire, this folds
+ *  them into one bucket per `wait_event_type` — the `unknownWaitEvent` cells
+ *  folding into the single `Unrecognised` bucket — sorts count desc → name asc at
+ *  two levels, and resolves each cell's `sessionPids` against the response's
+ *  `sessions`, so the drill table needs no second fetch.
+ *
+ *  Two carried properties, and the reason each is load-bearing. Counts come off
+ *  the cells and are never recomputed from `sessions`: the response's rows are
+ *  R4.1's top-50 cut while the rollup counted every session, so above 50
+ *  backends a cell's `sessionPids` can name more pids than `sessions` holds, and
+ *  a re-derived count would contradict the bar's own label. And a pid the cut
+ *  left out — the same asymmetry seen from the other side — drops out of the
+ *  bucket's `sessions` rather than inventing a row, so the drill table never
+ *  shows an empty frame. */
+export function waitBuckets(resp: WaitEventsResponse): WaitBucket[] {
+  const byPid = new Map<number, SessionView>(resp.sessions.map((s) => [s.pid, s]));
   const byKey = new Map<string, WaitBucket>();
 
-  for (const s of sessions) {
-    // The three-way branch. The flag wins over the pair: a session whose pair the
+  for (const cell of resp.buckets) {
+    // The two-way branch. The flag wins over the pair: a cell whose pair the
     // server disowns belongs in `unrecognised` whatever the two strings are, which
     // is the whole point of the flag.
-    const kind: WaitBucketKind = s.unknownWaitEvent
-      ? "unrecognised"
-      : s.waitEventType === "" && s.waitEvent === ""
-        ? "not-waiting"
-        : "named";
+    const kind: WaitBucketKind = cell.unknownWaitEvent ? "unrecognised" : "named";
 
-    const key = kind === "named" ? s.waitEventType : kind;
-    const label =
-      kind === "named" ? s.waitEventType : kind === "unrecognised" ? "Unrecognised" : "Not waiting";
+    const key = kind === "named" ? cell.waitEventType : kind;
+    const label = kind === "named" ? cell.waitEventType : "Unrecognised";
 
     let bucket = byKey.get(key);
     if (bucket === undefined) {
       bucket = { key, label, kind, count: 0, events: [], sessions: [] };
       byKey.set(key, bucket);
     }
-    bucket.count += 1;
-    bucket.sessions.push(s);
+    bucket.count += cell.count;
+
+    // The sessions in the cell, resolved against the response's rows. A pid the
+    // top-50 cut left out drops; the count above still carries it.
+    for (const pid of cell.sessionPids) {
+      const s = byPid.get(pid);
+      if (s !== undefined) bucket.sessions.push(s);
+    }
 
     // The event row inside the bucket. For an unrecognised pair the pair *is* the
     // identity — `internal/collector/activity.go:636` keys the count by
     // `{Type, Event}` — so the row label is the joined `Lock/transactionid`; for
     // every other bucket the type is already the bucket's own label, so the row
-    // label is the bare event name (empty for `not-waiting`, which renders as
-    // `NULL_VALUE`).
+    // label is the bare event name.
     const event =
-      kind === "unrecognised" && s.waitEventType !== "" && s.waitEvent !== ""
-        ? `${s.waitEventType}/${s.waitEvent}`
-        : s.waitEvent;
+      kind === "unrecognised" && cell.waitEventType !== "" && cell.waitEvent !== ""
+        ? `${cell.waitEventType}/${cell.waitEvent}`
+        : cell.waitEvent;
 
     let row = bucket.events.find((e) => e.event === event);
     if (row === undefined) {
       row = { event, count: 0, sessions: [] };
       bucket.events.push(row);
     }
-    row.count += 1;
-    row.sessions.push(s);
+    row.count += cell.count;
+    for (const pid of cell.sessionPids) {
+      const s = byPid.get(pid);
+      if (s !== undefined) row.sessions.push(s);
+    }
   }
 
   const buckets = [...byKey.values()];
@@ -272,9 +293,9 @@ const LABEL_FONT = 11;
 // --- component --------------------------------------------------------------
 
 export interface WaitEventsChartProps {
-  /** From `waitBuckets(resp.sessions)` — the page computes it once and passes it
-   *  to both the chart and the drill, so the bars and the drill table cannot
-   *  disagree. */
+  /** From `waitBuckets(resp)` — the page computes it once from the fetched
+   *  `WaitEventsResponse` and passes it to both the chart and the drill, so the
+   *  bars and the drill table cannot disagree. */
   buckets: readonly WaitBucket[];
   width?: number;
   /** The bucket the drill below is showing. `null` = nothing selected. */

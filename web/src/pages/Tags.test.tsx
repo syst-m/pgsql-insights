@@ -119,7 +119,7 @@ describe("TagsPage — the table (R10.3's ninth page)", () => {
   it("renders the shell for a cluster URL", () => {
     const { container } = renderPage();
     expect(container.querySelector('[data-page="tags"]')).not.toBeNull();
-    // The exact `routes.ts:261` title, which `routes.test.tsx:53-68`'s
+    // The exact `routes.ts:261` title, which `routes.test.tsx:54-69`'s
     // `R10_3_TITLES` asserts for the nav and this asserts for the page.
     expect(screen.getByRole("heading", { level: 1, name: "Tags" })).toBeInTheDocument();
     expect(screen.getByTestId("tags-table")).toBeInTheDocument();
@@ -169,7 +169,7 @@ describe("TagsPage — the table (R10.3's ninth page)", () => {
       ).toBe(true);
     }
     // And the column list is the type's field list, which is the one count
-    // `client.ts:543`'s docblock states as a number ("all eighteen of
+    // `client.ts:547`'s docblock states as a number ("all eighteen of
     // TagView's json tags") and so the one a rename can silently break.
     expect(TAG_COLUMNS).toHaveLength(18);
     expect(new Set(TAG_COLUMNS.map((c) => c.key)).size).toBe(18);
@@ -301,7 +301,7 @@ describe("TagsPage — the header", () => {
   });
 
   it("offers the five R10.15 presets and patches the URL on change", () => {
-    // The route takes `from`/`to` (`client.ts:543`), so the window is part
+    // The route takes `from`/`to` (`client.ts:547`), so the window is part
     // of what this page asks for; changing it patches the URL, which re-derives
     // the params, which refetches — the chain `Queries.tsx`'s header drives.
     const { onPatch } = renderPage();
@@ -339,7 +339,7 @@ describe("TagsPage — R10.12's named states", () => {
   });
 
   it("renders the contract fixture while the first fetch is in flight", () => {
-    // `?delay=` exists (`client.ts:132-135`) so R16.7 can hold a page in its
+    // `?delay=` exists (`client.ts:136-139`) so R16.7 can hold a page in its
     // pre-response frame. With no `fixtureOverride` and a slow client, the
     // payload on screen is `props.fixtureOverride ?? data.tags ?? FIXTURE_TAGS`
     // (`web/src/pages/Tags.tsx:199`), so the frame is the contract fixture and

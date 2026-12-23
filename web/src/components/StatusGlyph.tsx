@@ -253,7 +253,7 @@ export function SessionStatusChip({ status, blocked = false, size = 10 }: Sessio
  * paragraphs above — not a status colour, because a rule that is not firing has
  * no status to claim. `unavailable` reuses the panel vocabulary\'s
  * `ring`/`--status-serious` pair, which is what `PANEL_GLYPHS.unavailable`
- * (`web/src/components/StatePanel.tsx:936`) draws for the same claim. Reusing a shape across two
+ * (`web/src/components/StatePanel.tsx:956`) draws for the same claim. Reusing a shape across two
  * vocabularies is allowed; `shape()`\'s set is shared, and the two uses can
  * never render in the same cell.
  * -------------------------------------------------------------------------- */

@@ -1551,3 +1551,61 @@ export interface WaitEventTypeView {
    *  wait time. */
   pctLoad: number;
 }
+
+/** One cell of R4.3's `wait_event_type` × `wait_event` rollup — one bar of
+ *  R10.9's chart. Mirrors `dto.WaitEventBucketView`
+ *  (`internal/api/dto/wait_events.go:92`) field for field: the addition to
+ *  `collector.WaitEventCount` is `sessionPids`, and the changed spelling is
+ *  `unknownWaitEvent`, which takes the wire form `SessionView.unknownWaitEvent`
+ *  already carries (`web/src/api/types.ts:845`) rather than a second name for
+ *  one concept.
+ *
+ *  `count` is **carried, never derived**: the collector counts over the whole
+ *  session set while `sessionPids` names at most R4.1's top-50 cut of it, so a
+ *  cell can legitimately report twelve and name nine. A count the page derived
+ *  from the rows it happened to receive would change when the list was
+ *  truncated — the contradiction `internal/collector/activity.go:599`
+ *  records. `sessionPids` are pids by the same integer `SessionView.pid`
+ *  carries; the rows themselves live once in `WaitEventsResponse.sessions`, and
+ *  the cell points at them. */
+export interface WaitEventBucketView {
+  /** `pg_stat_activity.wait_event_type` — the first half of the pair R4.3
+   *  groups on, spelled as `WaitEventTypeView` spells the same column. */
+  waitEventType: string;
+  /** `pg_stat_activity.wait_event`, the second half of the pair. */
+  waitEvent: string;
+  /** The number of backends in this cell — R4.3's "counts", and the value the
+   *  bar's length and the chart's twin both render. */
+  count: number;
+  /** R4.3's validation verdict for this cell: the pair is absent from the
+   *  `pg_wait_events` catalogue the collector validated it against. False on
+   *  PG13–PG16 by construction. */
+  unknownWaitEvent: boolean;
+  /** The backends in this cell, by pid. Empty array, never null. */
+  sessionPids: number[];
+}
+
+/** The body of `GET /api/v1/insights/wait-events` — R4.3's rollup, the session
+ *  rows its cells name, and R8.4's metadata. Mirrors `dto.WaitEventsResponse`
+ *  (`internal/api/dto/wait_events.go:152`), the third named body that is not
+ *  the generic: the generic has exactly two keys and R10.9's page needs two
+ *  payload sections plus meta, and the rows appear once because the buckets
+ *  reference them rather than nest them.
+ *
+ *  `preCutSessions` is the session count the rollup was computed over —
+ *  `meta.total` is the rows served, which diverges above the top-50 cut, the
+ *  one field where the route cannot keep the promise its own DTO makes. */
+export interface WaitEventsResponse {
+  /** The rollup, in the order the collector produces it: count desc, then
+   *  type, then event. Never null — an empty rollup marshals to `[]`, which is
+   *  the answer for a cluster where every backend is idle. */
+  buckets: WaitEventBucketView[];
+  /** The rows the buckets' pids name: the same `SessionView` the active-queries
+   *  route serves, projected once. */
+  sessions: SessionView[];
+  /** R8.4's envelope metadata. `total` is the rows served, not the count the
+   *  rollup was computed over — that is `preCutSessions`. */
+  meta: Meta;
+  /** The session count the rollup was computed over. */
+  preCutSessions: number;
+}

@@ -35,7 +35,7 @@
  * are fetched "using R9.11's rules", so the page cannot invent a shorter list,
  * and `ALERT_RULES` below is that file transcribed field-for-field: each entry's
  * comment carries the yaml line it came from, so the table is checkable against
- * the chart by reading it. `../api/fixtures.ts:579`'s `FIXTURE_ALERT_METRICS` is
+ * the chart by reading it. `../api/fixtures.ts:593`'s `FIXTURE_ALERT_METRICS` is
  * keyed by the same sixteen names, and the two sets are equal — eleven rules with
  * a sample, four answering `result: []`, one with no answer at all.
  *
@@ -50,7 +50,7 @@
  * ── firing, pending, and the clock ──────────────────────────────────────────
  *
  * R10.26 names two states and the fixture names the rule that produces them
- * (`../api/fixtures.ts:527-532`): Alertmanager's own — a rule must hold for its
+ * (`../api/fixtures.ts:541-546`): Alertmanager's own — a rule must hold for its
  * `for` before it fires. `deriveAlertState` implements exactly that, on the
  * sample's timestamp and a `now` the caller supplies, so the split is a pure
  * function of the payload and a test can pin it by passing the fixture's own
@@ -118,7 +118,7 @@ export interface AlertRule {
  *  Transcribed from `../../../chart/templates/prometheusrule.yaml`; every entry's
  *  comment carries the yaml line it came from, so the table can be checked
  *  against the chart by reading one column. The fixture's
- *  `../api/fixtures.ts:579` table has an answer for each of these sixteen names
+ *  `../api/fixtures.ts:593` table has an answer for each of these sixteen names
  *  and for no others. */
 export const ALERT_RULES: readonly AlertRule[] = [
   // PGSINotScraped — `../../../chart/templates/prometheusrule.yaml:52`, group pgsi.critical, `for: 10m`
@@ -323,7 +323,7 @@ function sampleOf(answer: PromQLQueryResponse | undefined): SamplePair | null | 
 /** R10.26's firing/pending split, plus the two states it does not name.
  *
  *  Alertmanager's rule, and the one the fixture documents at
- *  `../api/fixtures.ts:527-532`: a rule must hold for its `for` before it fires.
+ *  `../api/fixtures.ts:541-546`: a rule must hold for its `for` before it fires.
  *  The sample's timestamp is when the condition became true, so a sample older
  *  than `now - for` has held (firing) and a newer one has not (pending).
  *
@@ -365,7 +365,7 @@ export function alertViewFor(
 /** Every rule in `ALERT_RULES`, judged against the answers the fetch returned.
  *
  *  Iterates the rule list and looks the answer up, not the other way round, for
- *  the reason `../api/fixtures.ts:581-585` gives: a rule with no answer renders
+ *  the reason `../api/fixtures.ts:595-599` gives: a rule with no answer renders
  *  as `unavailable` instead of disappearing from the table, so the list the page
  *  shows is always R9.11's list and a gap is visible. */
 export function buildAlerts(
@@ -376,7 +376,7 @@ export function buildAlerts(
 }
 
 /** The instant the fixture's answers are judged at: `FIXTURE_GENERATED_AT`, the
- *  epoch `../api/fixtures.ts:527-532` says the whole alert table is anchored to.
+ *  epoch `../api/fixtures.ts:541-546` says the whole alert table is anchored to.
  *  Passing anything else makes the fixture's firing/pending split move. */
 export const FIXTURE_ALERT_NOW: string = FIXTURE_GENERATED_AT;
 
@@ -477,7 +477,7 @@ export function AlertsPage(props: AlertsPageProps): ReactElement {
   });
   // No `source` argument: R10.22's composed body reads an `Envelope`'s `meta`,
   // and this payload has none (`copyFor`'s docblock,
-  // `../components/StatePanel.tsx:911`, is what says so — `source` is inert for
+  // `../components/StatePanel.tsx:931`, is what says so — `source` is inert for
   // every state but `partial`, and for `partial` without a source the fixed copy
   // is what renders).
   const bannerCopy = copyFor(panel, undefined, ALERTS_COPY, ALERT_NOUN);
@@ -665,7 +665,7 @@ export function alertQueryFor(
   };
 }
 
-/** `fetchMetricsQuery` (`../api/client.ts:1029`) sixteen times behind R10.22's
+/** `fetchMetricsQuery` (`../api/client.ts:1082`) sixteen times behind R10.22's
  *  refetch envelope.
  *
  *  One `Promise.all` over `ALERT_RULES`, so the sixteen queries are one

@@ -25,6 +25,7 @@ import type {
   SystemGroupView,
   TagView,
   UserView,
+  WaitEventsResponse,
 } from "../api/types";
 import { CLUSTER_NOUN, partialBanner, type BannerNoun, type BannerSource } from "../api/envelope";
 import { FIXTURE_EMPTY, FIXTURE_PARTIAL, FIXTURE_UNAVAILABLE } from "../api/fixtures";
@@ -164,12 +165,19 @@ export interface WaitEventsPanelInput {
   phase: FetchPhase;
   /** The last good payload, if any. Present during a background refetch.
    *
-   *  The same `ActiveQueriesResponse` the Active Queries page renders. The
-   *  ruling on this route is that there is no wait-events DTO — the page groups
-   *  this payload rather than fetching its own — so this field is the payload the
-   *  chart buckets, and when a `WaitEventsResponse` lands it becomes a sixth
-   *  input beside this one rather than a rename of it. */
-  active: ActiveQueriesResponse | null;
+   *  `WaitEventsResponse`, the page's own payload since R4.3's route landed
+   *  (`6002a30`) — the sixth input, and the note beside `active` predicted
+   *  exactly this: it landed as a sixth input rather than a rename of that one.
+   *  The chart buckets this payload's cells; the derivation below reads it first
+   *  and falls back to the borrowed body only when it is `null`. */
+  waitEvents: WaitEventsResponse | null;
+  /** The borrowed `ActiveQueriesResponse`, optional now.
+   *
+   *  The same payload the Active Queries page renders, and what this page
+   *  bucketed while the wait-events route had no fetcher of its own. Kept so the
+   *  rule still answers for a caller that renders only the borrowed body; the
+   *  page itself fills `waitEvents` and leaves this `null`. */
+  active?: ActiveQueriesResponse | null;
   /** Set when the fetch failed. */
   error?: string;
 }
@@ -177,26 +185,37 @@ export interface WaitEventsPanelInput {
 /** The Wait Events page's rule (R10.9).
  *
  *  The fifth derivation over the one `PanelState` union — after `:41`, `:92`,
- *  `:139` and the tags one below — and it is the same six lines as
- *  `deriveActivePanelState` apart from the field name, for the reason those two
- *  are the same as `deriveQueryPanelState`: the rule is over a payload *shape*
- *  (a phase, a nullable payload, an optional error) and there are now five
- *  shapes. A generic over `data` is the alternative the file already rejected.
+ *  `:139` and the tags one below — and the only one of the five that reads two
+ *  payloads: `waitEvents` when the page's own route has a frame to show, the
+ *  borrowed `active` when it does not. The two arms differ in their sentence for
+ *  empty — this page's is the rollup's, "no wait events", not the session
+ *  list's — and in the `partial` reading: `partialBanner` over
+ *  `waitEvents.sessions` says whether the payload's meta and its rows disagree,
+ *  exactly as it says so over any `BannerSource`.
  *
  *  `unavailable` is unreachable here for the same reason it is on the Active
  *  Queries page: the read needs only `CONNECT`, so there is no
  *  extension-not-installed case to render, and the key stays because the copy
  *  table is a `Record` over every non-ready state. */
 export function deriveWaitEventsPanelState(input: WaitEventsPanelInput): PanelState {
-  const { phase, active } = input;
+  const { phase, waitEvents, active } = input;
 
   if (phase === "idle" || phase === "loading") {
-    return active === null ? "loading" : "partial";
+    return waitEvents === null && active == null ? "loading" : "partial";
   }
   if (phase === "error") {
-    return active === null ? "error" : "partial";
+    return waitEvents === null && active == null ? "error" : "partial";
   }
-  if (active === null) return "loading";
+  if (waitEvents !== null) {
+    // This page's own sentence for empty: the rollup returned no buckets, which
+    // is not "no sessions" — a cluster can be full of sessions, none of them
+    // waiting — and the copy table's `empty` body says so.
+    if (waitEvents.buckets.length === 0) return "empty";
+    if (partialBanner({ meta: waitEvents.meta, data: waitEvents.sessions }) !== null) return "partial";
+    return "ready";
+  }
+  // The borrowed-body arm: the pre-route caller's shape, unchanged.
+  if (active == null) return "loading";
   if (active.data.length === 0) return "empty";
   if (partialBanner({ meta: active.meta, data: active.data }) !== null) return "partial";
   return "ready";
@@ -209,7 +228,7 @@ export interface TagsPanelInput {
    *  `Envelope<TagView>` rather than a named response struct, because R8.4's
    *  envelope has exactly the two fields this route serves (`data`, `meta`) and
    *  a third key is what forced `dto.QueriesResponse` into existence for the
-   *  queries route. `client.ts:554`'s `fetchTags` returns the same type, so the
+   *  queries route. `client.ts:558`'s `fetchTags` returns the same type, so the
    *  page's prop, the fetcher's return and this input are one type. */
   tags: Envelope<TagView> | null;
   /** Set when the fetch failed. */
@@ -310,7 +329,7 @@ export function deriveSystemPanelState(input: SystemPanelInput): PanelState {
 /** R8.2's `/api/v1/insights/databases` payload, as this file types it.
  *
  *  `Envelope<DatabaseView>` — the same two-field R8.4 envelope
- *  `TagsPanelInput.tags:212` uses, and `client.ts:773`'s `fetchDatabases` return
+ *  `TagsPanelInput.tags:212` uses, and `client.ts:777`'s `fetchDatabases` return
  *  type, so the page's prop, the fetcher's return and this input are one type
  *  rather than three hand-written copies (the R16.8 bug class). */
 export interface DatabasesPanelInput {
@@ -330,7 +349,7 @@ export interface DatabasesPanelInput {
  *  can reach `unavailable` — after `:45`, `:96` and `:239`. The rule is
  *  `deriveTagsPanelState:239`'s shape, not `deriveSystemPanelState:316`'s, and
  *  the difference is which half of the pair exists: this route has a fetcher
- *  (`client.ts:773`), so a payload is reachable and `unavailable` belongs inside
+ *  (`client.ts:777`), so a payload is reachable and `unavailable` belongs inside
  *  the zero-row branch, where a populated payload is proof the extension is
  *  there. `deriveSystemPanelState` gained its fetcher too (`useSystemFetch`),
  *  and the asymmetry it records is now the one shape both rules share:
@@ -359,10 +378,10 @@ export function deriveDatabasesPanelState(input: DatabasesPanelInput): PanelStat
 
 /** R8.2's `/api/v1/insights/users` payload, as this file types it.
  *
- *  `Envelope<UserView>`, `client.ts:829`'s `fetchUsers` return type. The row's
+ *  `Envelope<UserView>`, `client.ts:833`'s `fetchUsers` return type. The row's
  *  identity field is `userName` and this is the third place in the product that
- *  spells it that way — `types.ts:978`, `client.ts:808`'s route docblock, here —
- *  which is the point of `client.ts:800-802`'s note that `user` is the *other*
+ *  spells it that way — `types.ts:978`, `client.ts:812`'s route docblock, here —
+ *  which is the point of `client.ts:804-806`'s note that `user` is the *other*
  *  vocabulary's spelling of the same idea. */
 export interface UsersPanelInput {
   phase: FetchPhase;
@@ -401,7 +420,7 @@ export function deriveUsersPanelState(input: UsersPanelInput): PanelState {
 
 /** R8.2's `/api/v1/insights/client-addresses` payload, as this file types it.
  *
- *  `Envelope<ClientAddressView>`, `client.ts:872`'s `fetchClientAddresses` return
+ *  `Envelope<ClientAddressView>`, `client.ts:876`'s `fetchClientAddresses` return
  *  type. R6.4's attribution rules decide what a row's address *is* (a real IP,
  *  the literal `local`, or absent) and this type carries the answer as a string,
  *  which is the whole reason the page does no address parsing of its own. */
@@ -452,7 +471,7 @@ export function deriveClientAddressesPanelState(
 
 /** R8.2's `/api/v1/poolers/{ns}/{name}` payload, as this file types it.
  *
- *  `Envelope<PoolerView>`, `web/src/api/client.ts:631`'s `fetchPoolers` return type.
+ *  `Envelope<PoolerView>`, `web/src/api/client.ts:635`'s `fetchPoolers` return type.
  *  The page reads a second payload too — the pgbouncer series from R8.3's
  *  `/api/v1/metrics/query` — but that one is not part of the panel state. It
  *  feeds the charts; the state machine keys off the list that decides *how many*
@@ -638,22 +657,23 @@ export const ACTIVE_COPY: Record<Exclude<PanelState, "ready">, PanelCopy> = {
  *  copying:
  *
  *  · `empty` is not the Active Queries page's good news. "No active sessions"
- *    there means nothing is running; here the chart also has nothing to bucket,
- *    and the two readings differ because a session can be idle *and* waiting.
- *    The body says which one the reader is looking at.
- *  · `error` names the route the page actually calls
- *    (`GET /api/v1/active-queries`), not the one its route row advertises
- *    (`GET /api/v1/insights/wait-events`, `web/src/routes.ts:232`). The copy has
- *    to describe the request that failed, and the advertised one does not exist
- *    yet — see the payload note on `WaitEventsPanelInput`. */
+ *    there means nothing is running; here the derivation fires it when the
+ *    rollup returned no buckets, which a cluster of busy, unwaiting sessions
+ *    also produces. The body says which one the reader is looking at.
+ *  · `error` names the route the page actually calls — and since R4.3's route
+ *    landed (`6002a30`) that is also the one its route row advertises
+ *    (`GET /api/v1/insights/wait-events`, `web/src/routes.ts:232`). While the
+ *    page borrowed the Active Queries body the two disagreed and the copy named
+ *    the request that failed; now they are one, and the copy names this page's
+ *    own endpoint. */
 export const WAIT_EVENTS_COPY: Record<Exclude<PanelState, "ready">, PanelCopy> = {
   loading: {
     title: "Reading pg_stat_activity",
     body: "The first read for this cluster has not answered yet.",
   },
   empty: {
-    title: "No sessions to bucket",
-    body: "The cluster reported no sessions, so there is nothing to group by wait event. A session that is not waiting is still its own bucket when other sessions exist; with no sessions at all the chart has no bar to draw.",
+    title: "No wait events to bucket",
+    body: "The cluster reported no wait events, so there is nothing to group by. That is not the Active Queries page's good news: sessions can be running here and still land in no bucket, because the rollup skips the backends that are not waiting. The chart has no bar to draw.",
     action: "Refresh",
   },
   partial: {
@@ -667,7 +687,7 @@ export const WAIT_EVENTS_COPY: Record<Exclude<PanelState, "ready">, PanelCopy> =
   },
   error: {
     title: "Could not load the sessions",
-    body: "GET /api/v1/active-queries did not answer for this cluster. The Wait Events route has no endpoint of its own yet, so this page reads the Active Queries payload and groups it.",
+    body: "GET /api/v1/insights/wait-events did not answer for this cluster. This page's own route, and the only request the failed frame came from — the borrowed Active Queries body ended with it.",
     action: "Retry",
   },
 };
@@ -724,13 +744,13 @@ export const TAGS_COPY: Record<Exclude<PanelState, "ready">, PanelCopy> = {
  *    (`GET /api/v1/insights/system`, `web/src/routes.ts:287`) — and now really
  *    calls: R5.8's interval makes it a real request to report a failure about,
  *    the same situation `WAIT_EVENTS_COPY.error` documents at
- *    `web/src/components/StatePanel.tsx:513` for a page that reads a different route.
+ *    `web/src/components/StatePanel.tsx:532` for a page that reads a different route.
  *
  *  `partial`'s fixed body is the fallback, not the whole story: `copyFor`
  *  composes R10.22's sentence whenever a `BannerSource` is passed, and the page
  *  now passes the payload as the source — `{meta, data}` when it has one, none
  *  when it does not. The noun question stays A4's
- *  (`web/src/api/envelope.ts:1216`'s `BannerNoun` set has no metric entry): the
+ *  (`web/src/api/envelope.ts:1333`'s `BannerNoun` set has no metric entry): the
  *  composed sentence names the envelope's own fields, and the fixed cell stays
  *  the page's one sentence for the frame no payload can answer. */
 export const SYSTEM_COPY: Record<Exclude<PanelState, "ready">, PanelCopy> = {
@@ -774,7 +794,7 @@ export const SYSTEM_COPY: Record<Exclude<PanelState, "ready">, PanelCopy> = {
  *  `error.body` names the route the page calls (`GET /api/v1/insights/databases`,
  *  `routes.ts:244`) rather than one it would call, which is the
  *  `SYSTEM_COPY.error:723` pattern applied to a page that does have a fetcher —
- *  and `client.ts:773` is the fetcher, so the string is now about a real request
+ *  and `client.ts:777` is the fetcher, so the string is now about a real request
  *  that can really fail. */
 export const DATABASES_COPY: Record<Exclude<PanelState, "ready">, PanelCopy> = {
   loading: {
@@ -806,7 +826,7 @@ export const DATABASES_COPY: Record<Exclude<PanelState, "ready">, PanelCopy> = {
  *
  *  Eighth table. The one wording choice worth stating is in `empty.body`: R3.2
  *  calls the role `rolname` in Postgres and the DTO calls it `userName`
- *  (`client.ts:800-802`'s note is entirely about that pair of spellings), so the
+ *  (`client.ts:804-806`'s note is entirely about that pair of spellings), so the
  *  body says "by-user" — the route's own word — and names neither spelling again
  *  rather than picking one in prose and contradicting the other. */
 export const USERS_COPY: Record<Exclude<PanelState, "ready">, PanelCopy> = {

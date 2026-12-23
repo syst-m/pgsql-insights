@@ -26,7 +26,7 @@
  * asymmetry is the reason the column is in the default set here
  * (`components/ColumnMenu.tsx`'s `DEFAULTS.databases`) and the reason it is not
  * a placeholder on this page: `dto.DatabaseView` carries no `omitempty` on any
- * field (`api/envelope.ts:602`'s `parseDatabaseView` is written against that),
+ * field (`api/envelope.ts:604`'s `parseDatabaseView` is written against that),
  * so every field is present in every response and there is no
  * missing-field-for-missing-data case to render. The `—` this page can still
  * show is `NULL_VALUE` from a formatter given a value it cannot format, not a
@@ -51,7 +51,7 @@
  * hold-previous-on-error, `Phase` *imported* from `../state/useFleet` rather
  * than restated — written so that extracting it to `state/useDatabases.ts`
  * later is a cut-paste rather than a rewrite. The standing ask on `web/src/api/`
- * is unchanged by this file: `fetchDatabases` exists (`client.ts:773`, A4's
+ * is unchanged by this file: `fetchDatabases` exists (`client.ts:777`, A4's
  * `9b1c6fa`), the hook does not.
  *
  * No polling. R10.8 names 15 s for Active Queries and `useQueries.ts:111`
@@ -216,7 +216,7 @@ export function DatabasesPage(props: DatabasesPageProps): ReactElement {
 /** Breadcrumb, title, the R10.21 stamp, and R10.15's range control.
  *
  *  The range is here because the route takes it: `DatabasesParams` has
- *  `from`/`to` (`client.ts:766`), so the window is part of what the page asks
+ *  `from`/`to` (`client.ts:770`), so the window is part of what the page asks
  *  for, and R10.15's five presets are the only vocabulary for stating one.
  *  Changing it patches the URL, which re-derives `params`, which refetches — the
  *  same chain `Tags.tsx:363`'s header drives. */
@@ -248,7 +248,7 @@ function PageHeader({
           <span>Databases</span>
         </p>
         {/* The exact nav label, which `routes.ts:242`'s `title` is and
-            `routes.test.tsx:50-67`'s `R10_3_TITLES` asserts. */}
+            `routes.test.tsx:51-68`'s `R10_3_TITLES` asserts. */}
         <h1 className="page-title">Databases</h1>
         <p className="page-meta" title={`${resp.meta.generatedAt} UTC`}>
           {/* R10.21: the stamp is the payload's own `meta.generatedAt`, rendered
@@ -304,7 +304,7 @@ export function cell(row: DatabaseView, key: string): ReactElement | string {
  *
  *  `db` is the param that reads oddly on a by-database rollup — filtering a
  *  group-by-database list by database — and it is on the route because R8.4's
- *  param list is uniform across every list route (`client.ts:756-758` says so
+ *  param list is uniform across every list route (`client.ts:760-762` says so
  *  about this exact oddity). The page does not set it: `UrlState` has no
  *  per-database filter field, and inventing one here would be a URL-scheme
  *  change in a page file rather than an R10.16 change in `state/urlState.ts`.
@@ -351,7 +351,7 @@ export function databasesKey(params: DatabasesParams): string {
   return `${params.namespace ?? ""}/${params.cluster ?? ""}`;
 }
 
-/** `fetchDatabases` (`client.ts:779`) behind R10.22's refetch envelope.
+/** `fetchDatabases` (`client.ts:783`) behind R10.22's refetch envelope.
  *
  *  `useTagsFetch`'s body, inlined for the reason the header gives. Four rules
  *  carry across verbatim, and they are the four that make a fetch correct rather

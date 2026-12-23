@@ -13,7 +13,7 @@ invisible to a grep for `wrong|not exempt|non-canonical|mismatched`:
     citations: 210 distinct ids across 287 files · 4 not defined by §4 · 0 orphan exemptions
 
 All four were mine, and all four were the two-letter suffix I had hung off one id: the `a` and
-`b` forms in `docs/implementation/phases/phase-6.md:231`, and the `a` form twice in
+`b` forms in `docs/implementation/phases/phase-6.md:238`, and the `a` form twice in
 `internal/collector/plans_test.go:192` and `internal/collector/plans_test.go:423`. §4 defines
 `R3.10` and nothing else in that family; the tier requires every R-id string anywhere in the tree
 — `.go` included — to resolve to a §4 definition or an exemption, and a suffixed spelling is a
@@ -29,8 +29,8 @@ R-id string in a markdown file, exhibit or not.
 ## Measured before → after
 
 ```
-before  5f995c6  R3.10  in-progress  docs/implementation/phases/phase-6.md:231  code 13  first 62740ed42594@2026-11-24T12:30:44Z  latest 65ed2eec565a@2026-11-22T23:52:42Z  doc 23  first 189093a6582e@2026-11-28T01:18:38Z  cites 0  consistent
-after   4f7c9ab  R3.10  implemented  docs/implementation/phases/phase-6.md:231  code 14  first 4f7c9ab21e00@2026-11-28T04:05:04Z  latest 65ed2eec565a@2026-11-22T23:52:42Z  doc 24  first 4f7c9ab21e00@2026-11-28T04:05:04Z  cites 0  consistent
+before  5f995c6  R3.10  in-progress  docs/implementation/phases/phase-6.md:238  code 13  first 62740ed42594@2026-11-24T12:30:44Z  latest 65ed2eec565a@2026-11-22T23:52:42Z  doc 23  first 189093a6582e@2026-11-28T01:18:38Z  cites 0  consistent
+after   4f7c9ab  R3.10  implemented  docs/implementation/phases/phase-6.md:238  code 14  first 4f7c9ab21e00@2026-11-28T04:05:04Z  latest 65ed2eec565a@2026-11-22T23:52:42Z  doc 24  first 4f7c9ab21e00@2026-11-28T04:05:04Z  cites 0  consistent
 ```
 
 Both lines come from `python3 .claude/skills/spec-implement/scripts/ledger.py R3.10 --json`. The
@@ -53,7 +53,7 @@ before writing anything, and the reason the row can be rewritten in the same com
 | `internal/collector/plans_test.go` | 657 / 0 | eleven tests: config validation/defaults, `pick` ranking + cap + tie-break + the two skip rules, the two SQL paths, the batch run, the (c) state, error propagation, four malformed-plan-JSON cases, the round-trip count, the plan hash, the statements-collector attach, and the no-sampler path |
 | `internal/collector/statements.go` | 46 / 17 | the `plans *PlanSampler` field, `WithPlanSampler` (`internal/collector/statements.go:942`), `rowWithPlan` (`internal/collector/statements.go:953`), and the capture call between the last view query and the `COMMIT` (`internal/collector/statements.go:520`); the round's `RoundTrips` grows by the sampler's own count |
 | `docs/implementation/phases/phase-6-proposal-r3.10.md` | 158 / 0 | the proposal, whose header quotes the rev it measured (`8870400`), not the commit it lands in |
-| `docs/implementation/phases/phase-6.md` | 1 / 1 | row `docs/implementation/phases/phase-6.md:231` rewritten from `**in-progress**` to `**implemented**`; the file is 245 lines before and after, so no row below it moved |
+| `docs/implementation/phases/phase-6.md` | 1 / 1 | row `docs/implementation/phases/phase-6.md:238` rewritten from `**in-progress**` to `**implemented**`; the file is 245 lines before and after, so no row below it moved |
 
 Two of the five files were written before the amend and one line changed in each of them; the
 `708cfd1` → `4f7c9ab` diff is three strings and nothing else, so the numstat above is the same on

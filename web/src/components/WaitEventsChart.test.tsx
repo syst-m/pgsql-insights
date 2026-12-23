@@ -5,11 +5,14 @@
  * component is mostly the second one rendered:
  *
  *   · `waitBuckets` — the grouping rule. This is where the interesting cases
- *     live, because the shipped fixture cannot show two of the three bucket
- *     kinds: `testdata/api/active-queries.json` has three rows, all with
- *     `unknownWaitEvent: false` and a non-empty pair, so the Unrecognised and
- *     Not-waiting buckets are built by spreading a fixture row and flipping the
- *     one field under test (`rowWith`), never by writing a row out by hand.
+ *     live, because the shipped fixture cannot show the second bucket kind:
+ *     `testdata/api/wait-events.json` carries three buckets, all with
+ *     `unknownWaitEvent: false`, so the Unrecognised bucket is built by
+ *     flipping the one field under test (`cellWith`'s `unknown`), never by
+ *     writing a cell out by hand. Counts are carried off the cells rather than
+ *     re-derived, and one case checks the asymmetry that makes carrying
+ *     load-bearing: a cell whose `sessionPids` name fewer sessions than its
+ *     count — the top-50 cut.
  *   · `WAIT_RAMP` / `rampTier` / `rampStep` — the colour rule. The test pins the
  *     constant to the validator's own input string — the invocation the component
  *     header records — because `tokens.css` cannot be read from a test:
@@ -27,8 +30,8 @@
 import { fireEvent, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { FIXTURE_ACTIVE_QUERIES } from "../api/fixtures";
-import type { SessionView } from "../api/types";
+import { FIXTURE_ACTIVE_QUERIES, FIXTURE_WAIT_EVENTS } from "../api/fixtures";
+import type { SessionView, WaitEventBucketView, WaitEventsResponse } from "../api/types";
 import {
   describeWaitBuckets,
   rampStep,
@@ -49,6 +52,37 @@ function rowWith(row: SessionView, overrides: Partial<SessionView>): SessionView
   return { ...row, ...overrides };
 }
 
+/** One bucket cell the way the wire carries it: a `{Type, Event}` pair, its
+ *  count, the unknown flag, and the pids it counts — built from a session row so
+ *  the pair stays honest about the *other* fields, the way `rowWith` kept the
+ *  rows honest. */
+function cellWith(
+  row: SessionView,
+  overrides: { pid?: number; count?: number; unknown?: boolean } = {},
+): WaitEventBucketView {
+  return {
+    waitEventType: row.waitEventType,
+    waitEvent: row.waitEvent,
+    count: overrides.count ?? 1,
+    unknownWaitEvent: overrides.unknown ?? row.unknownWaitEvent,
+    sessionPids: [overrides.pid ?? row.pid],
+  };
+}
+
+/** A `WaitEventsResponse` carrying the cells and the rows they resolve against.
+ *  The rows are the cells' own sessions unless a case supplies its own. */
+function respOf(
+  cells: WaitEventBucketView[],
+  rows: readonly SessionView[],
+): WaitEventsResponse {
+  return {
+    buckets: cells,
+    sessions: [...rows],
+    meta: { total: rows.length, truncated: false, generatedAt: FIXTURE_WAIT_EVENTS.meta.generatedAt },
+    preCutSessions: rows.length,
+  };
+}
+
 /** Render the chart and hand back the container. */
 function chart(
   buckets: readonly WaitBucket[],
@@ -60,32 +94,35 @@ function chart(
 /* ── the grouping rule ─────────────────────────────────────────────────────── */
 
 describe("waitBuckets", () => {
-  it("buckets the fixture's three sessions by their wait-event type", () => {
-    const buckets = waitBuckets(FIXTURE_ACTIVE_QUERIES.data);
-    // Three distinct types, one session each, so the sort is count desc → label
-    // asc with every count tied: alphabetical.
+  it("buckets the fixture's cells by their wait-event type", () => {
+    const buckets = waitBuckets(FIXTURE_WAIT_EVENTS);
+    // The golden's own cells: Lock carries 2, Client and IO carry 1 each, so the
+    // sort is count desc → label asc and the carried counts order the bars.
     expect(buckets.map((b) => [b.key, b.count])).toEqual([
+      ["Lock", 2],
       ["Client", 1],
       ["IO", 1],
-      ["Lock", 1],
     ]);
     expect(buckets.every((b) => b.kind === "named")).toBe(true);
   });
 
-  it("groups two sessions on the same pair into one bucket with one event row", () => {
-    const buckets = waitBuckets([LOCK, rowWith(LOCK, { pid: 41999 })]);
+  it("folds two cells on the same pair into one bucket with one event row", () => {
+    const second = rowWith(LOCK, { pid: 41999 });
+    const buckets = waitBuckets(respOf([cellWith(LOCK), cellWith(second)], [LOCK, second]));
     expect(buckets).toHaveLength(1);
     const lock = buckets[0]!;
     expect(lock.count).toBe(2);
     expect(lock.events).toEqual([
-      { event: "transactionid", count: 2, sessions: [LOCK, rowWith(LOCK, { pid: 41999 })] },
+      { event: "transactionid", count: 2, sessions: [LOCK, second] },
     ]);
   });
 
   it("gives an unrecognised pair its own bucket instead of folding it into its type", () => {
     // The coordinator's ruling on this page: "`unknownWaitEvent: true` is a third
     // bucket, not a subset of a named type." The fixture's Lock row, flagged.
-    const buckets = waitBuckets([LOCK, rowWith(LOCK, { pid: 41999, unknownWaitEvent: true })]);
+    const buckets = waitBuckets(
+      respOf([cellWith(LOCK), cellWith(LOCK, { pid: 41999, unknown: true })], [LOCK, LOCK]),
+    );
     expect(buckets.map((b) => [b.key, b.count])).toEqual([
       ["Lock", 1],
       ["unrecognised", 1],
@@ -96,24 +133,38 @@ describe("waitBuckets", () => {
     expect(buckets[1]!.events[0]!.event).toBe("Lock/transactionid");
   });
 
-  it("keeps a session with no wait event as its own bucket", () => {
-    // The documented divergence: `internal/collector/activity.go:697-699` drops
-    // these rows from the rollup. Here they are a bucket, so the bars' total
-    // equals the payload's session count.
-    const buckets = waitBuckets([rowWith(LOCK, { waitEventType: "", waitEvent: "" })]);
+  it("carries a count whose sessions the top-50 cut left out", () => {
+    // The asymmetry counting the cells exists for: `WaitEventsResponse.sessions`
+    // is R4.1's top-50 cut while the rollup counted every session, so a cell can
+    // name one pid and carry sixty-one. The bar says sixty-one and the drill
+    // lists the one row the cut kept — the count is the cell's, never the rows'.
+    const cell = { ...cellWith(LOCK), count: 61 };
+    const buckets = waitBuckets(respOf([cell], [LOCK]));
     expect(buckets).toHaveLength(1);
-    expect(buckets[0]!.key).toBe("not-waiting");
-    expect(buckets[0]!.label).toBe("Not waiting");
-    expect(buckets[0]!.events[0]!.event).toBe("");
+    expect(buckets[0]!.count).toBe(61);
+    expect(buckets[0]!.events[0]!.count).toBe(61);
+    expect(buckets[0]!.sessions.map((s) => s.pid)).toEqual([LOCK.pid]);
+  });
+
+  it("has no not-waiting bucket to make — the producer skipped those sessions", () => {
+    // The divergence the derivation used to carry: `internal/collector/activity.go:697`
+    // drops a session that is not waiting before the rollup groups, so the cells
+    // arrive already rolled and no empty-pair bucket ever reaches the wire. The
+    // kind died with the derivation; what is left of it is this sentence.
+    const buckets = waitBuckets(FIXTURE_WAIT_EVENTS);
+    expect(buckets.map((b) => b.kind)).toEqual(["named", "named", "named"]);
+    expect(buckets.map((b) => b.label)).not.toContain("Not waiting");
   });
 
   it("sorts buckets by count descending, then by label", () => {
-    const buckets = waitBuckets([
-      LOCK,
-      rowWith(LOCK, { pid: 41999 }),
-      CLIENT,
-      rowWith(LOCK, { pid: 41998, waitEventType: "Activity", waitEvent: "LogicalApplyMain" }),
-    ]);
+    const second = rowWith(LOCK, { pid: 41999 });
+    const activity = rowWith(LOCK, { pid: 41998, waitEventType: "Activity", waitEvent: "LogicalApplyMain" });
+    const buckets = waitBuckets(
+      respOf(
+        [cellWith(LOCK), cellWith(second), cellWith(CLIENT), cellWith(activity)],
+        [LOCK, second, CLIENT, activity],
+      ),
+    );
     expect(buckets.map((b) => [b.key, b.count])).toEqual([
       ["Lock", 2],
       ["Activity", 1],
@@ -122,19 +173,19 @@ describe("waitBuckets", () => {
   });
 
   it("sorts the events inside a bucket by count descending, then by name", () => {
-    const buckets = waitBuckets([
-      LOCK,
-      rowWith(LOCK, { pid: 41999 }),
-      rowWith(LOCK, { pid: 41998, waitEvent: "relation" }),
-    ]);
+    const second = rowWith(LOCK, { pid: 41999 });
+    const third = rowWith(LOCK, { pid: 41998, waitEvent: "relation" });
+    const buckets = waitBuckets(
+      respOf([cellWith(LOCK), cellWith(second), cellWith(third)], [LOCK, second, third]),
+    );
     expect(buckets[0]!.events.map((e) => [e.event, e.count])).toEqual([
       ["transactionid", 2],
       ["relation", 1],
     ]);
   });
 
-  it("returns nothing for no sessions", () => {
-    expect(waitBuckets([])).toEqual([]);
+  it("returns nothing for no buckets", () => {
+    expect(waitBuckets(respOf([], []))).toEqual([]);
   });
 });
 
@@ -189,10 +240,11 @@ describe("rampTier", () => {
 
   it("gives two equal counts the same step", () => {
     // The property a rank-based colouring loses: equal values, equal colour.
-    const rows = [LOCK, rowWith(LOCK, { pid: 41999 }), CLIENT];
-    const buckets = waitBuckets(rows);
+    const second = rowWith(LOCK, { pid: 41999 });
+    const rows = [LOCK, second, CLIENT];
+    const buckets = waitBuckets(respOf([cellWith(LOCK), cellWith(second), cellWith(CLIENT)], rows));
     const lock = buckets.find((b) => b.key === "Lock")!;
-    const tied = waitBuckets([LOCK, CLIENT]);
+    const tied = waitBuckets(respOf([cellWith(LOCK), cellWith(CLIENT)], [LOCK, CLIENT]));
     const lockTied = tied.find((b) => b.key === "Lock")!;
     expect(rampStep(lock.count, 2).token).toBe(rampStep(lockTied.count, 1).token);
   });
@@ -202,7 +254,10 @@ describe("rampTier", () => {
 
 /** Two buckets, one tied pair and one single, so the tiers differ: Lock 2/2 →
  *  `--blue-600` (r 1.0), Client 1/2 → `--blue-350` (r 0.5, the top of tier 1). */
-const TWO_BUCKETS = waitBuckets([LOCK, rowWith(LOCK, { pid: 41999 }), CLIENT]);
+const TWO_LOCK = rowWith(LOCK, { pid: 41999 });
+const TWO_BUCKETS = waitBuckets(
+  respOf([cellWith(LOCK), cellWith(TWO_LOCK), cellWith(CLIENT)], [LOCK, TWO_LOCK, CLIENT]),
+);
 
 describe("WaitEventsChart", () => {
   it("renders a card with the chart frame and one bar per bucket", () => {
@@ -315,9 +370,9 @@ describe("WaitEventsChart", () => {
 
 describe("describeWaitBuckets", () => {
   it("names the total and every bucket", () => {
-    expect(describeWaitBuckets(waitBuckets([LOCK, CLIENT, IO]))).toBe(
-      "3 sessions across 3 wait-event buckets: Client 1, IO 1, Lock 1.",
-    );
+    expect(
+      describeWaitBuckets(waitBuckets(respOf([cellWith(LOCK), cellWith(CLIENT), cellWith(IO)], [LOCK, CLIENT, IO]))),
+    ).toBe("3 sessions across 3 wait-event buckets: Client 1, IO 1, Lock 1.");
   });
 
   it("answers for an empty set", () => {

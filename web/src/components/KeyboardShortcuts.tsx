@@ -19,7 +19,7 @@
  *         *is* that table rather than a string that drifted from it.
  *   - `useKeyboardShortcuts` — the handler. One hook per page, not one per
  *         table: R10.25 is a page-level requirement, and the pages that render
- *         two tables (`web/src/pages/WaitEvents.tsx:407` and `:431`) get one
+ *         two tables (`web/src/pages/WaitEvents.tsx:415` and `:439`) get one
  *         cursor, not two.
  *   - `ShortcutHelp` — the surface `?` opens.
  *

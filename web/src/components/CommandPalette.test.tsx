@@ -79,7 +79,7 @@ function renderPalette(over: Partial<CommandPaletteProps> = {}) {
 /** Press ⌘K and wait for the palette to be *drawn*, not merely opened.
  *
  *  The dialog renders on the keystroke; the index arrives a timer later —
- *  `delay()` is a `setTimeout` even at `delayMs: 0` (client.ts:209), and every
+ *  `delay()` is a `setTimeout` even at `delayMs: 0` (client.ts:213), and every
  *  fetch the palette makes waits out one. `await act(...)` flushes the render but
  *  not that timer, so a test that reads the list on the next line sees the dialog
  *  without its rows and fails with "unable to find role option" — a flake that

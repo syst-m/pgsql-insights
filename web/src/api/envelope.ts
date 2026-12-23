@@ -45,7 +45,9 @@ import {
   type TagView,
   type TerminateResponse,
   type UserView,
+  type WaitEventBucketView,
   type WaitEventTypeView,
+  type WaitEventsResponse,
 } from "./types";
 
 /** Thrown when a payload is not shaped like the contract. Distinct from
@@ -821,6 +823,121 @@ export function parseWaitEventTypeView(raw: unknown): WaitEventTypeView {
   return raw as unknown as WaitEventTypeView;
 }
 
+/** Check one `/insights/wait-events` bucket cell and name it in the error.
+ *
+ *  R4.3's live rollup cell (`dto.WaitEventBucketView`,
+ *  `internal/api/dto/wait_events.go:92`) — the API projection of
+ *  `collector.WaitEventCount`, and the first parser here whose `where` is a
+ *  *pair* rather than a single key, because the cell's identity is the
+ *  `wait_event_type` × `wait_event` cell R4.3 groups on. The error address is
+ *  the joined pair when both strings are present and the type alone otherwise,
+ *  so a cell missing `waitEvent` is named by the half it still has.
+ *
+ *  All five json tags are non-`omitempty`, so all five are required — and the
+ *  split that matters is the one the Go struct makes: `count` is checked as a
+ *  `number` and is **not** re-derived from `sessionPids`, because the collector
+ *  counts over the whole session set while the pid list is the top-50 cut. A
+ *  parser that recomputed the count from the list would pass every fixture and
+ *  be wrong the first time a cluster waits above fifty backends; the check is
+ *  the type's, and the carrying is `WaitEventBucketView`'s own docblock's. */
+function parseWaitEventBucketView(raw: unknown): WaitEventBucketView {
+  if (!isRecord(raw)) {
+    throw new ContractError(`wait-event bucket is ${typeName(raw)}, expected object`);
+  }
+  const typeOk = typeof raw.waitEventType === "string";
+  const eventOk = typeof raw.waitEvent === "string";
+  const where = typeOk && eventOk ? `${raw.waitEventType}/${raw.waitEvent}` : String(raw.waitEventType ?? "");
+  const require = (field: string, type: "string" | "number" | "boolean") => {
+    const v = raw[field];
+    if (v === undefined) {
+      throw new ContractError(`wait-event bucket ${where}: missing required field "${field}"`);
+    }
+    if (typeof v !== type) {
+      throw new ContractError(
+        `wait-event bucket ${where}: field "${field}" is ${typeName(v)}, expected ${type}`,
+      );
+    }
+  };
+  require("waitEventType", "string");
+  require("waitEvent", "string");
+  require("count", "number");
+  require("unknownWaitEvent", "boolean");
+  if (!Array.isArray(raw.sessionPids)) {
+    throw new ContractError(
+      `wait-event bucket ${where}: field "sessionPids" is ${typeName(raw.sessionPids)}, expected array`,
+    );
+  }
+  raw.sessionPids.forEach((pid, i) => {
+    if (typeof pid !== "number") {
+      throw new ContractError(
+        `wait-event bucket ${where}: sessionPids[${i}] is ${typeName(pid)}, expected number`,
+      );
+    }
+  });
+  return {
+    waitEventType: raw.waitEventType as string,
+    waitEvent: raw.waitEvent as string,
+    count: raw.count as number,
+    unknownWaitEvent: raw.unknownWaitEvent as boolean,
+    sessionPids: [...raw.sessionPids] as number[],
+  };
+}
+
+/** Check the whole `GET /api/v1/insights/wait-events` body.
+ *
+ *  The fifth named, non-envelope body this file validates, after
+ *  `web/src/api/envelope.ts:1250` (`parseActiveQueriesResponse`),
+ *  `web/src/api/envelope.ts:1297` (`parseTerminateResponse`),
+ *  `web/src/api/envelope.ts:1380` (`parseQueriesResponse`) and
+ *  `web/src/api/envelope.ts:1940` (`parseSearchResponse`) — and the first of
+ *  the five whose reason for not being the generic is R10.9's page layout
+ *  rather than an extra key the route owns: the generic has exactly two keys
+ *  and this page needs the buckets and the rows beside them. The checks are
+ *  the ones `parseEnvelope` makes — `buckets` and `sessions` must be arrays
+ *  and never null, `meta` must carry all three of its fields — plus
+ *  `preCutSessions`, and the result is *built* from the parsed parts rather
+ *  than cast, so a body that parses but is missing one section throws here
+ *  instead of handing the page an `undefined` to render as an empty chart.
+ *
+ *  The check order is the Go struct's — `buckets`, `sessions`, `meta`,
+ *  `preCutSessions` — so a failure names the first key the server would have
+ *  written wrong. Each bucket goes through `parseWaitEventBucketView` above
+ *  and each session through `parseSessionView`, the same row the active-queries
+ *  route serves: the dto names that choice explicitly (`internal/api/dto/wait_events.go:164`),
+ *  and a second projection of the same session would be the second copy this
+ *  file's named bodies keep refusing. */
+export function parseWaitEventsResponse(json: unknown): WaitEventsResponse {
+  if (!isRecord(json)) {
+    throw new ContractError(
+      `expected a WaitEventsResponse object from the API, got ${typeName(json)}`,
+    );
+  }
+  const { buckets, sessions } = json;
+  if (!Array.isArray(buckets)) {
+    throw new ContractError(
+      `WaitEventsResponse.buckets is ${typeName(buckets)}, expected array (keys present: ${
+        Object.keys(json).join(", ") || "none"
+      })`,
+    );
+  }
+  if (!Array.isArray(sessions)) {
+    throw new ContractError(
+      `WaitEventsResponse.sessions is ${typeName(sessions)}, expected array`,
+    );
+  }
+  if (typeof json.preCutSessions !== "number") {
+    throw new ContractError(
+      `WaitEventsResponse.preCutSessions is ${typeName(json.preCutSessions)}, expected number`,
+    );
+  }
+  return {
+    buckets: buckets.map(parseWaitEventBucketView),
+    sessions: sessions.map(parseSessionView),
+    meta: parseMeta(json.meta),
+    preCutSessions: json.preCutSessions as number,
+  };
+}
+
 /** Check one `/insights/system/{metric}` row and name it in the error.
  *
  *  The R5.7 series row (`dto.SystemMetricSeries`,
@@ -1243,8 +1360,8 @@ export function parseExtensionPresenceView(raw: unknown): ExtensionPresenceView 
 }
 
 /** Check the body of `GET /api/v1/insights/queries` — the third named, non-envelope
- *  body this file validates, after `web/src/api/envelope.ts:1133` (`parseActiveQueriesResponse`) and
- *  `web/src/api/envelope.ts:1180` (`parseTerminateResponse`). The route's body is `dto.QueriesResponse`
+ *  body this file validates, after `web/src/api/envelope.ts:1250` (`parseActiveQueriesResponse`) and
+ *  `web/src/api/envelope.ts:1297` (`parseTerminateResponse`). The route's body is `dto.QueriesResponse`
  *  (`17abc98:api/openapi.yaml:4613`), which replaced the `QueriesEnvelope` alias over
  *  `dto.Envelope[dto.QueryView]` because "a route with a named struct has a name
  *  already, so keeping both would be two names for one body".
@@ -1793,9 +1910,9 @@ function joinNames(names: readonly string[]): string {
 /** Check `GET /api/v1/search` — R10.17's palette payload.
  *
  *  The fourth named, non-envelope body this file validates, after
- *  `web/src/api/envelope.ts:1133` (`parseActiveQueriesResponse`),
- *  `web/src/api/envelope.ts:1180` (`parseTerminateResponse`) and
- *  `web/src/api/envelope.ts:1263` (`parseQueriesResponse`) — and the only one of
+ *  `web/src/api/envelope.ts:1250` (`parseActiveQueriesResponse`),
+ *  `web/src/api/envelope.ts:1297` (`parseTerminateResponse`) and
+ *  `web/src/api/envelope.ts:1380` (`parseQueriesResponse`) — and the only one of
  *  the four composed of other answers rather than of rows. The body is the four
  *  routes' payloads beside one another (`internal/api/search.go:125-131`), so
  *  each section is checked by the parser that already serves that route and the

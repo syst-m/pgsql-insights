@@ -29,7 +29,7 @@
  * The row's click-through cite. The header used to attribute it to R10.19
  * (`web/src/components/ClusterTable.tsx:53`) — the *per-chart* interaction
  * contract (`requirements.md:216`, whose file list at
- * `docs/implementation/phases/phase-6.md:239` is six chart components and not
+ * `docs/implementation/phases/phase-6.md:246` is six chart components and not
  * this one) — where the Fleet table's click-through is R10.4's sentence
  * (`requirements.md:201`). Filed in `2598c69` and corrected in the commit that
  * added this paragraph, so header and suite now cite the same requirement.
@@ -297,7 +297,7 @@ describe("renderCell", () => {
     expect(td.textContent).toBe(formatTimestamp(gateway.observedAt, { withZone: false }));
     expect(td.getAttribute("title")).toBe(formatTimestamp(gateway.observedAt, { withZone: true }));
     // The value is the envelope's `meta.generatedAt` denormalised onto the row
-    // (`web/src/api/envelope.ts:1451`), not a per-cluster timestamp — the
+    // (`web/src/api/envelope.ts:1568`), not a per-cluster timestamp — the
     // cluster's own is `createdAt`.
     expect(gateway.observedAt).toBe(FIXTURE_GENERATED_AT);
   });

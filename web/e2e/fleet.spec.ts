@@ -21,7 +21,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { FixtureName } from "../src/api/client";
 // The R16.8 contract file, imported rather than retyped — see the query-detail
 // entry below. The attribute is what makes the same import work in Node and in
-// Vite; `fixtures.ts:96` (`FIXTURE_QUERY_DETAIL`) is the app-side alias for it.
+// Vite; `fixtures.ts:98` (`FIXTURE_QUERY_DETAIL`) is the app-side alias for it.
 import apiQueryDetailJson from "../../testdata/api/query-detail.json" with { type: "json" };
 
 /** One screenshot target: the name the baseline png is keyed on, and the URL
@@ -33,7 +33,7 @@ interface Screen {
 
 /** Build a screen URL so the `?fixture=` half is typed rather than typed out.
  *
- *  `fixture` is `FixtureName` (`web/src/api/client.ts:125` (`FixtureName`)) — the
+ *  `fixture` is `FixtureName` (`web/src/api/client.ts:129` (`FixtureName`)) — the
  *  client's own union, the one `urlState.ts`'s `fixtureFlag` parses a URL into.
  *  Naming a fixture the API layer doesn't have used to be a string this file
  *  could get wrong in silence: the app falls back to a default payload, the
@@ -69,7 +69,7 @@ const SCREENS: readonly Screen[] = [
   // theme — not the page's.
   screen("queries", "/c/freeidp/freeidp-pg/queries", "fleet"),
   // R10.7's page. The fingerprint is the fixture's own, imported rather than
-  // retyped: `web/src/api/client.ts:435` (`fetchQueryDetail`) answers every
+  // retyped: `web/src/api/client.ts:439` (`fetchQueryDetail`) answers every
   // fingerprint on the fixture arm with `FIXTURE_QUERY_DETAIL`, so a stale copy
   // of the string here would still render — the URL would name one query and the
   // page would show another, which is a screenshot of a state nobody asked for.
@@ -82,8 +82,8 @@ const SCREENS: readonly Screen[] = [
   ),
   // R10.8's active-queries page (Phase 6a) and R10.9's tag browser (Phase 5).
   // Both have components now, and both ignore their params on the fixture arm
-  // (`web/src/api/client.ts:664` (`fetchActiveQueries`),
-  // `web/src/api/client.ts:571` (`fetchTags`)), so the cluster here is the one
+  // (`web/src/api/client.ts:668` (`fetchActiveQueries`),
+  // `web/src/api/client.ts:575` (`fetchTags`)), so the cluster here is the one
   // the rest of the suite uses rather than one the fixtures name.
   screen("active", "/c/freeidp/freeidp-pg/active", "fleet"),
   screen("tags", "/c/freeidp/freeidp-pg/tags", "fleet"),

@@ -16,17 +16,17 @@ Answers section carries each one.
 ## Measured before → after
 
 ```
-before   R4.1  in-progress  docs/implementation/phases/phase-6.md:86  code 21  first 337784888de9@2026-11-26T01:59:00Z  latest d36e05b3e34f@2026-11-23T08:53:10Z  doc 33  first 189093a6582e@2026-11-28T01:18:38Z  cites 3  consistent
-after    R4.1  in-progress  docs/implementation/phases/phase-6.md:86  code 22  first 6f6f7a3f9d98@2026-11-28T03:28:24Z  latest d36e05b3e34f@2026-11-23T08:53:10Z  doc 34  first 6f6f7a3f9d98@2026-11-28T03:28:24Z  cites 3  consistent
+before   R4.1  in-progress  docs/implementation/phases/phase-6.md:88  code 21  first 337784888de9@2026-11-26T01:59:00Z  latest d36e05b3e34f@2026-11-23T08:53:10Z  doc 33  first 189093a6582e@2026-11-28T01:18:38Z  cites 3  consistent
+after    R4.1  in-progress  docs/implementation/phases/phase-6.md:88  code 22  first 6f6f7a3f9d98@2026-11-28T03:28:24Z  latest d36e05b3e34f@2026-11-23T08:53:10Z  doc 34  first 6f6f7a3f9d98@2026-11-28T03:28:24Z  cites 3  consistent
 
-before   R4.3  in-progress  docs/implementation/phases/phase-6.md:88  code 11  first be7f04238f28@2026-11-25T20:08:47Z  latest f9aae4156327@2026-11-22T01:06:22Z  doc 22  first aa20dae519ea@2026-11-27T00:02:29Z  cites 3  consistent
-after    R4.3  in-progress  docs/implementation/phases/phase-6.md:88  code 11  first be7f04238f28@2026-11-25T20:08:47Z  latest f9aae4156327@2026-11-22T01:06:22Z  doc 22  first aa20dae519ea@2026-11-27T00:02:29Z  cites 3  consistent
+before   R4.3  in-progress  docs/implementation/phases/phase-6.md:90  code 11  first be7f04238f28@2026-11-25T20:08:47Z  latest f9aae4156327@2026-11-22T01:06:22Z  doc 22  first aa20dae519ea@2026-11-27T00:02:29Z  cites 3  consistent
+after    R4.3  in-progress  docs/implementation/phases/phase-6.md:90  code 11  first be7f04238f28@2026-11-25T20:08:47Z  latest f9aae4156327@2026-11-22T01:06:22Z  doc 22  first aa20dae519ea@2026-11-27T00:02:29Z  cites 3  consistent
 
-before   R4.5  in-progress  docs/implementation/phases/phase-6.md:90  code 16  first 337784888de9@2026-11-26T01:59:00Z  latest 49b32106d0a1@2026-11-23T15:35:17Z  doc 26  first aa20dae519ea@2026-11-27T00:02:29Z  cites 4  consistent
-after    R4.5  in-progress  docs/implementation/phases/phase-6.md:90  code 16  first 337784888de9@2026-11-26T01:59:00Z  latest 49b32106d0a1@2026-11-23T15:35:17Z  doc 26  first aa20dae519ea@2026-11-27T00:02:29Z  cites 4  consistent
+before   R4.5  in-progress  docs/implementation/phases/phase-6.md:92  code 16  first 337784888de9@2026-11-26T01:59:00Z  latest 49b32106d0a1@2026-11-23T15:35:17Z  doc 26  first aa20dae519ea@2026-11-27T00:02:29Z  cites 4  consistent
+after    R4.5  in-progress  docs/implementation/phases/phase-6.md:92  code 16  first 337784888de9@2026-11-26T01:59:00Z  latest 49b32106d0a1@2026-11-23T15:35:17Z  doc 26  first aa20dae519ea@2026-11-27T00:02:29Z  cites 4  consistent
 
-before   R4.7  in-progress  docs/implementation/phases/phase-6.md:92  code 2  first e6a4921fdfc7@2026-11-24T10:20:04Z  latest 49b32106d0a1@2026-11-23T15:35:17Z  doc 9  first aa20dae519ea@2026-11-27T00:02:29Z  cites 3  consistent
-after    R4.7  in-progress  docs/implementation/phases/phase-6.md:92  code 2  first e6a4921fdfc7@2026-11-24T10:20:04Z  latest 49b32106d0a1@2026-11-23T15:35:17Z  doc 9  first aa20dae519ea@2026-11-27T00:02:29Z  cites 3  consistent
+before   R4.7  in-progress  docs/implementation/phases/phase-6.md:94  code 2  first e6a4921fdfc7@2026-11-24T10:20:04Z  latest 49b32106d0a1@2026-11-23T15:35:17Z  doc 9  first aa20dae519ea@2026-11-27T00:02:29Z  cites 3  consistent
+after    R4.7  in-progress  docs/implementation/phases/phase-6.md:94  code 2  first e6a4921fdfc7@2026-11-24T10:20:04Z  latest 49b32106d0a1@2026-11-23T15:35:17Z  doc 9  first aa20dae519ea@2026-11-27T00:02:29Z  cites 3  consistent
 ```
 
 Both sets from `python3 .claude/skills/spec-implement/scripts/ledger.py R4.1 R4.3 R4.5 R4.7 --json`.

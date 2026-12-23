@@ -118,7 +118,7 @@ export const LOAD_COLUMNS: readonly ColumnDef[] = [
  *
  *  - the two percentages go through `formatPercent` (one decimal), because
  *    `loadByTotalTime` is "this row's share of the cluster's total load" and
- *    the fixture's rows sum to exactly 100.0 — `fixtures.ts:153-157` names that
+ *    the fixture's rows sum to exactly 100.0 — `fixtures.ts:155-159` names that
  *    as the invariant the by-database, by-user and by-client-address payloads
  *    share. A row rendered as `41` instead of `41.2%` breaks the eye-test that
  *    the partition is a partition;
@@ -196,7 +196,7 @@ export interface RollupTableProps<T> {
    *  `routes.test.tsx`'s `R10_3_TITLES` entry. */
   title: string;
   /** The subject noun, for the `N databases` count line. Same `BannerNoun`
-   *  `api/envelope.ts:1395` uses for R10.22's banner, because "1 database" and
+   *  `api/envelope.ts:1512` uses for R10.22's banner, because "1 database" and
    *  "9 databases" are not derivable from one string there either. */
   noun: BannerNoun;
   rows: readonly T[];

@@ -18,7 +18,7 @@
  * been missed once for being tested only in its easy form: *truncated* and
  * *partial* together. `./ClientAddresses.test.tsx:359-391` carries both that
  * case and the "truncated alone" case; this file carries both too, with the
- * poolers noun, because `POOLER_NOUN` (`../api/envelope.ts:1724`) is what the
+ * poolers noun, because `POOLER_NOUN` (`../api/envelope.ts:1841`) is what the
  * composed sentence counts here and a copy of the fleet's string would pass a
  * test about the wrong noun.
  *
@@ -373,7 +373,7 @@ describe("PoolersPage — the header", () => {
   });
 
   it("offers the five R10.15 presets and patches the URL on change", () => {
-    // `PoolersParams` takes `from`/`to` (`web/src/api/client.ts:610`), so the window
+    // `PoolersParams` takes `from`/`to` (`web/src/api/client.ts:614`), so the window
     // is part of what this page asks for and R10.15's five presets are the only
     // vocabulary for stating one.
     const { onPatch } = renderPage();
@@ -403,7 +403,7 @@ describe("PoolersPage — R10.12's named states", () => {
     const { container } = renderPage({ fixtureOverride: envelopeWith([]), metricsOverride: undefined });
     const panel = container.querySelector('.state-panel[data-state="empty"]');
     expect(panel).not.toBeNull();
-    // The exact `POOLER_COPY.empty.title` (`web/src/components/StatePanel.tsx:885`).
+    // The exact `POOLER_COPY.empty.title` (`web/src/components/StatePanel.tsx:905`).
     // `StatePanel`'s `copy` defaults to `FLEET_COPY`, so a page that forgets to
     // pass its own table renders the fleet's wording over an empty pooler list.
     expect(panel?.textContent).toContain("No poolers in this namespace");
@@ -758,7 +758,7 @@ describe("usePoolersFetch — the R10.22 envelope (S96/S97)", () => {
     // R10.22's rule: a failed *refresh* over a good frame is ready-with-a-banner,
     // not an error screen replacing a table that still has data in it. The
     // payload asserted is the one from the first load, and `error` is the
-    // `ApiError`'s own line (`../api/client.ts:1094`'s `super(message)`), which is
+    // `ApiError`'s own line (`../api/client.ts:1147`'s `super(message)`), which is
     // what the page renders in its banner — a hook that stringified the error
     // object would say `[object Object]` here (the R16.8 half).
     const hold = holdFetch();

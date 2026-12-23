@@ -21,7 +21,7 @@
  *    (`actions.go:47`/`:54`) rendered as an enabled and a disabled
  *    control, and R4.5's *confirmed* step. The gate is R4.5, not R4.6; see the
  *    page's header for why. This clause has two halves now: the arm (fixture
- *    arm, no network) and the POST it fires (`client.ts:695`, A4's `efdabb3`),
+ *    arm, no network) and the POST it fires (`client.ts:699`, A4's `efdabb3`),
  *    and only the second one needs a `fetch` stub.
  *
  * A sixth block covers R10.18's two halves on this page — the density toggle and
@@ -233,7 +233,7 @@ describe("ActiveQueriesPage — the refresh indicator (R10.8's second clause)", 
   });
 
   it("offers no range control", () => {
-    // `client.ts:659`'s params are namespace+cluster only: pg_stat_activity
+    // `client.ts:663`'s params are namespace+cluster only: pg_stat_activity
     // answers "now", so a time window would be R10.15's question about the query
     // store rendered on a page that cannot ask it.
     const { container } = renderPage();
@@ -380,7 +380,7 @@ describe("ActiveQueriesPage — the Action cell (R10.8's fourth clause, R4.5's g
   });
 });
 
-/* ── 2b. the terminate POST (R4.5's mutation half, `client.ts:695`) ───────── */
+/* ── 2b. the terminate POST (R4.5's mutation half, `client.ts:699`) ───────── */
 
 describe("ActiveQueriesPage — the terminate POST (R4.5's mutation half)", () => {
   // The http arm, because a mutation has no `fixtureOverride` equivalent: the
@@ -441,13 +441,13 @@ describe("ActiveQueriesPage — the terminate POST (R4.5's mutation half)", () =
     // and not the query, the pair the route needs for scoping, and `confirm=true`
     // present at all — the literal that is R4.5's confirmed action spelled in a
     // type, so a page that fired without arming the dialog cannot produce it. The
-    // order is `search()`'s (`client.ts:213` preserves the object's own key order
+    // order is `search()`'s (`client.ts:217` preserves the object's own key order
     // rather than sorting), so it is part of the claim. The `/terminate` suffix is
-    // `client.ts:695`'s and the contract's (`requirements.md:332`,
+    // `client.ts:699`'s and the contract's (`requirements.md:332`,
     // `internal/api/server.go:300` (`Terminate`)): this assertion was first written against the
     // suffix-less URL the fetcher had and tightened to the exact string when A4's
     // `9790fda` added it, which is the pair the api suite asserts too at
-    // `client.test.ts:1664-1667` (the URL string at :1568, the method at :1570).
+    // `client.test.ts:1667-1670` (the URL string at :1568, the method at :1570).
     await waitFor(() =>
       expect(stub.calls).toContain(
         `POST /api/v1/sessions/${ROW_41288.pid}/terminate?namespace=open-webui&cluster=open-webui-pg&confirm=true`,
@@ -488,7 +488,7 @@ describe("ActiveQueriesPage — the terminate POST (R4.5's mutation half)", () =
 
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
     // `describeFailure`'s line, so the verb is the POST's and not the list GET's
-    // — the reason `client.ts:1229` takes a method instead of hardcoding "GET",
+    // — the reason `client.ts:1282` takes a method instead of hardcoding "GET",
     // and the reason the mutation gets its own `role="alert"` rather than
     // borrowing the read's `role="status"` banner.
     expect(screen.getByRole("alert").textContent).toContain("POST → 403 Forbidden");

@@ -123,7 +123,7 @@ export const DEFAULTS: Record<string, readonly string[]> = {
   // breakdowns of a total already on screen.
   // The Wait Events page (R10.9). Its chart draws buckets, not rows, so this set
   // governs the session table under the chart; it is `WAIT_EVENTS_DEFAULTS`
-  // (web/src/pages/WaitEvents.tsx:118), the same pairing `fleet` has with
+  // (web/src/pages/WaitEvents.tsx:126), the same pairing `fleet` has with
   // `COLUMNS` and `queries` has with `QUERY_COLUMNS`.
   "wait-events": [
     "pid",

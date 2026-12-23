@@ -2,14 +2,16 @@
  * R10.3's fourteen (web/src/routes.ts:228-238).
  *
  * What it renders, and from what. The route row names
- * `GET /api/v1/insights/wait-events` as its `endpoint:` and `phase: "6a"`, but
- * there is no such DTO yet — the coordinator's ruling on this page is: "render it
- * from `ActiveQueriesResponse` (`web/src/api/client.ts:668`), grouped. No A2 path,
- * no A1 DTO." So the page calls the *active-queries* fetcher through the same
- * `useActiveQueries` hook the Active Queries page uses, and groups the sessions
- * client-side with `waitBuckets` (`web/src/components/WaitEventsChart.tsx:145`), whose
- * rules mirror `internal/collector/activity.go:690` `WaitEventRollup`. When A1 lands a
- * `WaitEventsResponse`, this file's `resp` line and its `PageProps<…>` argument are the
+ * `GET /api/v1/insights/wait-events` as its `endpoint:` and `phase: "6a"`, and
+ * for most of its life the page borrowed: the coordinator's ruling on this page
+ * was "render it from `ActiveQueriesResponse` (`web/src/api/client.ts:672`),
+ * grouped. No A2 path, no A1 DTO." The ruling's own end date arrived — R4.3's
+ * route landed (`6002a30`) and `fetchWaitEvents` (`web/src/api/client.ts:972`)
+ * serves the page its own body — so the page calls that fetcher through
+ * `useWaitEventsFetch` below, and the bars come off the payload's own cells via
+ * `waitBuckets` (`web/src/components/WaitEventsChart.tsx:162`), whose grouping is
+ * the rollup the producer ran rather than one recomputed here. The ruling named
+ * the migration: this file's `resp` line and its `PageProps<…>` argument are the
  * two places that change; the chart and the drill take buckets, not a payload, so
  * neither of them moves.
  *
@@ -21,7 +23,7 @@
  *      columns, the fourth `RollupTable` mount: avg time in wait, total time in
  *      wait, wait event type count, percent load. It fetches its own route
  *      (`fetchWaitEventTypes`) through `useWaitEventTypesFetch` below, because
- *      `ActiveQueriesResponse` carries no such rollup — the page's `resp` stays
+ *      `WaitEventsResponse` carries no such rollup — the page's `resp` stays
  *      the session payload and the section takes its own. It has no banner and
  *      no panel of its own: the page's banner belongs to R10.9's payload, and a
  *      failed types fetch holds its previous frame (R10.22's rule again) with
@@ -41,18 +43,23 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 
-import { fetchWaitEventTypes, type ClientConfig, type WaitEventTypesParams } from "../api/client";
-import { FIXTURE_ACTIVE_QUERIES, FIXTURE_WAIT_EVENT_TYPES } from "../api/fixtures";
+import {
+  fetchWaitEventTypes,
+  fetchWaitEvents,
+  type ClientConfig,
+  type WaitEventTypesParams,
+  type WaitEventsParams,
+} from "../api/client";
+import { FIXTURE_WAIT_EVENT_TYPES, FIXTURE_WAIT_EVENTS } from "../api/fixtures";
 import { SESSION_NOUN, WAIT_EVENT_TYPE_NOUN } from "../api/envelope";
 import type {
-  ActiveQueriesResponse,
   Envelope,
   SessionView,
   WaitEventTypeView,
+  WaitEventsResponse,
 } from "../api/types";
 import { buildPath, type PageProps } from "../routes";
 import type { UrlState } from "../state/urlState";
-import { activeParamsFrom, useActiveQueries } from "../state/useActiveQueries";
 import type { Phase } from "../state/useFleet";
 import {
   formatDurationMs,
@@ -75,12 +82,13 @@ import {
 import { SessionStatusChip } from "../components/StatusGlyph";
 import { WaitEventsChart, waitBuckets, type WaitBucket } from "../components/WaitEventsChart";
 
-/** The payload is the Active Queries payload, so its freshness is R10.8's: the
- *  same read, polled at the same interval, on a page that does not itself have a
- *  named interval. Passing the number (rather than taking the hook's default) is
- *  what keeps the header's rendered "refreshes every 15 s" and the actual poll one
- *  value with two uses, exactly as `web/src/pages/ActiveQueries.tsx:95` does for
- *  the page R10.8 names. */
+/** The payload is the cluster's live wait-event rollup — the same live snapshot
+ *  R4.1's read answers — so its freshness keeps R10.8's cadence: the borrowed
+ *  body was polled every 15 s and the page's own route is polled on the same
+ *  interval, on a page that does not itself have a named one. Passing the number
+ *  (rather than taking the hook's default) is what keeps the header's rendered
+ *  "refreshes every 15 s" and the actual poll one value with two uses, exactly as
+ *  `web/src/pages/ActiveQueries.tsx:95` does for the page R10.8 names. */
 const POLL_MS = 15_000;
 
 /** The wide table's columns (R10.20).
@@ -177,7 +185,7 @@ export function waitTypeCell(row: WaitEventTypeView, key: string): ReactElement 
   }
 }
 
-export type WaitEventsPageProps = PageProps<ActiveQueriesResponse>;
+export type WaitEventsPageProps = PageProps<WaitEventsResponse>;
 
 export function WaitEventsPage(props: WaitEventsPageProps): ReactElement {
   const { state } = props;
@@ -185,9 +193,9 @@ export function WaitEventsPage(props: WaitEventsPageProps): ReactElement {
   // Every hook above every early return — the rule `web/src/pages/ActiveQueries.tsx:232-236`
   // documents after being bitten by it: a render that turns a malformed URL into
   // a valid one renders more hooks than the render before it and throws.
-  const params = useMemo(() => activeParamsFrom(props.state), [props.state]);
-  const { state: data, refresh } = useActiveQueries(props.cfg, params, POLL_MS);
-  const resp: ActiveQueriesResponse = props.fixtureOverride ?? data.active ?? FIXTURE_ACTIVE_QUERIES;
+  const params = useMemo(() => clusterPairFrom(props.state), [props.state]);
+  const { state: data, refresh } = useWaitEventsFetch(props.cfg, params, POLL_MS);
+  const resp: WaitEventsResponse = props.fixtureOverride ?? data.waitEvents ?? FIXTURE_WAIT_EVENTS;
   const phase: FetchPhase = props.fixtureOverride !== undefined ? "ready" : data.phase;
   const columns = useColumnVisibility({
     viewId: "wait-events",
@@ -197,7 +205,7 @@ export function WaitEventsPage(props: WaitEventsPageProps): ReactElement {
 
   // One grouping, computed once, feeding both the bars and the drill — so the
   // number on a bar and the rows under it cannot come from different passes.
-  const buckets = useMemo(() => waitBuckets(resp.data), [resp]);
+  const buckets = useMemo(() => waitBuckets(resp), [resp]);
 
   // Nothing selected yet: the largest bucket is open. A drill that starts closed
   // shows an empty half-page on first paint, and the bucket the chart just drew a
@@ -217,12 +225,12 @@ export function WaitEventsPage(props: WaitEventsPageProps): ReactElement {
     rows: selected === null ? [] : selected.sessions.map((s) => String(s.pid)),
   });
 
-  // G12's section fetches its own route. `activeParamsFrom` above names the
-  // cluster and nothing else — the session read carries no window — so the
-  // types params carry the window too, derived here exactly as
-  // `databasesParamsFrom` derives its own. Memoised on `[props.state]` for the
-  // same reason the `params` above is: a fresh object per render is a refetch
-  // per render, and `load` calls `setState`.
+  // G12's section fetches its own route. `params` above names the cluster and
+  // nothing else — the wait-events route declares no window — so the types
+  // params carry the window too, derived here exactly as `databasesParamsFrom`
+  // derives its own. Memoised on `[props.state]` for the same reason the
+  // `params` above is: a fresh object per render is a refetch per render, and
+  // `load` calls `setState`.
   const typesParams = useMemo(() => waitEventTypesParamsFrom(props.state), [props.state]);
   const { state: typesData } = useWaitEventTypesFetch(props.cfg, typesParams);
   // The same pre-first-response contract every page uses: the contract fixture
@@ -241,12 +249,12 @@ export function WaitEventsPage(props: WaitEventsPageProps): ReactElement {
 
   const panel = deriveWaitEventsPanelState({
     phase,
-    active: resp,
+    waitEvents: resp,
     error: data.error ?? undefined,
   });
   const bannerCopy = copyFor(
     panel,
-    { meta: resp.meta, data: resp.data },
+    { meta: resp.meta, data: resp.sessions },
     WAIT_EVENTS_COPY,
     SESSION_NOUN,
   );
@@ -320,7 +328,7 @@ function PageHeader({
   resp,
 }: {
   state: PageProps["state"];
-  resp: ActiveQueriesResponse;
+  resp: WaitEventsResponse;
 }): ReactElement {
   return (
     <header className="page-head">
@@ -358,7 +366,7 @@ function PageHeader({
  *  Same wording shape as `web/src/pages/ActiveQueries.tsx:803`'s `NoCluster`, with
  *  this route's sentence: the payload is one cluster's `pg_stat_activity`, so
  *  there is no fleet-wide form of this page either. */
-function NoCluster({ state, onPatch }: PageProps<ActiveQueriesResponse>): ReactElement {
+function NoCluster({ state, onPatch }: PageProps<WaitEventsResponse>): ReactElement {
   return (
     <section className="card">
       <div className="card-head">
@@ -651,6 +659,113 @@ export function useWaitEventTypesFetch(
     void load();
     return () => abort.current?.abort();
   }, [load]);
+
+  return { state, refresh: () => void load() };
+}
+
+/* ── the wait-events fetch ────────────────────────────────────────────────── */
+
+interface WaitEventsFetchState {
+  phase: Phase;
+  waitEvents: WaitEventsResponse | null;
+  error: string | null;
+  /** True when a refresh is running over an existing payload (R10.22). */
+  refreshing: boolean;
+}
+
+export interface UseWaitEvents {
+  state: WaitEventsFetchState;
+  /** Force a refresh; the interval below does it on its own. */
+  refresh: () => void;
+}
+
+/** The subject a `WaitEventsParams` names: the cluster pair, and nothing else —
+ *  the same key `waitEventTypesKey` gives, in the route's own vocabulary. */
+export function waitEventsKey(params: WaitEventsParams): string {
+  return `${params.namespace ?? ""}/${params.cluster ?? ""}`;
+}
+
+/** `fetchWaitEvents` (`client.ts:972`) behind R10.22's refetch envelope, plus the
+ *  poll the header prints.
+ *
+ *  `useWaitEventTypesFetch`'s body above in every rule that makes a fetch
+ *  correct rather than merely working: abort the previous request when a new one
+ *  starts and abort on unmount; R10.22's hold-previous pair (a failed fetch keeps
+ *  the last good frame instead of replacing it with an error screen, so
+ *  `phase: held === null ? "error" : "ready"`); the `err instanceof Error`
+ *  spelling that surfaces a `ContractError` as its own message; `params` in
+ *  `load`'s dep list, which is why the caller memoises.
+ *
+ *  The one addition is the interval: the page's payload is a live snapshot, so —
+ *  the rule the borrowed Active Queries body ran under — it re-reads every
+ *  `pollMs`, and the header's "refreshes every 15 s" is this `setInterval`'s. The
+ *  off-switch is the `params === null` guard, the same one `load` takes. */
+export function useWaitEventsFetch(
+  cfg: ClientConfig,
+  params: WaitEventsParams | null,
+  pollMs: number,
+): UseWaitEvents {
+  const [state, setState] = useState<WaitEventsFetchState>({
+    phase: "idle",
+    waitEvents: null,
+    error: null,
+    refreshing: false,
+  });
+  const abort = useRef<AbortController | null>(null);
+  const last = useRef<{ key: string | null; waitEvents: WaitEventsResponse | null }>({
+    key: null,
+    waitEvents: null,
+  });
+
+  const load = useCallback(async () => {
+    abort.current?.abort();
+
+    if (params === null) {
+      last.current = { key: null, waitEvents: null };
+      setState({ phase: "idle", waitEvents: null, error: null, refreshing: false });
+      return;
+    }
+
+    const ctrl = new AbortController();
+    abort.current = ctrl;
+    const key = waitEventsKey(params);
+    const held = last.current.key === key ? last.current.waitEvents : null;
+
+    setState({
+      phase: held === null ? "loading" : "ready",
+      waitEvents: held,
+      error: null,
+      refreshing: held !== null,
+    });
+
+    try {
+      const next = await fetchWaitEvents(cfg, params, { signal: ctrl.signal });
+      if (ctrl.signal.aborted) return;
+      last.current = { key, waitEvents: next };
+      setState({ phase: "ready", waitEvents: next, error: null, refreshing: false });
+    } catch (err) {
+      if (ctrl.signal.aborted) return;
+      const message = err instanceof Error ? err.message : String(err);
+      last.current = { key, waitEvents: held };
+      setState({
+        phase: held === null ? "error" : "ready",
+        waitEvents: held,
+        error: message,
+        refreshing: false,
+      });
+    }
+  }, [cfg, params]);
+
+  useEffect(() => {
+    void load();
+    return () => abort.current?.abort();
+  }, [load]);
+
+  useEffect(() => {
+    if (params === null || pollMs <= 0) return;
+    const id = setInterval(() => void load(), pollMs);
+    return () => clearInterval(id);
+  }, [load, params, pollMs]);
 
   return { state, refresh: () => void load() };
 }
