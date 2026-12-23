@@ -338,7 +338,7 @@ func queryIDsOf(sessions []collector.Session) []string {
 // (`internal/collector/activity_test.go:655`), deterministic function over a
 // `[]collector.Session`, and `cmd/pgsi/activity_source.go:360` is the code that
 // obtains exactly one of those slices per request. The DTO
-// (`internal/api/dto/wait_events.go:140`) is the response shape; this is the
+// (`internal/api/dto/wait_events.go:152`) is the response shape; this is the
 // producer, and without it the route answers an empty rollup no matter how many
 // backends are waiting — the same failure §5-D20 records for the session route,
 // where the wiring was the bug rather than the query.
@@ -351,7 +351,7 @@ func queryIDsOf(sessions []collector.Session) []string {
 // inherits the same rule: one `CollectSessions` call, one projection. It does not
 // call ActiveQueries to get them, because that returns a response and not the
 // session set, and the response's rows are the top-50 slice while the rollup
-// counts every session (`internal/api/dto/wait_events.go:94-97`); projecting from
+// counts every session (`internal/api/dto/wait_events.go:106-109`); projecting from
 // the response would apply the cut before the count and shrink every cell.
 //
 // An unknown (namespace, cluster) answers empty rather than erroring, for the
@@ -510,7 +510,7 @@ func projectActiveQueries(sessions []collector.Session, fingerprints map[string]
 // beside rows it does not describe.
 //
 // `meta` is left zero here, which is the sibling projection's rule
-// (`internal/api/dto/wait_events.go:135-139`): `generatedAt` is a property of the
+// (`internal/api/dto/wait_events.go:147-151`): `generatedAt` is a property of the
 // response and the handler stamps it, not the round that produced the rows.
 //
 // `preCutSessions` is the one number this projection knows that the other two keys
@@ -536,7 +536,7 @@ func projectWaitEvents(sessions []collector.Session, fingerprints map[string]str
 // and that is the function's whole design: the rollup owns which pairs are cells,
 // their counts, their unknown flag and their order, so this projection has no
 // grouping rule of its own to drift. A second grouping rule is exactly what
-// `internal/api/dto/wait_events.go:42-51` names as the chart's mistake — mirroring
+// `internal/api/dto/wait_events.go:54-63` names as the chart's mistake — mirroring
 // the Go rollup by hand-copying its algorithm in TypeScript — and a second one
 // inside the same repo, one file away from the first, would be the same defect with
 // no excuse.
@@ -544,7 +544,7 @@ func projectWaitEvents(sessions []collector.Session, fingerprints map[string]str
 // `sessionPids` is the field WaitEventCount does not have: the collector's cell is
 // `{Type, Event, Count, Unknown}` (`internal/collector/activity.go:624`) and
 // R10.9's drill needs the members, which is why the dto adds the field
-// (`internal/api/dto/wait_events.go:71-73`). The members come from one pass over
+// (`internal/api/dto/wait_events.go:83-85`). The members come from one pass over
 // the same `sessions` slice, keyed by the same pair, so the two halves cannot
 // disagree: a cell's pids are exactly the sessions whose pair equals the cell's,
 // which is the same set its `Count` counts. Every cell the rollup emits has at

@@ -276,7 +276,7 @@ func TestActivitySourceActiveQueriesReturnsTheCollectorsRows(t *testing.T) {
 // projection. Two of the four share a (type, event) pair, so a cell with two
 // members proves the grouping happened over the set rather than per row; the
 // fourth row has an empty pair, which the rollup skips and the row list keeps —
-// the divergence `internal/api/dto/wait_events.go:53-62` settles between the Go
+// the divergence `internal/api/dto/wait_events.go:65-74` settles between the Go
 // rule (`internal/collector/activity.go:697`) and the chart's, enforced here in
 // the only place both keys are built. And the opener call count is asserted
 // because the method's whole claim is one read

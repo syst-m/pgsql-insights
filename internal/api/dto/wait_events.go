@@ -1,11 +1,23 @@
-// R4.3's wait-event analysis — the body of GET /api/v1/insights/wait-events.
+// R4.3's wait-event analysis — the bodies of GET /api/v1/insights/wait-events
+// and GET /api/v1/insights/wait-event-types.
 //
-// Two types, one per thing the requirement asks the API to produce:
+// Three types, one per thing the two requirements ask the API to produce:
 //
 //   - WaitEventBucketView — one `wait_event_type` × `wait_event` cell of R4.3's
-//     rollup, plus the sessions currently in it (R10.9's drill)
-//   - WaitEventsResponse  — the route's body: those buckets, the session rows
-//     they name, and R8.4's meta
+//     live rollup, plus the sessions currently in it (R10.9's drill)
+//   - WaitEventsResponse  — the first route's body: those buckets, the session
+//     rows they name, and R8.4's meta
+//   - WaitEventTypeView   — one row of the windowed per-type rollup R4.3's
+//     "Wait event types" tab carries (parity row G12), served by the second
+//     route as `dto.Envelope[dto.WaitEventTypeView]`
+//
+// They share one file because the package groups by resource rather than by route,
+// and because the three are one subject: WaitEventBucketView and WaitEventTypeView
+// are keyed by the same pg_stat_activity column and answer different questions
+// about it (an instant, and a window), which is why the file says so at the type
+// rather than leaving a reader to guess. WaitEventTypesEnvelope is *not* here —
+// the envelope aliases live beside the handler that encodes them, the way
+// ClientAddressesEnvelope lives beside its route.
 //
 // WHY A NAMED STRUCT AND NOT `Envelope[WaitEventBucketView]`. R8.4 states the
 // envelope once as `dto.Envelope[T]` (clusters.go:21 is its `Meta`), and the
@@ -169,4 +181,89 @@ type WaitEventsResponse struct {
 	// sets it and the handler passes it through — unlike `meta`, which the source
 	// leaves zero for the handler to stamp (the docblock above).
 	PreCutSessions int `json:"preCutSessions"`
+}
+
+// WaitEventTypeView is one row of GET /api/v1/insights/wait-event-types: the
+// wait-event-type rollup Cloud SQL's Enterprise-Plus "Wait event types" tab
+// carries, and the fourth rollup row web/src/components/RollupTable.tsx renders
+// — the table behind WaitEventsChart.tsx's bars, which drew bars with no table
+// behind them until this type existed (parity row G12).
+//
+// # Why this is not WaitEventBucketView
+//
+// Both types are keyed by the same pg_stat_activity column and both carry a count,
+// so the difference has to be stated rather than assumed. The bucket is a *live
+// snapshot*: Count is the number of backends waiting in the cell right now, which
+// is the set R4.1's top-50 list shows and R10.9's drill opens. This row is a
+// *windowed rollup*: Count is the number of waits of this type the window
+// counted, and the two columns beside it — avg and total time in wait — are the
+// quantities a snapshot cannot answer at all. Cloud SQL's tab carries exactly
+// those three plus percent load, and that set is what this struct carries.
+//
+// Neither is derived from the other. A snapshot taken at one instant says nothing
+// about how long anything waited over a window, and a window total says nothing
+// about who is waiting now — so the two routes are separate payloads rather than
+// one route with a mode flag.
+//
+// # The four columns, and why LoadColumns is not embedded
+//
+// R3.7's three rollups (dto/dimensions.go) each embed LoadColumns anonymously,
+// because R3.7 states "the same load columns as R3.2" of all four of the
+// dimensions it names — and wait_event_type is not one of R3.7's four. This row
+// belongs to R4.3 and its tab, and the parity row that asked for it names the
+// columns it carries: avg time in wait, total time in wait, wait event type count
+// and percent load. So R3.2's eight load columns are absent by the row's own
+// wording rather than by omission, and WaitEventTypeView is deliberately outside
+// TestLoadColumnsAreSharedByEveryRollup's list (dto/queries_test.go) — that test
+// enforces R3.7's clause and R3.7 does not name this dimension. A later ruling
+// that adds the load columns to this row would be an addition, not a repair.
+//
+// Namespace and Cluster are the pair R8.4's third amendment makes mandatory on
+// every row whose route can return rows from more than one cluster, exactly as
+// they are on the three dimensions.go rows: this route takes only R8.4's
+// ListQuery, whose namespace and cluster are optional filters, so an unfiltered
+// call spans the fleet and the row has to name the cluster its waits were
+// measured in.
+type WaitEventTypeView struct {
+	// WaitEventType is pg_stat_activity.wait_event_type — `Lock`, `BufferIO`,
+	// `IPC`, `Activity`, `WAITS` and the rest of the catalogue — and the same
+	// field WaitEventBucketView leads with, spelled the same way on the wire
+	// (`waitEventType`) rather than as a second name for one column. R16.8's
+	// one-copy rule applies to the vocabulary of a type's own key.
+	WaitEventType string `json:"waitEventType"`
+
+	// Namespace and Cluster name the cluster this row's waits were measured in.
+	// Neither carries omitempty: the pair is a required identity, and an omitted
+	// key would be a different answer from an empty one.
+	Namespace string `json:"namespace"`
+	Cluster   string `json:"cluster"`
+
+	// AvgTimeInWaitMs is the tab's `Avg time in wait`: TotalTimeInWaitMs over
+	// Count, or 0 when Count is 0. It is a mean over a window the way
+	// LoadColumns.AvgExecTimeMs is — the two are different quantities, this one
+	// averaging waits and that one averaging executions — and a float64 rather
+	// than an int, because a mean of milliseconds is 18.4 ms and rounding it to
+	// 18 would hide the difference between two clusters that both wait.
+	AvgTimeInWaitMs float64 `json:"avgTimeInWaitMs"`
+
+	// TotalTimeInWaitMs is the tab's `Total time in wait`: the window's summed
+	// time in wait attributed to this type. It is this row's load column — the
+	// column the table sorts by by default and the denominator `pctLoad` is
+	// measured against — where LoadByTotalTime is R3.7's three's load column.
+	TotalTimeInWaitMs float64 `json:"totalTimeInWaitMs"`
+
+	// Count is the tab's wait event type count over the window: how many waits of
+	// this type the rollup counted. int64 rather than WaitEventBucketView.Count's
+	// `int`, for the reason LoadColumns.TimesCalled is: this is a count over a
+	// window and grows with the window, where a snapshot's count is bounded by
+	// the number of backends and never grows at all.
+	Count int64 `json:"count"`
+
+	// PctLoad is the tab's `percent load` column: this type's share of the
+	// window's total wait time, as a percentage. The rows of one cluster's page
+	// sum to 100 across the types the rollup counted, up to the rounding of one
+	// decimal place — the arithmetic test in wait_event_types_test.go is the
+	// check on the fixture. Spelled `pctLoad` and not `pctLoadByQueries`
+	// because the denominator is wait time and not the queries category.
+	PctLoad float64 `json:"pctLoad"`
 }

@@ -333,13 +333,13 @@ These apply to every slot.
    **The quoted-cite case (ruled A3, 2026-12-15).** `6734192` repointed a cite sitting inside a
    quoted string — `scripts/cardinality-check.py` quoting the metrics package's pre-move header,
    whose address was `internal/api/server.go:313` — to the symbol's current home, and the report
-   noted the alternative was one token: cite `internal/api/server.go:565`, the line that mentions
+   noted the alternative was one token: cite `internal/api/server.go:402`, the line that mentions
    the metric in prose, and keep the quotation's file. Ruled: the repoint is right and S391 does
    not reach it. S391 governs a cite that is *right* and graded wrong, where the only two moves
    are fixing the reader or silencing the check, and it names the exemption's cost ("deletes the
    claim and stops grading them at all") before taking the fix. Here the reader was right —
    server.go:313 had stopped holding the metric when it moved — and the cite was stale, which is
-   this mode's ordinary case and takes the retarget. `internal/api/server.go:565` is the `Metrics`
+   this mode's ordinary case and takes the retarget. `internal/api/server.go:402` is the `Metrics`
    field's docblock, a prose mention rather than the declaration, so it grades by substring: the
    content-side twin of "a line that merely exists is not a fix". And `CONTENT_EXEMPT` is
    provisional by its own preamble ("correcting the cite means deleting its row"), so a row is

@@ -355,6 +355,19 @@ type Config struct {
 	Users           UsersSource
 	ClientAddresses ClientAddressesSource
 
+	// WaitEventTypes is the fourth table on R10.9's Wait Events page: the
+	// per-`wait_event_type` rollup of GET /api/v1/insights/wait-event-types
+	// (wait_event_types.go), the windowed row G12's parity row asked for. It is
+	// not one of R3.7's four dimensions — R4.3 names it — and its row is not
+	// projected from the same table: the trio above project store.DimensionRollup,
+	// while this one projects the wait-event rollup the store builds, which is why
+	// it is its own field rather than a fourth name in the block above.
+	//
+	// It follows the same list-route rule as the trio (200 with an empty list when
+	// nil), applied in waitEventTypesSource() rather than in New, and the same
+	// typed-nil caveat (2b63f1e) applies.
+	WaitEventTypes WaitEventTypesSource
+
 	// System is R5.3's family aggregate (system.go), and it is not part of the trio
 	// above: their comment counts three because those three are R3.7's remaining
 	// rollups, and this route's requirements are R5's. It follows the same list-route
@@ -755,6 +768,17 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET "+DatabasesPath, s.handleDatabases)
 	mux.HandleFunc("GET "+UsersPath, s.handleUsers)
 	mux.HandleFunc("GET "+ClientAddressPath, s.handleClientAddresses)
+	// G12's wait-event-type rollup (wait_event_types.go), mounted immediately after
+	// the four rollup routes it is the fourth of rather than beside
+	// `/insights/wait-events`: it is not one of R3.7's four dimensions and not one
+	// payload with WaitEventsResponse, but it *is* the table behind the same page's
+	// bars, and the reason it sits away from its namesake is the reason search sits
+	// away from `/api/v1/search`'s alphabetical slot below — a route belongs beside
+	// the routes it is one of. The path comes from WaitEventTypesPath so this line,
+	// the annotation entry and api/openapi.yaml cannot spell it three ways (R14.7);
+	// unlike the four above it was never an api/x-planned-paths.yaml entry, so there
+	// is no manifest line for this commit to delete.
+	mux.HandleFunc("GET "+WaitEventTypesPath, s.handleWaitEventTypes)
 	// R8.2's `/search?q=` (search.go), promoted from api/x-planned-paths.yaml's
 	// r8.2-catalogue in this commit, mounted immediately after the three R3.7
 	// rollups it reads alongside the fourth. It breaks path order for the reason the
