@@ -7,11 +7,11 @@ roster, then `docs/implementation/README.md` for per-phase status.
 | | |
 |---|---|
 | `refs/heads/main` | The chain in §7. This file is authored in a detached worktree and lands through the push recipe, so it cannot name its own sha — `git rev-parse refs/heads/main` is authoritative. |
-| Working branch | `phase-1a-backend` at `f2fc83f` (271 commits behind `main`; it is a historical branch, not the active one — the count was 159 in the 2026-12-18 revision and §7 carries the same measure) |
+| Working branch | `phase-1a-backend` at `f2fc83f` (280 commits behind `main`; it is a historical branch, not the active one — the count was 159 in the 2026-12-18 revision and 271 in the first 2026-12-23 one, and §7 carries the same measure. Both were measured a few commits back from the tip they described. This row is recomputed as `git rev-list --count f2fc83f..HEAD` from inside the commit: 277 at `968faae`, 278 at `50b5bfc`, 279 at the burn-down commit beside this one, 280 here — the number `refs/heads/main` gives once this lands, which is the only reading that is true of the commit that carries it) |
 | Deployed | `pgsi` **v0.1.2**, image `sha256:b370e8b293268536de7efb668882d2b09cd67eeccad3aa13950a90c9605a180f`, namespace `pgsi` on the k3s reference cluster |
 | Release tags | `v0.1.0`, `v0.1.1`, `v0.1.2` — all published, all with GitHub Releases |
 | Gate | `bash scripts/check-parity-matrix.sh`, pasted verbatim as this commit's `gates:` line — read the rc there, not here: the message tier grades the very message this row sits in, so any number copied into this row goes stale the moment the message changes. `make lint` and `make render-check` used to have no rc to report on this host because `make` was not on PATH; it is on PATH now, and §5 records when, so both run as real targets — `make lint` exits 0, and `make render-check` exits 0 under the helm CI pins and 2 under the v3.19.0 this host has, a pinning gap §5 records — while §5 still holds that a green `make lint` is not the recipe. |
-| Agents | The cap is **one opus and two or three sonnets, the coordinator session not counted** — the fourth amendment, 2026-12-16, which raises the sonnet side above the single slot the third amendment set. **Four spawns are live, which is the cap:** `a3-review` (opus) on the handoff refresh — this commit — and `a2-api-metrics`, `a6-insights-ui` and `a4-frontend` (three sonnets) on G12's Go surface, G10's Sparkline half, and G3/G6. `a1-backend` and `a5-query-store` (both opus) are idle at `053f0fa` and `9cb9832`: A3 holds the single opus slot this round, so the other two are resumable rather than spawnable. The previous revision's "No spawn is live right now" described 2026-12-18 and had been false for every commit since. §4 is the roster; the cap admits a subset of it, and which slots are live is state that §3 carries. |
+| Agents | The cap is **one opus and two or three sonnets, the coordinator session not counted** — the fourth amendment, 2026-12-16, which raises the sonnet side above the single slot the third amendment set. **One spawn is live: `a3-review` (opus) — this commit.** The other five are idle at their last commits: `a1-backend` at `053f0fa` and `a5-query-store` at `9cb9832` (both opus — A3 holds the single opus slot, so the other two are resumable rather than spawnable), `a2-api-metrics` at `436a3d1`, `a6-insights-ui` at `bc57215`, `a4-frontend` at `50b5bfc`. **A4 is re-dispatched in the same round as this commit**, and half of that dispatch has already landed while this commit was being cut: `50b5bfc` carries G4's `web/src/api/client.ts` half, and `web/src/components/RollupTable.tsx` — G12's web half, the last unlanded half in the parity file — is what remains of it, with the `README.md` address fix riding along. The sonnet side is two live slots, inside the cap of three. The previous revision named four live spawns (A3, A2, A6, A4) on G12's Go surface, G10's Sparkline half and G3/G6; all three of those rows are closed and their slots have no work in flight, which is what the idle column looks like when the work they were spawned for is finished rather than abandoned. §4 is the roster; the cap admits a subset of it, and which slots are live is state that §3 carries. |
 
 **Citation convention in this file.** Every path here is written **without a line number**.
 A backticked `path:N` is a graded citation and the parity matrix resolves it on every push,
@@ -83,9 +83,9 @@ S306–S319.
 
 ## 3. Open work
 
-**Live now.** Four spawns, the cap. **A3** (opus) — the handoff refresh, this commit. **A2** (sonnet) — G12's whole Go surface in one commit: the `WaitEventTypeView` dto type, the route, and the regenerated OpenAPI pair. The dto half sits under a written waiver, because `internal/api/dto` is A1's pathspec, and the waiver was needed for a second reason: the type did not exist, so the burn-down row's wording that it did was wrong and A2 is writing it rather than only routing it. A2 is explicitly barred from `web/` this round. **A6** (sonnet, un-folded from A4 — see §4) — `web/src/components/Sparkline.tsx` and nothing else: G10's remaining half, writing seven where the file says five. Barred from `QueryLoadChart.tsx`, which A4 has open. **A4** (sonnet) — G3 and G6, plus the `README.md` address fix queued below; its worktree came through a `UU docs/reviews/finding-index.md` conflict against this slot's header cells and is rebased onto `9ee50e4` now. **A1** and **A5** (both opus) are idle at `053f0fa` and `9cb9832`, which is what the one-opus cap looks like while A3 holds the slot.
+**Live now.** One spawn, against a cap that admits four. **A3** (opus) — this commit: the burn-down close and the handoff refresh. **A4** (sonnet) is dispatched in the same round for the web halves the previous round left behind, and the first of them has already landed while this commit was in flight: `50b5bfc` puts the two optional filters on `web/src/api/client.ts` and closes G4. What is left of the dispatch is `web/src/components/RollupTable.tsx` for G12 plus the `README.md` address fix that has been queued since this file opened, so the sonnet side is two live slots against a cap of three. **A2** (sonnet) is idle at `436a3d1`: G12's Go surface landed there — the `WaitEventTypeView` dto type under its written waiver over A1's pathspec, the route, and the regenerated OpenAPI pair — and its web half is A4's file, so nothing in A2's pathspec is left open. **A6** (sonnet, un-folded from A4 — see §4) is idle at `bc57215`: G10's Sparkline half landed there, writing seven where the file said five, and the half that remains sits in `web/src/components/QueryLoadChart.tsx`, which the burn-down now spells out as the whole of the fix. **A1** and **A5** (both opus) are idle at `053f0fa` and `9cb9832`, which is what the one-opus cap looks like while A3 holds the slot.
 **To resume after an interruption:** read `git log -1 --format=%H` for the tip, then this section; resume a slot that has reported by message rather than re-spawning it, and wait for the notification from one that has not — a running spawn has no result worth guessing at.
-**Queued.** Four items are waiting on a slot rather than on a decision. **G12's web half** — `web/src/components/RollupTable.tsx` needs the `WaitEventTypeView` row set, and it is A4's file, so it cannot start before A2's Go surface lands. **G4's web half** — `web/src/api/client.ts` needs optional `db` and `user` on `QueryDetailParams`; also A4's file, and the reason G4 sits at wip while its Go half is already in `b42efc4`. **`README.md`'s address** — the file documents only the port-forward while the real address is `http://10.10.111.143:8080/`; flagged repeatedly, never fixed, A4's file, and it should ride on A4's next commit rather than earn its own. **The deploy skill's missing `make render` step** — recorded in `1a17be7`'s commit message but never added to the skill's step list, and `~/.claude/skills` is read-only from this checkout, so it cannot be fixed from here. One spec item is open for a different reason: **§5-D21 / R11.2 multi-arch** stays open until a buildx build produces the multi-arch index and the chart is re-pinned, which needs a host with buildx.
+**Queued.** One item was waiting on a slot rather than on a decision, and it is in flight: **G12's web half** — `web/src/components/RollupTable.tsx` needs the `WaitEventTypeView` row set, A4's file, which the gate unblocked once A2's Go surface landed in `436a3d1`. **G4's web half** was the other and it has landed while this commit was being cut: `50b5bfc` puts optional `db` and `user` on `QueryDetailParams`, and the burn-down commit beside this one closes the row. What is left waiting is smaller still: **`README.md`'s address** — the file documents only the port-forward while the real address is `http://10.10.111.143:8080/`; flagged repeatedly, never fixed, A4's file, and it should ride on A4's next commit rather than earn its own. **The deploy skill's missing `make render` step** — recorded in `1a17be7`'s commit message but never added to the skill's step list, and `~/.claude/skills` is read-only from this checkout, so it cannot be fixed from here. One spec item is open for a different reason: **§5-D21 / R11.2 multi-arch** stays open until a buildx build produces the multi-arch index and the chart is re-pinned, which needs a host with buildx.
 Nothing here is the user's approval of anything: the standing authorizations are the push policy and the cap that §5 and §4 record, and every other decision needs asking. The bullets below are the 2026-12-15 round's deliveries, kept as the record of what each slot closed.
 The §2 table is A3's own state rather than a transcription of the other slots' reports — A3 owns the only hand that may flip a phase status or close a finding row — and its commit ruled the four phases above and added the 14 rows S306–S319.
 
@@ -149,10 +149,11 @@ filled:
 
 The table is the roster, not the running set: the cap admits **four** of the six spawned slots at a time —
 one opus and up to three sonnets, which is what the fourth amendment's wording comes to — so which four are
-live is state, recorded in §3. This round it is **A3** (opus) and **A2**, **A4** and **A6** (sonnet), with
-**A1** and **A5** idle. The 2026-12-15 marking of **A1**, **A2** and **A5** as *vacated, not merged* has
-lapsed — all three have committed since, as have A4 and A6. **A slot is a
-standing role, not a process**, so the roster survives any turn and work resumes by continuing it.
+live is state, recorded in §3. This round it is **A3** (opus) alone — **A4** (sonnet) is dispatched in the
+same round, for G12's `web/src/components/RollupTable.tsx` half — G4's `web/src/api/client.ts` half landed in `50b5bfc` while this commit was in flight — and
+**A1**, **A2**, **A5** and **A6** are idle at their last commits. The 2026-12-15 marking of **A1**, **A2**
+and **A5** as *vacated, not merged* has lapsed — all three have committed since, as have A4 and A6. **A slot
+is a standing role, not a process**, so the roster survives any turn and work resumes by continuing it.
 
 Two ownership axes exist and they are not the same list: a slot's **Now owns** column is the
 commit pathspec (who may commit a path), while `requirements.md` §7.2's **Owner** column is
@@ -186,9 +187,12 @@ a2-api-metrics | a3-review | a4-frontend | a5-query-store`" — the spawn set of
 2026-11-22 cap, two amendments behind the one in force. `a6-insights-ui` folded into
 `a4-frontend` on 2026-12-05 and **un-folded on 2026-12-23**, when A6 took `web/src/components/Sparkline.tsx`
 off A4's plate so A4 could keep G3 and G6 — the fold was the answer to a sonnet shortage and the un-fold is
-the answer to that shortage ending. All six definitions are in `.claude/agents/` and four of them are live
-this round. S367 named the header's Agents row and §4's cap paragraph; this paragraph was the third instance
-of the same stale count, which the finding missed, and the count has now moved a fourth time.
+the answer to that shortage ending. All six definitions are in `.claude/agents/` and one of them is live
+this round — A3, with A4 dispatched in the same commit — because the round the previous sentence described
+finished: A2's G12 Go surface, A6's G10 Sparkline half and A4's G3/G6 pair are all on `main`. S367 named
+the header's Agents row and §4's cap paragraph; this paragraph was the third instance of the same stale
+count, which the finding missed, and the count has moved a fifth time since — four spawns in the two
+2026-12-23 revisions, one here.
 
 **Attribution is the committing model's own**, not a fixed string:
 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` from an opus slot,
@@ -313,10 +317,20 @@ verified and every one rc=0 since `d9fe4e1`: `76b9b84` → `b5fc481` (A2, lint p
 merge-commit blast-radius exemption — the commit that moved the gate from rc=1 to rc=0) →
 `5508619` (A3, row S437) → `9cb9832` (A5, G1 and G5) → `b42efc4` (A2, the Go halves of G4, G9
 and G10) → `053f0fa` (A1, G2 plus the collector-side `--allow-analyze-write` wiring) →
-`9ee50e4` (A3, closing G1/G2/G5/G9 in the burn-down and filing S438–S440), with this commit on
-top. The previous revision named `6217a1a` as the tip and described the three beneath it as the
+`9ee50e4` (A3, closing G1/G2/G5/G9 in the burn-down and filing S438–S440) → `fb02978` (A3, this file —
+the handoff refresh whose first attempt died on a bare d-id token and whose second named the chain to
+`9ee50e4`) → `bc57215` (A6, G10's Sparkline half, the first commit the 2026-12-23 un-fold produced) →
+`436a3d1` (A2, G12's Go half: the `WaitEventTypeView` type, its route, its fixture and the regenerated
+OpenAPI pair) → `b5af04a` (A2, moving G12 to wip on that half landing) → `4e2cd46` (A2, correcting that
+row's closed-by sha to the one `main` carries, because the pair was rebased onto `bc57215` before the
+push and `b5af04a`'s own message still spells the pre-rebase sha) → `968faae` (A4, G3's two undrawn load
+series and G6's exports on both query pages) → `50b5bfc` (A4, G4's client half — the two optional filters on `QueryDetailParams`) →
+`1b00387` (A3, closing G3, G6 and G4 in the burn-down, ruling G3's owner cell and the `wip`
+legend), with this commit on top. The previous revision named `6217a1a` as the tip and described the three beneath it as the
 dto/api/store halves of A3's R8.4 third amendment; that was main on 2026-12-18 and is 42 commits
-behind now, which is the drift the §5 refresh rule exists to stop. The other
+behind now — `git rev-list --count 6217a1a..refs/heads/main` is 51 once this lands, the same
+one-measure-behind-the-tip error the header's phase-1a row carries, and the drift the §5 refresh
+rule exists to stop. The other
 five rows below are remote-only refs
 (`refs/remotes/origin/*`, no local counterpart), so the sentence this replaces — "Every
 local branch is pushed" — now describes exactly one branch and says nothing about the five
@@ -327,7 +341,7 @@ project's own branches, not everything the remote holds. What each listed ref is
 | Branch | Rev | What it holds |
 |---|---|---|
 | `main` | — | The live branch. The push recipe keeps the local ref and `origin/main` equal through a CAS `update-ref`, so neither drifts without the other. |
-| `phase-1a-backend` | `f2fc83f` | The historical working branch, 271 behind `main` (the same measure as the header's, `git rev-list --count f2fc83f..refs/heads/main`). Superseded; kept for the record. |
+| `phase-1a-backend` | `f2fc83f` | The historical working branch, 280 behind `main` (the same measure as the header's, `git rev-list --count f2fc83f..refs/heads/main`, recomputed from inside this commit — the cell read 271 while the header beside it read 279, which is the same drift in two places rather than two measures). Superseded; kept for the record. |
 | `pre-split-backup` | `b43fbdf` | A pre-split snapshot. Its two commits are both content-present on `main` — `b43fbdf` patch-identical, `4e10ed4` re-committed as `3c18f45` + `362e8d3` (documented at `docs/agents.md`'s over-inclusion rule). Kept as the backup its name says it is. |
 | `a4-s261-s266` | `a9b591f` | A label on a commit already in `main` (0 commits ahead). |
 | `push-a4` | `e0c88e9` | A label on a commit already in `main` (0 commits ahead). |
