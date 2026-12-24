@@ -7,11 +7,11 @@ roster, then `docs/implementation/README.md` for per-phase status.
 | | |
 |---|---|
 | `refs/heads/main` | The chain in §7. This file is authored in a detached worktree and lands through the push recipe, so it cannot name its own sha — `git rev-parse refs/heads/main` is authoritative. |
-| Working branch | `phase-1a-backend` at `f2fc83f` (289 commits behind `main`; it is a historical branch, not the active one — the count was 159 in the 2026-12-18 revision and 271 in the first 2026-12-23 one, and §7 carries the same measure. Both were measured a few commits back from the tip they described. This row is recomputed as `git rev-list --count f2fc83f..HEAD` from inside the commit: 277 at `968faae`, 278 at `50b5bfc`, 279 at `1b00387`, 280 at `4119a6c`, 281 at `84972b1`, 282 at `ef35f03`, 283 at `82fc747`, 284 at the burn-down commit beside the 2026-12-18 refresh, 285 at that refresh `86d8b1e`, 286 at `bc94f0c` (A5, Phase 7's Go half — R5.4's database-count guard), 287 at `57cae7f` (A2, Phase 5 closes), 288 at `cb2f435` (A4, Phase 7's page half), 289 here — the number `refs/heads/main` gives once this lands, which is the only reading that is true of the commit that carries it) |
+| Working branch | `phase-1a-backend` at `f2fc83f` (293 commits behind `main`; it is a historical branch, not the active one — the count was 159 in the 2026-12-18 revision and 271 in the first 2026-12-23 one, and §7 carries the same measure. Both were measured a few commits back from the tip they described. This row is recomputed as `git rev-list --count f2fc83f..HEAD` from inside the commit: 277 at `968faae`, 278 at `50b5bfc`, 279 at `1b00387`, 280 at `4119a6c`, 281 at `84972b1`, 282 at `ef35f03`, 283 at `82fc747`, 284 at the burn-down commit beside the 2026-12-18 refresh, 285 at that refresh `86d8b1e`, 286 at `bc94f0c` (A5, Phase 7's Go half — R5.4's database-count guard), 287 at `57cae7f` (A2, Phase 5 closes), 288 at `cb2f435` (A4, Phase 7's page half), 289 at `0d9026e` (A4, Phase 6b's web half — the commit the 2026-12-23 revision called "here"), 290 at `741f8b9` (A1, Phase 2 closes), 291 at the status-flip commit, 292 at this file's gates-line correction record, 293 here — the number `refs/heads/main` gives once this lands, which is the only reading that is true of the commit that carries it. One more commit lands after this one, so the tip reads 294 by the time the push runs and this row is again one behind — the same one-measure-behind error the cell records, carried forward rather than hidden) |
 | Deployed | `pgsi` **v0.1.2**, image `sha256:b370e8b293268536de7efb668882d2b09cd67eeccad3aa13950a90c9605a180f`, namespace `pgsi` on the k3s reference cluster |
 | Release tags | `v0.1.0`, `v0.1.1`, `v0.1.2` — all published, all with GitHub Releases |
 | Gate | `bash scripts/check-parity-matrix.sh`, pasted verbatim as this commit's `gates:` line — read the rc there, not here: the message tier grades the very message this row sits in, so any number copied into this row goes stale the moment the message changes. `make lint` and `make render-check` used to have no rc to report on this host because `make` was not on PATH; it is on PATH now, and §5 records when, so both run as real targets — `make lint` exits 0, and `make render-check` exits 0 under the helm CI pins and 2 under the v3.19.0 this host has, a pinning gap §5 records — while §5 still holds that a green `make lint` is not the recipe. |
-| Agents | The cap is **one opus and two or three sonnets, the coordinator session not counted** — the fourth amendment, 2026-12-16, which raises the sonnet side above the single slot the third amendment set. **One spawn is live: `a4-frontend`**, dispatched 2026-12-23 for the Phase 6b completion and Phase 7's page half — the widening the parity queue's last row carried. Its work lands in two commits: `cb2f435` drew the SystemInsights plot half, and this commit puts the Wait Events page on its own route and closes Phase 6b's web side. The other five sit at their last commits: `a1-backend` at `053f0fa` and `a5-query-store` at `bc94f0c` (both opus — A4 holds no opus slot, so those two are resumable rather than spawnable), `a2-api-metrics` at `57cae7f`, `a6-insights-ui` at `bc57215`, and `a3-review` at `86d8b1e`. Two of the five moved while this dispatch ran: A5 landed `bc94f0c` — Phase 7's Go half — and A2 landed `57cae7f`, Phase 5's close; the dispatch was rebased onto them rather than run beside them, and the chain below names both. The previous revision named A3 as the one live spawn; the 2026-12-18 round it described finished and A3's handoff refresh landed, and this row's whole subject — who is live — moves from the review slot to the frontend slot. Like the row above it this one cannot name itself: `git rev-parse refs/heads/main` is authoritative. §4 is the roster; the cap admits a subset of it, and which slots are live is state that §3 carries. |
+| Agents | The cap is **one opus and two or three sonnets, the coordinator session not counted** — the fourth amendment, 2026-12-16, which raises the sonnet side above the single slot the third amendment set. **The roster is empty.** No slot is live and none is dispatched: A4's Phase 6b completion and Phase 7 page half landed as `cb2f435` and `0d9026e`, A1's Phase 2 close landed as `741f8b9`, and this round is three review-slot commits on top of those. The six slots sit at their last commits — `a1-backend` at `741f8b9`, `a2-api-metrics` at `57cae7f`, `a3-review` here, `a4-frontend` at `0d9026e`, `a5-query-store` at `bc94f0c`, `a6-insights-ui` at `bc57215` — and the two opus slots are both resumable rather than spawnable because no sonnet holds them. The previous revision named A4 as the one live spawn; that dispatch finished. Like the row above it this one cannot name itself: `git rev-parse refs/heads/main` is authoritative. §4 is the roster; the cap admits a subset of it, and which slots are live is state that §3 carries. **What the next dispatch picks up is named in §3, and it is Phase 8.** |
 
 **Citation convention in this file.** Every path here is written **without a line number**.
 A backticked `path:N` is a graded citation and the parity matrix resolves it on every push,
@@ -75,18 +75,54 @@ is its shell. Legend: ⬜ not started · 🔄 in progress · ✅ done · ⚠️ 
 | 8 | Pooler insights, bloat/autovacuum/TXID recommenders, events timeline | A1 | 🔄 |
 | 9 | Docs site, runbooks, README, screenshots, lab profile, the release | A4 | ✅ |
 
-Three phases are ✅ — **3**, **4** and **9** — and four are ⚠️ (done with deviations,
-recorded in `docs/implementation/deviations.md`): **0**, **1a**, **1b** and **6a**. The
-remaining five — 2, 5, 6b, 7 and 8 — are 🔄. Every cell above is A3's ruling; the four
-flips this revision carries (1a→⚠️, 4→✅, 6a→⚠️, 9→✅) come from the commit that added
+Four phases are ✅ — **2**, **3**, **4** and **9** — and five are ⚠️ (done with deviations,
+recorded in `docs/implementation/deviations.md`): **0**, **1a**, **1b**, **5** and **6a**. The
+remaining three — 6b, 7 and 8 — are 🔄. Every cell above is A3's ruling; the four
+flips the 2026-12-18 revision carried (1a→⚠️, 4→✅, 6a→⚠️, 9→✅) come from the commit that added
 S306–S319.
+
+**The two flips this revision carries, and the shape of the defect behind them.** Phase 2 turns ✅
+because `741f8b9` closed it. `docs/implementation/phases/phase-2.md` already read `✅ Done (A1)` —
+A1 flipped the primary and deliberately left the mirrors, because only this slot may flip a phase
+status — so the flip is consistency, not the act that closes the phase. It was verified against the
+tree rather than against the phase file's own text, which is the discipline the whole wave has been
+running on: gofmt clean, `go build`, `go vet` and `go test` all rc=0 with 15 packages `ok`, the
+parity gate rc=0 and byte-identical to `741f8b9`'s own line, all 31 of the phase file's requirement
+rows reading `implemented` counted rather than asserted, and the four artifacts the close names
+present — `cmd/pgsi/fleet_scaling_test.go` for R13.2, `--metrics-prefix` threaded from the flag
+table into the hub's `WithPrefix` for R9.2/R9.3, `cmd/pgsi/enable.go` for R3.15's Go half, and the
+sequences, xmin and settings collectors behind R2.10, R5.11 and R3.16.
+
+Phase 5's cell here turns 🔄 → ⚠️, which is a catch-up and not a new ruling: `57cae7f` flipped it
+in both other mirrors and missed this one. The defect generalises and is worth more than either
+flip. **A phase status has four copies** — the phase file as the primary, then
+`docs/implementation/README.md`, the root `IMPLEMENTATION.md` and this table — **and a slot closing
+a phase has to move all four or the mirrors disagree.** Phase 2 was found because the dispatch
+enumerated the cells by hand; Phase 5 was found only by measuring all four rather than by being
+told about two, and the copy that was stale is the one this file's own §2 preamble names as
+authoritative. Whoever closes the next phase should read that as the instruction, not as a note.
+
+**Phase 7 does not turn, and the reason is not the pathspec question** this revision also rules on.
+Its two open rows are R5.5, whose `replicationInfo[]` topology source has no producer anywhere in
+the tree, and R5.10, whose card value `requirements.md`'s own R5.10 row rules has no carrier at all
+— "the Phase 8 artefact legitimately has no consumer, and this row names no carrier" — until R5.1's
+Phase 7 work names one. Neither is blocked by anything a grant could unblock, so a ratification
+could not have flipped it. Phase 8 stays 🔄 untouched: A1's close was Phase 2 only and never
+reached it.
 
 ## 3. Open work
 
-**Live now.** **A4** is the one spawn live, against a cap that admits one opus and up to three sonnets: the Phase 6b completion and Phase 7's page half, in `cb2f435` and the commit beside this one. **A1**, **A2**, **A3**, **A5** and **A6** are idle at `053f0fa`, `57cae7f`, `86d8b1e`, `bc94f0c` and `bc57215`; the two opus slots that are not this round's stay resumable rather than spawnable while A4 — a sonnet — holds none of them. The round the previous version of this section described finished rather than stalled: every spawn it named had a parity row to close, every one of those rows is closed, and the in-scope set that closed at `5d1ba32` left only phase work, which is what this dispatch picked up. A2 and A5 landed `57cae7f` and `bc94f0c` above the refresh while it ran, and the dispatch was rebased onto them rather than run beside them — the chain in §7 names both.
+**Live now.** **The roster is empty.** No slot is live and none is dispatched. The chain since the
+previous refresh is `bc94f0c` (A5, Phase 7's Go half — R5.4's database-count guard and Cloud SQL's
+two thresholds), `57cae7f` (A2, Phase 5 closes), `cb2f435` and `0d9026e` (A4, Phase 7's page half
+then Phase 6b's web half) and `741f8b9` (A1, Phase 2 closes); on top of those sit this round's three
+review-slot commits. Phases 5, 6b's web half and 2 are now done in the phase files, and Phase 7 is
+half-and-half — its Go half is `bc94f0c`'s and its page half is `cb2f435`'s, with R5.5 and R5.10
+still open. Every spawn the previous version named had reported, so none is being resumed; the two
+opus slots are both resumable rather than spawnable because no sonnet holds them.
 **To resume after an interruption:** read `git log -1 --format=%H` for the tip, then this section; resume a slot that has reported by message rather than re-spawning it, and wait for the notification from one that has not — a running spawn has no result worth guessing at.
-**Queued — and the queue changed character on 2026-12-23.** The parity file's in-scope set is empty, so §3 is no longer a list of rows in flight; what is left is work the tracker never carried as in-scope debt. **§5-D21 / R11.2 multi-arch** stays open until a buildx build produces the multi-arch index and the chart is re-pinned to it, which needs a host with buildx — this sandbox has no docker daemon, and the kaniko route builds one architecture, which is what §5-D21 exists to record. **The three deferred rows** — G7 (R7.1's index advisor, post-0.1 by spec), G8 (no phase owns the trace view) and G11 (Phase 7's own open half) — are deferred, not queued: none can be picked up until its owning phase or its spec gate moves. **The deploy skill's missing `make render` step** is recorded in `1a17be7`'s commit message and was never added to the skill's step list; `~/.claude/skills` is read-only from this checkout, so it cannot be fixed from here and needs the host that owns the global skills directory. **Phase work** — 2, 5, 6b, 7 and 8 are 🔄 in §2 and none of them is parity debt, which is the distinction the burn-down's closing makes visible: 9 / 9 says the known Query-Insights gaps are gone, not that the phases are done.
-Nothing here is the user's approval of anything: the standing authorizations are the push policy and the cap that §5 and §4 record, and every other decision needs asking. **The 2026-12-23 round** is two commits, both A4's: `cb2f435`, Phase 7's page half — the SystemInsights plot, the series half of R8.2's contract, the chart and the powered toolbar, its cites recrawled in one `--all-extensions` pass — and this commit: the Wait Events page switched to its own route (`GET /api/v1/insights/wait-events` through a page-local `useWaitEventsFetch` under R10.22's hold frame), `WaitEventsResponse` mirrored into the client and its golden imported under R16.8's drift check, the chart reading the rollup's own cells instead of regrouping rows, and Phase 6b's web half closed. Phase 6b was A4's the moment the cap went to six and A6 took the two directories back. The bullets below that follow are the 2026-12-15 round's deliveries, kept as the record of what each slot closed then.
+**Queued — and the queue changed character on 2026-12-23.** The parity file's in-scope set is empty, so §3 is no longer a list of rows in flight; what is left is work the tracker never carried as in-scope debt. **§5-D21 / R11.2 multi-arch** stays open until a buildx build produces the multi-arch index and the chart is re-pinned to it, which needs a host with buildx — this sandbox has no docker daemon, and the kaniko route builds one architecture, which is what §5-D21 exists to record. **The three deferred rows** — G7 (R7.1's index advisor, post-0.1 by spec), G8 (no phase owns the trace view) and G11 (Phase 7's own open half) — are deferred, not queued: none can be picked up until its owning phase or its spec gate moves. **The deploy skill's missing `make render` step** is recorded in `1a17be7`'s commit message and was never added to the skill's step list; `~/.claude/skills` is read-only from this checkout, so it cannot be fixed from here and needs the host that owns the global skills directory. **Phase work** — **Phase 8 is the next in-scope work.** Pooler insights, the bloat, autovacuum and TXID recommenders, and the events timeline (R7.5, R7.6, R5.9, R10.11), `docs/implementation/phases/phase-8.md` reading 🔄 In progress and untouched by any commit in this wave — A1's close was Phase 2 only. 6b, 7 and 8 are 🔄 in §2 and none of them is parity debt, which is the distinction the burn-down's closing makes visible: 9 / 9 says the known Query-Insights gaps are gone, not that the phases are done.
+Nothing here is the user's approval of anything: the standing authorizations are the push policy and the cap that §5 and §4 record, and every other decision needs asking. **The 2026-12-23 round** is two commits, both A4's: `cb2f435`, Phase 7's page half — the SystemInsights plot, the series half of R8.2's contract, the chart and the powered toolbar, its cites recrawled in one `--all-extensions` pass — and `0d9026e`: the Wait Events page switched to its own route (`GET /api/v1/insights/wait-events` through a page-local `useWaitEventsFetch` under R10.22's hold frame), `WaitEventsResponse` mirrored into the client and its golden imported under R16.8's drift check, the chart reading the rollup's own cells instead of regrouping rows, and Phase 6b's web half closed. Phase 6b was A4's the moment the cap went to six and A6 took the two directories back. The bullets below that follow are the 2026-12-15 round's deliveries, kept as the record of what each slot closed then.
 The §2 table is A3's own state rather than a transcription of the other slots' reports — A3 owns the only hand that may flip a phase status or close a finding row — and its commit ruled the four phases above and added the 14 rows S306–S319.
 
 - **A1** — R13.2's fleet artifact landed in `d829a55` under §4-D26, and `2487ab3` adds the
@@ -327,7 +363,7 @@ row's closed-by sha to the one `main` carries, because the pair was rebased onto
 push and `b5af04a`'s own message still spells the pre-rebase sha) → `968faae` (A4, G3's two undrawn load
 series and G6's exports on both query pages) → `50b5bfc` (A4, G4's client half — the two optional filters on `QueryDetailParams`) →
 `1b00387` (A3, closing G3, G6 and G4 in the burn-down, ruling G3's owner cell and the `wip`
-legend) → `4119a6c` (A3, this file — the handoff refresh whose own chain stopped at `1b00387`) → `84972b1` (A4, G12's web half: `WaitEventTypeView` as the fourth `RollupTable` view) → `ef35f03` (A4, G10's remaining half — `QueryLoadChart.tsx` counts the point the way the DTO does) → `82fc747` (A4, the README quickstart naming the LoadBalancer's address) → `5d1ba32` (A3, closing G10 and G12 in the burn-down, ruling what a completed audit is) → `86d8b1e` (A4's dispatch, the handoff refresh this file is itself) → `bc94f0c` (A5, Phase 7's Go half — R5.4's database-count guard and Cloud SQL's two thresholds) → `57cae7f` (A2, Phase 5 closes — R8.1b's last two flippable entries turn, and the R14.8 table's stale counts re-measured) → `cb2f435` (A4, Phase 7's page half — the SystemInsights plot the widening commissioned) → this commit (A4, the Wait Events page on its own route and Phase 6b's web half). The chain names every commit but the last by necessity — a worktree authoring the handoff cannot name its own sha — and the header's two counts are the one measure that stays true of the commit carrying it. The previous revision named `6217a1a` as the tip and described the three beneath it as the
+legend) → `4119a6c` (A3, this file — the handoff refresh whose own chain stopped at `1b00387`) → `84972b1` (A4, G12's web half: `WaitEventTypeView` as the fourth `RollupTable` view) → `ef35f03` (A4, G10's remaining half — `QueryLoadChart.tsx` counts the point the way the DTO does) → `82fc747` (A4, the README quickstart naming the LoadBalancer's address) → `5d1ba32` (A3, closing G10 and G12 in the burn-down, ruling what a completed audit is) → `86d8b1e` (A4's dispatch, the handoff refresh this file is itself) → `bc94f0c` (A5, Phase 7's Go half — R5.4's database-count guard and Cloud SQL's two thresholds) → `57cae7f` (A2, Phase 5 closes — R8.1b's last two flippable entries turn, and the R14.8 table's stale counts re-measured) → `cb2f435` (A4, Phase 7's page half — the SystemInsights plot the widening commissioned) → `0d9026e` (A4, Phase 6b's web half — the Wait Events page on its own route, the `WaitEventsResponse` mirror under R16.8's drift check, and the chart reading the rollup's own cells instead of regrouping rows) → `741f8b9` (A1, Phase 2 closes — R9.2's metrics prefix lands and the five steps' rows turn) → the status-flip commit (A3, Phase 2 ✅ in all three mirrors and Phase 5 caught up here) → this file's gates-line correction record (A3, §7's new subsection, naming `57cae7f` and `cb2f435`'s stale clauses) → this commit (A3, the handoff refresh). The chain names every commit but the last by necessity — a worktree authoring the handoff cannot name its own sha — and the header's two counts are the one measure that stays true of the commit carrying it. One further commit lands after this one, so the tip is one ahead of the count this row carries by the time the push runs. The previous revision named `6217a1a` as the tip and described the three beneath it as the
 dto/api/store halves of A3's R8.4 third amendment; that was main on 2026-12-18 and is 51 commits
 behind now — `git rev-list --count 6217a1a..refs/heads/main` is 60 once this lands, the same
 one-measure-behind-the-tip error the header's phase-1a row carries, and the drift the §5 refresh
@@ -342,7 +378,7 @@ project's own branches, not everything the remote holds. What each listed ref is
 | Branch | Rev | What it holds |
 |---|---|---|
 | `main` | — | The live branch. The push recipe keeps the local ref and `origin/main` equal through a CAS `update-ref`, so neither drifts without the other. |
-| `phase-1a-backend` | `f2fc83f` | The historical working branch, 289 behind `main` (the same measure as the header's, `git rev-list --count f2fc83f..refs/heads/main`, recomputed from inside this commit — the cell and the header agree at 289 here, where the 2026-12-18 revision had the cell at 271 against a header reading 279, which was the same drift in two places rather than two measures). Superseded; kept for the record. |
+| `phase-1a-backend` | `f2fc83f` | The historical working branch, 293 behind `main` (the same measure as the header's, `git rev-list --count f2fc83f..refs/heads/main`, recomputed from inside this commit — the cell and the header agree at 293 here, where the 2026-12-18 revision had the cell at 271 against a header reading 279, which was the same drift in two places rather than two measures). Superseded; kept for the record. |
 | `pre-split-backup` | `b43fbdf` | A pre-split snapshot. Its two commits are both content-present on `main` — `b43fbdf` patch-identical, `4e10ed4` re-committed as `3c18f45` + `362e8d3` (documented at `docs/agents.md`'s over-inclusion rule). Kept as the backup its name says it is. |
 | `a4-s261-s266` | `a9b591f` | A label on a commit already in `main` (0 commits ahead). |
 | `push-a4` | `e0c88e9` | A label on a commit already in `main` (0 commits ahead). |
@@ -403,6 +439,35 @@ run after the commit exists, not before.** `gates: PENDING`, commit, run, splice
 re-run to a byte-identical fixed point. The re-run is not ceremony — it is the only run whose
 history tier sees the commit it is grading, which is why the fixed point has to be reached
 after the commit and not before it.
+
+**The shared checkout is a hazard, and the rule for it is not "clean it up".** The checkout at
+`/home/cmux/workspace/git/pgsql-insights` is on `main` at `741f8b9` and carries **80 dirty entries**,
+classified by blob hash rather than by eye — every on-disk file hashed and compared against both
+`741f8b9`'s and `0d9026e`'s. The split is **43 / 35 / 2**, not the 43 / 37 the dispatch that sent
+this work carried:
+
+- **43 are pure reversions.** Their on-disk content is byte-identical to `0d9026e`, so against the
+  tip they read as *deleting* `741f8b9`'s code act — Phase 2's collectors, `cmd/pgsi` and the
+  metrics prefix. A blanket `git add -A && git commit` there reverts a landed phase.
+- **35 carry third content** — neither `741f8b9`'s nor `0d9026e`'s, so they are neither a reversion
+  nor a forward state. They are the residue of interrupted runs or unlanded third-party edits, and
+  they concentrate in `web/src/components/` and the `docs/implementation/phases/` records.
+- **2 are staged deletions of files that exist at the tip** — `web/src/components/SystemMetricChart.tsx`
+  and its test, the component `cb2f435` landed as Phase 7's page half. These are the worst of the
+  three: `git add -A` would not merely revert Phase 2, it would **remove Phase 7's chart from the
+  tree**, and a subsequent build would fail on an import rather than look wrong.
+
+The rule that follows. **The 43 are safe to restore, scoped to `741f8b9`'s own paths** — for each
+one, `git checkout 741f8b9 -- <that path>` recovers the landed state and destroys nothing, because
+its on-disk content is already a superseded rev. **The 35 and the 2 are not, and need owner
+reconciliation before anyone touches them.** The roster is empty, so the standing inference is that
+they are interrupted-session residue rather than live work — but that is a **ruling, not an
+assumption**, and it is recorded as one here rather than acted on: the third-content entries
+include files in `web/` that A4 owns and phase records that A1, A2 and A4 all touch, so a
+`git checkout .` or a blind `git checkout 741f8b9 -- <the 54>` would clobber whatever a half-finished
+edit was doing. The cheapest correct next move is to diff the 35 against `741f8b9` path by path,
+ask the owning slot which of them is its work, and discard only what no slot claims. **No blanket
+operation over this tree is safe, in either direction, until that reconciliation has happened.**
 
 ## 8. Known gotchas
 
