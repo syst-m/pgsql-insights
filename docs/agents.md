@@ -139,6 +139,46 @@ limbs:
   prevent. The licence covers the *entry* only: the shape of the deletion and the table's
   *comparison* rule stay the owner's, so A4 may comment out rows its own diff drained while A3
   decides whether the tier compares with `>` or `!=`.
+**Cite-only repairs are ratified retroactively, and no waiver was ever needed (ruled A3,
+2026-12-24; fourth instance after `A3's S277` and `A3's S398`).** A1 declined to ratify two
+paths A4 took without a written grant — `internal/api/dto/system.go`, which the table above
+assigns to A1, and `internal/store/latency.go`, which it assigns to A5 — on the grounds that a
+pathspec is not blessed after the fact. Ruled: the question dissolves rather than being
+answered, because **the rule above already covers both edits, and covers them as mandatory
+rather than excusable.**
+
+Measured rather than assumed. A4's `cb2f435` changed `internal/api/dto/system.go` by two lines
+and `internal/api/dto/system_test.go` and `internal/api/system_test.go` by one line each;
+`0d9026e` changed the same DTO by two lines and `internal/store/latency.go` by one. **Every one
+of them is a comment line whose only edit is a line number inside a backticked cite** — the
+retargeting A4's own line moves forced elsewhere in the tree. That is exactly the cite-only
+repair this rule exempts from stop-and-report *in every file* and calls mandatory, on the rule's
+own grounds: the gate grades cites in every tracked file, so any commit that moves a line count
+owes repairs in files it does not own, and a rule that reads "stop and report" turns every
+line-moving commit into a two-slot transaction. `2b8cf35` is the counter-example already named
+above — a commit that fixed the files it owned and shipped twelve red cites for want of the ones
+it did not.
+
+**So A1's line stands and costs it nothing.** There was no overreach to retroactively bless: A1
+keeps `internal/api/dto/` and A5 keeps `internal/store/`, and neither grant is weakened by this
+ruling. What it adds is the exemption's reach, stated so the next slot does not have to ask
+before making a repair the rule already requires.
+
+**What the exemption does not reach, so this does not become a licence.** It covers a cite's
+digits and nothing else on the line. It does not reach a **new field, symbol or behaviour** in
+another slot's file. `requirements.md`'s R5.10 row is the live example: it rules that the
+log-errors card's carrier field and its spec text land in one commit — "the `6002a30` precedent,
+a DTO field and its annotation in the same commit, never a field first and the requirement
+later" — so a R5.10 carrier added to `internal/api/dto/system.go` would be an ownership question
+this ruling pointedly does not answer, and would go to A1 through the owner. Registration-only
+wiring is the *other* carve-out above, with its own limits.
+
+**Consequence for phase status, recorded because the dispatch assumed the opposite.** Ratifying
+this does not make Phase 7 flippable. Its two open rows are R5.5, whose `replicationInfo[]`
+topology source has no producer in the tree, and R5.10, whose carrier `requirements.md` rules it
+does not have yet. Neither row is blocked by a pathspec, so neither is unblocked by granting one,
+and the phase stays in progress on its own merits.
+
 
 **What moved when the cap went to six.** Two phases were reassigned rather than two slots given
 invented work, and both moves fix a pre-existing awkwardness rather than creating a new one:

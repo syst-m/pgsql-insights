@@ -1026,7 +1026,7 @@ dump(content_orphans,
 
 # A3's S402 (ruled 2026-12-16, prose under requirements.md R14.4): a cite into a *generated*
 # file carries its rev, in every file type, and this is the tier that enforces it. The rule's
-# author-side half was rule 1's fifth mode (`docs/agents.md:258`) and the phase-row half was the
+# author-side half was rule 1's fifth mode (`docs/agents.md:298`) and the phase-row half was the
 # 2026-11-26 R14.4 ruling; neither reached a cite in a `.ts` or a `.go`, so `60cedf8` added ~100
 # lines to `api/openapi.yaml` and broke four cites in `web/src` that `c0a5cd5` then had to chase.
 # That chase is the recurring cost being paid here: an unrevved cite into a generated file is
