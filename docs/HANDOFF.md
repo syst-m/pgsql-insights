@@ -357,6 +357,53 @@ moment its commit lands: `git worktree remove --force <path>`. A detached worktr
 checkout, not a rev — `git rev-parse --abbrev-ref HEAD` there returns the literal string
 `HEAD`, which is what breaks the deploy script's branch detection (§6).
 
+### Gates-line corrections, re-measured at each rev rather than inferred
+
+Two commits in the 2026-12-23 wave carry a `gates:` line that does not describe their own
+tree, and neither the gate nor the author's own re-measurement caught either, because the
+gate grades the tree and never compares a *landed* message against a fresh run — it returns
+rc=0 both ways. The landed messages are not edited for one stale reference, which is A2's own
+precedent in this same chain: `4e2cd46` corrected the row's sha while leaving `b5af04a`'s
+message spelling the pre-rebase one. The correction is recorded here instead, in the doc that
+carries the chain.
+
+**`57cae7f` (A2, Phase 5 closes) — one clause stale.** Its line closes `blast radius 33
+scanned, 33 present, 0 defects, 7 exempt`. A fresh run of the parity checker at that exact
+rev emits **`34 scanned, 34 present, 0 defects, 6 exempt`**. Its other seven clauses are
+correct and were measured at that rev.
+
+**`cb2f435` (A4, Phase 7's page half) — four clauses stale, and the wave's worse instance.**
+Its `gates:` line is **byte-identical to `0d9026e`'s**, its own child: the later commit's
+measurement spliced into the earlier commit's message. Against a fresh run at its own rev it
+misstates path citations (4626 claimed, 4617 true), non-md path citations (1597 claimed,
+1582 true), the message tier's cite count (103 claimed, 91 true), and the blast radius
+(36/36/0/4 claimed, 35/35/0/5 true). `0d9026e` is correct, and those four figures are
+`0d9026e`'s.
+
+The census over the wave's five commits, each re-measured in its own clean detached worktree
+rather than argued from a neighbour: `bc94f0c` correct, `57cae7f` one clause, `cb2f435` four
+clauses, `0d9026e` correct, `741f8b9` correct and byte-identical. So the claim that `57cae7f`
+was the wave's only stale line was wrong, and wrong in the direction that matters — the
+second instance is the one that misstates four clauses rather than one.
+
+**The mechanism, which is not the obvious one.** The blast-radius tier walks the last forty
+messages reachable from `HEAD`, so its `scanned / present / exempt` counts are a property of
+the *window*, and a commit is in that window only once it exists. `57cae7f`'s figures are
+byte-identical to its parent `bc94f0c`'s, which is the signature of a gate run *before* the
+commit was made: the cite tiers read the working tree, which already held the commit's
+content, while the history tiers could not see the commit at all. Recomputing the tier's own
+exemption rule over the window at each rev gives 33/33/7 at `bc94f0c`, 34/34/6 at
+`57cae7f`, 35/35/5 at `cb2f435`, 36/36/4 at `0d9026e`, 37/37/3 at `741f8b9` — each new
+commit adds one graded message and evicts one exempt one, until the exemptions run out. The
+effect is visible on this round: `741f8b9` reads 37/37/3 and the status flip that follows it
+reads 38/38/2, and the number moves again with every commit after that.
+
+The rule this leaves is one sentence, and it is the whole of both defects: **the gate must be
+run after the commit exists, not before.** `gates: PENDING`, commit, run, splice, amend,
+re-run to a byte-identical fixed point. The re-run is not ceremony — it is the only run whose
+history tier sees the commit it is grading, which is why the fixed point has to be reached
+after the commit and not before it.
+
 ## 8. Known gotchas
 
 The failure modes that have actually cost time on this repo, in one place:
