@@ -9,35 +9,77 @@ landed task 6, `internal/api/system_source.go` and its test: R5.3's S7 → `metr
 degraded-with-a-note source, written to replace the `emptySystemSource`; `f950e0c` mounted it, so
 `f950e0c:cmd/pgsi/main.go:616` now assigns both `System` and `SystemMetric` (A3's S236, fixed there by an A1 commit the row had assigned to A2; its two stale docblocks are A3's S245).
 
-**This commit lands the page half.** A4's: the page fetches the series half of R8.2's
+**The page half landed at `cb2f435`.** A4's: the page fetches the series half of R8.2's
 contract — `fetchSystemSeries` over `/api/v1/insights/system/{metric}` under R10.15's
 `range=custom` window — plots it through `web/src/components/SystemMetricChart.tsx` (one
 line per selected instance on the DB tabs, one per family summed across the cluster on the
 OS tab), and the chart toolbar's two downloads power from the plotted rows: the PNG rasters
 the plot, the CSV writes it. R5.1's cards and R5.5's replication card landed with the page
-itself; what this commit closes for them is R10.10's gate. What still keeps this page
-open are the two numbers no route serves: R5.5's `replicationInfo[]` topology source and
-R5.10's log-error numeric.
+itself; what that commit closed for them is R10.10's gate. What still keeps this page
+open are two things no route serves today, and they are open for different reasons: R5.5's
+`replicationInfo[]` topology source, which has no reader in the tree, and R5.10's log-error
+numeric, whose carrier the spec rules absent rather than unbuilt.
 
 
-R5.4's store half landed on the 2026-12-23 pass, which is the row that moves in the table below:
+R5.4's store half landed at `bc94f0c` on the 2026-12-23 pass, which is the row that moves in the table below:
 `internal/store/database_guard.go` is the database-count guard, and the requirement's two numbers are
 now `internal/store/store.go`'s two `Config` fields. Its `File(s)` cell names what landed and what
-is left, and the sentence is worth reading whole because the row keeps two open halves it did not
-have before — A4's page half, which every other in-progress row shares, and the per-database
-`tuple_size` reading itself, which has no producer in this tree. The store answers whether the
+is left, and the sentence is worth reading whole because it names the one half of the row that
+cannot land: the per-database `tuple_size` reading has no producer in this tree. There was a
+second half named here once — A4's page half — and it was wrong to name it, because a page
+draws a number and nothing publishes this one; the row now says so rather than leaving a reader
+to look for a chart that has nothing to chart. The store answers whether the
 reading should be served for a cluster; nothing yet writes the reading. That is the same shape
 R5.10's card value had before R5.1 named a carrier for it, and it is the reason the row reads
 `implemented` on the strength of the rule rather than of a chart.
 
+**Where the phase stands, measured rather than asserted, so the next round does not have to
+reconstruct it.** Phase 7 does not turn. It stays 🔄, and the reason is two requirement rows
+rather than a status anyone has to rule on twice: all nine tasks in the table below read `done`,
+and two rows in the R14.8 table do not. Neither of the two is open for a reason a grant or a
+pathspec could close, which is why this is a state rather than a blocker.
+
+- **R5.4 landed at `bc94f0c`**, and its row reads `implemented` on the strength of the rule.
+  What the row does not have is an input: the second threshold governs a per-database
+  `tuple_size` reading nothing in the tree publishes, and `TupleSizeReportable` has no caller
+  outside the package that defines it. There is no page half to land — there is no number.
+- **The page half landed at `cb2f435`**, and it closed R5.1, R5.3, R5.6, R5.7 and R10.10 with
+  it. R5.5's card landed in the same commit and its row did not turn, which is the clearest
+  statement in this file that a landed page and a closed requirement are different events.
+- **R5.5 is open on a source.** Its second clause names S4's `replicationInfo[]` as the
+  topology's source and there is no reader for it anywhere: the replication collector's own
+  field comment says so at `internal/collector/replication.go:140-141` — "there is no
+  replicationInfo reader in the tree to declare" — and the page's `ReplicationInfoEntry` is
+  the interim type its docblock marks as a standing ask, which is why the topology renders
+  from S1's instance list and says so on the card. What the row needs is an S4 reader that
+  decodes the `/pg/status` array into a DTO the API can serve, so the page passes the array
+  instead of defaulting it to empty. The reader is `internal/collector/`'s and the DTO is
+  `internal/api/`'s, so the row spans two pathspecs and neither one closes it alone.
+- **R5.10 is open on a carrier the spec has ruled absent.** Its windowed value landed in
+  `0e58785` and has no read path, and that is the ruling's doing rather than a missing
+  handler: R5.10's own row at `requirements.md:134` rules "the Phase 8 artefact legitimately
+  has no consumer, and this row names no carrier", because R5.1's ruling closed the card to a
+  `SystemGroupView` row and to a fourth DTO field alike. The carrier is R5.1's Phase 7 work
+  to acquire, and when it does, the field and its spec text land in one commit.
+
 Reviewed at `0cced62`, at `7c5000d` for task 8, at `50e25ac` + `b7397e4` for task 6, and at `f950e0c` for the mount. The
-entries below are R14.2's artifacts and A3 wrote all three; the page half is A4's and stayed open through all of them. No
+entries below are R14.2's artifacts and A3 wrote all three. None of the three covers the
+half that landed after them: `cb2f435` drew the page and `bc94f0c` landed R5.4's store
+guard, and neither carries an entry, so this file's R14.2 record stops at the Go half and
+the two open rows are named in the R14.8 table instead. Those two entries are owed, and
+they are owed in the order the policy sets -- review the code, write the entry, then the
+commit that carries both -- not retrofitted around a phase whose status is already fixed. No
 deviation rows in [deviations.md](../deviations.md) carry phase `7`.
 
 ## Owners
 
-A2 (sonnet). This commit is the Coordinator executing A2's charter while the slot is
-vacated (roster §3); the page half stays A4's.
+A2 (sonnet) for the Go half, A4 (sonnet) for the page half. The Go half's four commits
+(`0cced62`, `d72e464`, `50e25ac`, `f950e0c`) were routed through the coordinator while the
+slot was idle, which is what the earlier wording of this section described as "the
+Coordinator executing A2's charter"; the page half was A4's own dispatch at `cb2f435`. The
+vacancy marking §7.2 still carries against A2 is a roster statement, not a phase statement, and
+it has lapsed for A2 generally — `57cae7f` closed Phase 5 — while saying nothing about this
+phase's remaining rows.
 
 ## Task breakdown
 
@@ -55,7 +97,7 @@ vacated (roster §3); the page half stays A4's.
 
 ## Requirement → file → status (R14.8)
 
-The eleven ids the §7.2 row at `requirements.md:416` claims — R5.1–R5.8, R5.10, R9.7,
+The eleven ids the §7.2 row at `requirements.md:420` claims — R5.1–R5.8, R5.10, R9.7,
 R10.10 — rowed once each. R5.2 now reads `validated`: that is the reviewer's word, and the
 evidence behind it is the DTO's ten DB families (`internal/api/dto/system.go:100`) checked
 row-by-row against `testdata/api/system.json` and both checked against the route that serves
@@ -71,7 +113,7 @@ cites beside it.
 | R5.1 | Cloud SQL's summary-card set per cluster: CPU P99\|P50, peak connections, TXID utilization, disk utilization, log errors | `internal/api/system.go:83` serves the aggregate the cards read; the cards themselves are R10.10's page half — `SUMMARY_CARDS` and `summaryCardValue` in `web/src/pages/SystemInsights.tsx`, which this commit un-gates: the card set was in place and what held the row was R10.10's plot. The Log errors card still prints `not configured`, per R5.10's own sentence, until the flag's route lands — A3's S274 stands | **implemented** |
 | R5.2 | The ten DB metric families: transactions, tuples, blocks, temp, deadlocks, backends, sizes, age, WAL, checkpoints | `internal/api/dto/system.go:100`, `testdata/api/system.json` | **validated** |
 | R5.3 | The four OS families (CPU, memory, disk, network) with S7 → `metrics.k8s.io` → degraded-with-a-note sourcing, and never a blank chart without a reason | `internal/api/dto/system.go:100` names the four; `internal/api/system_source.go:103`'s `SystemOSQueries` carries their PromQL and `internal/api/system_source.go:206`'s `Tier` picks the source, so the API half was written while R10.10's page half held the row — this commit's `web/src/components/SystemMetricChart.tsx` now draws the family totals the page's OS tab plots, and the row closes with it | **implemented** |
-| R5.4 | Database-count guard: Cloud SQL's 500-database collapse and its 50-database `tuple_size` floor, adopted as configurable limits | The store half is `internal/store/database_guard.go` — the two thresholds as `Config` fields defaulting to Cloud SQL's numbers, the collapse applied on the write path and again on the read path — with `internal/store/schema.go`'s `dimension_rollup` note on the `*` sentinel the collapsed row carries, and `internal/store/store.go`'s `DatabaseAggregateLimit` / `TupleSizeDatabaseLimit` pair behind them. The page half is still open. The route still carries no threshold — `internal/api/system.go:112`'s `SystemQuery` is the shared `ListQuery`, and the requirement puts the mechanism in the data rather than in the request | **implemented** |
+| R5.4 | Database-count guard: Cloud SQL's 500-database collapse and its 50-database `tuple_size` floor, adopted as configurable limits | The store half is `internal/store/database_guard.go` — the two thresholds as `Config` fields defaulting to Cloud SQL's numbers, the collapse applied on the write path and again on the read path — with `internal/store/schema.go`'s `dimension_rollup` note on the `*` sentinel the collapsed row carries, and `internal/store/store.go`'s `DatabaseAggregateLimit` / `TupleSizeDatabaseLimit` pair behind them. There is no page half to open: the threshold's reading has no producer, and `TupleSizeReportable` has no caller outside `internal/store`. The route still carries no threshold — `internal/api/system.go:112`'s `SystemQuery` is the shared `ListQuery`, and the requirement puts the mechanism in the data rather than in the request | **implemented** |
 | R5.5 | Degenerate paths: an empty replication section on single-instance clusters, topology from S4's `replicationInfo[]` | page half, `web/src/pages/SystemInsights.tsx` — the `ReplicationSection` card and the `replicationView` / `ReplicationRow` / `ReplicationInfoEntry` set beside it, mounted between R5.1's cards and R5.2's tabs where R10.5 puts them. The card renders for all three shapes the fixture offers: the single-instance cluster R5.5's sentence names gets an empty table with the sentence that says why empty is correct there, a multi-instance cluster gets its pods primary-first with an unassigned role rendered as the null glyph, and a cluster with no instances at all gets its own layout rather than R10.13's blank box. The second clause's source is what keeps the row open: S4's `replicationInfo[]` has no DTO yet, so the array is an optional prop the page does not pass and `ReplicationInfoEntry` is the interim type the component's own docblock marks A2's standing ask — the topology renders from S1's instance list and names the missing source instead of inventing one. The page half itself is done — the card renders all three shapes — and this commit closes everything except that clause | **in-progress** — page half landed with A4's commit; only the `replicationInfo[]` source keeps it open |
 | R5.6 | Chart toolbar parity: drag-to-zoom, Download PNG, Download CSV, and the Prometheus/Grafana deep link built from the panel's PromQL | `web/src/components/ChartToolbar.tsx` and `web/src/components/ChartToolbar.test.tsx`, mounted per chart by `web/src/pages/SystemInsights.tsx`'s `GroupChart` — the four controls in one component, the link built from the row's `promql` as R10.10's ruling prescribes. It could not read `implemented` while the page carried no plot: the image PNG and the rows CSV existed only as the component's own inputs. This commit mounts a plot per metric group, so the PNG rasters the plot and the CSV writes the plotted readings; both controls power once the group has a row, and R10.13's sentence is the page's own when it does not | **implemented** |
 | R5.7 | Compare up to 5 instances on one chart, on the R9.3 label contract | `internal/api/dto/system_series.go:112` carries the base set on every series; the chart that consumes it was R10.10's page half — this commit's `systemLines` binds one line per selected instance to a compare slot (slot order from `compareOptions`, so a filter never repaints a survivor) and `web/src/components/SystemMetricChart.tsx` draws the up-to-five plot the toolbar's compare control selects | **implemented** |
