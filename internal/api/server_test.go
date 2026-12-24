@@ -107,6 +107,34 @@ func TestMetricsExposesBuildInfo(t *testing.T) {
 	}
 }
 
+// TestMetricsPrefixRenamesTheBody pins the cmd/pgsi → handler → hub end of
+// R9.2's `metrics.prefix`: Config.MetricsPrefix reaches the exposition through
+// metricsBody's metrics.WithPrefix, so every family is renamed in lockstep —
+// build_info included, which is the family TestMetricsExposesBuildInfo pins at
+// the default and the one a deployment that set the prefix could otherwise
+// leave behind. The empty-string case is the zero value of the field: a server
+// built without it renders the default byte-identically, which is what makes
+// the field safe to leave unset.
+func TestMetricsPrefixRenamesTheBody(t *testing.T) {
+	version.Version = "9.9.9-test"
+	version.Commit = "deadbee"
+	t.Cleanup(func() { version.Version, version.Commit = "dev", "unknown" })
+
+	s := New(Config{Listen: "127.0.0.1:0", MetricsPrefix: "acme_"})
+	body := do(t, s, http.MethodGet, "/metrics").Body.String()
+	if !strings.Contains(body, "# HELP acme_build_info") {
+		t.Errorf("metrics output missing %q; got:\n%s", "# HELP acme_build_info", body)
+	}
+	if strings.Contains(body, "pgsi_") {
+		t.Errorf("metrics output still carries a pgsi_ family under MetricsPrefix=%q:\n%s", "acme_", body)
+	}
+
+	zero := New(Config{Listen: "127.0.0.1:0"})
+	if got, want := do(t, zero, http.MethodGet, "/metrics").Body.String(), metrics.BuildInfo(); got != want {
+		t.Fatalf("zero-value MetricsPrefix body != metrics.BuildInfo():\n%s\n---\n%s", got, want)
+	}
+}
+
 func TestBuildInfoMetricMatchesHandler(t *testing.T) {
 	s := newTestServer(t)
 	if got, want := do(t, s, http.MethodGet, "/metrics").Body.String(), metrics.BuildInfo(); got != want {

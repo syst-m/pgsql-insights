@@ -167,8 +167,8 @@ cites beside it.
   `internal/collector/logs_test.go` (874, new) are the collector and its test;
   `internal/collector/naming.go:721` adds the `log_errors` export row and
   `internal/collector/naming_test.go:186` moves `wantDotless` 51→52 with it;
-  `cmd/pgsi/main.go:193` adds the field, `cmd/pgsi/main.go:469` the flag and
-  `cmd/pgsi/main.go:1361` the `newRegistry` parameter; `cmd/pgsi/config.go:221` rows the flag in
+  `cmd/pgsi/main.go:193` adds the field, `cmd/pgsi/main.go:477` the flag and
+  `cmd/pgsi/main.go:1386` the `newRegistry` parameter; `cmd/pgsi/config.go:221` rows the flag in
   the settings table; `cmd/pgsi/targets.go:100` takes the value in `collectTargets` and
   `cmd/pgsi/targets.go:358`'s `podLogsURL` builds the S10 address;
   `cmd/pgsi/activity_source.go:206`'s `targetResolver` threads the same set. The remaining four
@@ -183,7 +183,7 @@ cites beside it.
   unresolvable (reported, not failed) · 0 ambiguous (failed) · 4 exempt` and `non-md path
   citations (report-only): 967 checked · 0 wrong · 0 ambiguous · 72 unresolvable`. Against the
   requirement at `requirements.md:134`: the flag's value set is `off|pods-log` with `off` the
-  default, which is what `cmd/pgsi/main.go:469` registers and `internal/collector/logs.go:113`'s
+  default, which is what `cmd/pgsi/main.go:477` registers and `internal/collector/logs.go:113`'s
   `ParseLogSource` accepts; the collector is registered only when the flag selects `pods-log`, so
   the requirement's "renders `not configured` rather than `0`" half is satisfied by absence rather
   than by a sentinel value; `internal/collector/logs.go:465`'s `Collect` emits one `Sample` and

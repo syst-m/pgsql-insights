@@ -4,7 +4,7 @@
 // go.mod require testcontainers.
 //
 // requirements.md:306 offers two shapes, "testcontainers or a kind-hosted CNPG",
-// and docs/implementation/phases/phase-2.md:189 records the choice as still
+// and docs/implementation/phases/phase-2.md:242 records the choice as still
 // unmade: "(1) The harness — owed. ... go.mod requires neither, so the file names
 // its servers by environment variables ... instead of starting them". A1's own
 // header says the same from the other side — internal/collector/integration_test.go:27-29

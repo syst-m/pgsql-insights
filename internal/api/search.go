@@ -28,7 +28,7 @@
 // the server knows it per row already, in the row).
 //
 // The precedent for a response type that is not `dto.Envelope[T]` is
-// server.go:815's `VersionResponse`: a body declared beside the handler that
+// server.go:834's `VersionResponse`: a body declared beside the handler that
 // serves it, documented as `api.VersionResponse`, and openapi_schemas.go carries
 // the entry for it in the same table. R8.2's search route needs the same shape
 // for the same reason R8.2's `/active-queries` does (openapi_annotations.go:2310
@@ -108,7 +108,7 @@ const SearchPath = "/api/v1/search"
 // SearchResponse is the body of GET /api/v1/search (R8.2).
 //
 // It is declared beside its handler rather than in internal/api/dto for the
-// reason server.go:815's VersionResponse is: the dto package is A1's pathspec and
+// reason server.go:834's VersionResponse is: the dto package is A1's pathspec and
 // holds one type per *resource*, while this type is one response — and the four
 // types it composes are already in dto and are imported here rather than
 // restated. Each field is exactly the body the matching route serves, so the

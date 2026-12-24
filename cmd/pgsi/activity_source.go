@@ -22,7 +22,7 @@
 // for exactly this shape in the present tense — "the projection from a fleet
 // entry to a collector.Target lives in cmd/pgsi (targets.go's ...)" — and
 // `NewProbePresenceSource`'s second parameter is the same target-resolver func
-// this file's `targets` field is. `cmd/pgsi/main.go:943` builds that closure for
+// this file's `targets` field is. `cmd/pgsi/main.go:968` builds that closure for
 // the extension-presence route; `newActivitySource` below is given an equivalent
 // one for these two routes.
 //
@@ -117,7 +117,7 @@ type activityQueryIDs interface {
 // The nil check is not decoration. Assigning a nil *store.Store to an interface
 // field yields a non-nil interface holding a nil pointer, so a downstream
 // `s.queryIDs == nil` would be false and the call would dereference the nil
-// receiver — the typed-nil trap `cmd/pgsi/main.go:760` names for its own optional
+// receiver — the typed-nil trap `cmd/pgsi/main.go:785` names for its own optional
 // dependencies. Converting here, in the one place that holds both the pointer and
 // the interface, is what lets the field's nilness mean "no store" and nothing else.
 func storeQueryIDs(s *store.Store) activityQueryIDs {
@@ -134,7 +134,7 @@ type activitySource struct {
 	// constructor's first argument and the only field the list route reads.
 	activity *collector.ActivityCollector
 	// opener and sqlCfg are the terminate path's pair, taken from the same values
-	// `cmd/pgsi/main.go:704`'s `newSQLOpener` call and its `collector.SQLConfig`
+	// `cmd/pgsi/main.go:729`'s `newSQLOpener` call and its `collector.SQLConfig`
 	// literal already pass to every SQL collector, so the process has one answer
 	// to "who do we connect as and with what timeout" rather than one per route.
 	opener collector.SQLOpener
@@ -147,7 +147,7 @@ type activitySource struct {
 	// file's behaviour be tested without a cluster.
 	//
 	// It is called per request rather than snapshotted, which is the rule
-	// `cmd/pgsi/main.go:942` states for its own closure: "a cluster that appears
+	// `cmd/pgsi/main.go:967` states for its own closure: "a cluster that appears
 	// mid-round has to be resolvable by this route in the same round it becomes
 	// collectable".
 	targets func(namespace, cluster string) (collector.Target, bool)
@@ -171,7 +171,7 @@ type activitySource struct {
 // the activity collector (the nil-opener shape `newRegistry`'s gate produces)
 // leaves both fields unassigned and each api accessor hands back its documented
 // empty source — which is the correct answer for a pooler-only process and the
-// same shape the seven store-backed source assignments at `cmd/pgsi/main.go:909`
+// same shape the seven store-backed source assignments at `cmd/pgsi/main.go:934`
 // give for their own memory-profile nils.
 func newActivitySource(
 	activity *collector.ActivityCollector,
@@ -195,7 +195,7 @@ func newActivitySource(
 // It exists as a function rather than an inline literal at the call site because
 // there are now two of these closures in the package and they must not drift:
 // `cmd/pgsi/main.go`'s extension-presence source gets one built over the same
-// `collectTargets(disc.Inventory(), apiBase, logSource)` call (`cmd/pgsi/main.go:942`), and this one
+// `collectTargets(disc.Inventory(), apiBase, logSource)` call (`cmd/pgsi/main.go:967`), and this one
 // serves the two session routes and R4.3's wait-events route. Two literals over
 // the same expression is where one gets updated and the other does not.
 //
@@ -285,7 +285,7 @@ func (s *activitySource) ActiveQueries(ctx context.Context, namespace, cluster s
 // resolveFingerprints is R4.7's join for one request: the fingerprints of every
 // queryid in a session set, or nil when this process has no store to ask.
 //
-// The nil branch is the memory store profile. `cmd/pgsi/main.go:1263`'s openSink
+// The nil branch is the memory store profile. `cmd/pgsi/main.go:1288`'s openSink
 // returns a sinkBundle with a nil *store.Store there, storeQueryIDs turns that
 // into a nil interface, and the answer here is a nil map — which every projection
 // below indexes without a guard, because indexing a nil map is legal Go and yields

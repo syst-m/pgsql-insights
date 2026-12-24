@@ -26,7 +26,7 @@ Measured `2026-11-28T11:14:37Z` · gate `rc=1` · by A5 · classification: `exis
 ## 1. Current state (measured)
 
 ```
-R2.8   in-progress  36d6687:docs/implementation/phases/phase-2.md:178  code 15  first e4b9abb660d4@2026-11-25T11:48:25Z  latest 4360e217798f@2026-11-22T16:15:34Z  doc 27  first 189093a6582e@2026-11-28T01:18:38Z  cites 0  consistent
+R2.8   in-progress  36d6687:docs/implementation/phases/phase-2.md:227  code 15  first e4b9abb660d4@2026-11-25T11:48:25Z  latest 4360e217798f@2026-11-22T16:15:34Z  doc 27  first 189093a6582e@2026-11-28T01:18:38Z  cites 0  consistent
 ```
 
 The row is `in-progress`, not `implemented`, so there is no "the row already says done, say so

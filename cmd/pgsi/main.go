@@ -267,6 +267,14 @@ type serveFlags struct {
 	// field needs no normalisation to express it.
 	allowAnalyzeWrite *bool
 
+	// R9.2's --metrics-prefix: the configurable half of "Prefix all exported
+	// metrics `pgsi_` (configurable `metrics.prefix`)". Its own alignment group
+	// for the same reason the blocks above it have one: a 13-character name
+	// joining the actions/cluster/dryRun run below would not re-pad it — but
+	// joining allowAnalyzeWrite's would — and the pattern this struct already
+	// follows is one group per requirement block.
+	metricsPrefix *string
+
 	// R12.8's --allow-actions (`requirements.md:477`) and R3.15's --cluster and
 	// --dry-run (`requirements.md:322`). All three are declared here rather than in
 	// a per-command FlagSet because newServeFlags is the one place this binary
@@ -539,6 +547,23 @@ func newServeFlags(pre prescan) *serveFlags {
 	sf.allowAnalyzeWrite = fs.Bool("allow-analyze-write", false,
 		"run EXPLAIN ANALYZE on non-SELECT statements (R3.10): off by default, so an explicit analyze request is limited to SELECTs")
 
+	// --- R9.2 metrics prefix ---------------------------------------------------
+	// R9.2's configurable half: "Prefix all exported metrics `pgsi_`
+	// (configurable `metrics.prefix`)". The option's home is internal/metrics's
+	// Hub.prefix — set through metrics.WithPrefix and read by every render — and
+	// this line is the one the hub's own docblock names as missing: "R11.8's
+	// flag table in cmd/pgsi (A1's) declares no --metrics-prefix row yet"
+	// (internal/metrics/metrics.go's prefix note). The default is
+	// collector.DefaultPrefix, the value R9.2 names, so a bare `pgsi serve`
+	// renders byte-identically to what it rendered before the flag existed; an
+	// explicit empty value takes the hub's own empty-to-default path. R11.8's
+	// chain makes the value settable from all three layers — this flag,
+	// PGSI_METRICS_PREFIX, and the ConfigMap's metricsPrefix key — and
+	// api.Config.MetricsPrefix is the field runServe threads it into, where
+	// metricsBody hands it to the hub.
+	sf.metricsPrefix = fs.String("metrics-prefix", collector.DefaultPrefix,
+		"prefix on every exported metrics family (R9.2); empty selects pgsi_")
+
 	// --- R12.8 action gate, R3.15 enablement ---------------------------------
 	// The default is the empty string, which parseAllowActions reads as the empty
 	// action set — `requirements.md:477`'s "off by default so a read-only product
@@ -653,7 +678,7 @@ func runServe(args []string) int {
 		return 2
 	}
 
-	cfg := api.Config{Listen: *sf.listen, ShutdownTimeout: *sf.shutdown, ServeUI: sf.serveUI, Auth: authz, Log: log, Actions: actions, AllowAnalyzeWrite: *sf.allowAnalyzeWrite, System: sourcedSystem(*sf.prometheusURL, *sf.metricsAPIURL), SystemMetric: sourcedSystem(*sf.prometheusURL, *sf.metricsAPIURL)}
+	cfg := api.Config{Listen: *sf.listen, ShutdownTimeout: *sf.shutdown, ServeUI: sf.serveUI, Auth: authz, Log: log, Actions: actions, AllowAnalyzeWrite: *sf.allowAnalyzeWrite, MetricsPrefix: *sf.metricsPrefix, System: sourcedSystem(*sf.prometheusURL, *sf.metricsAPIURL), SystemMetric: sourcedSystem(*sf.prometheusURL, *sf.metricsAPIURL)}
 
 	// --- CORS (R8.9) -----------------------------------------------------
 	// An empty allow-list leaves cfg.CORS nil, which cors.go treats as "no CORS
@@ -825,7 +850,7 @@ func runServe(args []string) int {
 		//
 		// api.Config declares both fields (`internal/api/server.go:228`,
 		// `internal/api/server.go:244`) and A2 mounted both routes, but the
-		// construction at `cmd/pgsi/main.go:616` assigned six fields and neither of
+		// construction at `cmd/pgsi/main.go:641` assigned six fields and neither of
 		// those two, so each route fell back to its empty default and answered a
 		// valid-but-empty payload. The reason no test, probe or page noticed is the
 		// one the row gives: an empty 200 looks like a quiet cluster.
@@ -1330,7 +1355,7 @@ func openStoreFile(path string, cfg store.Config) (sinkBundle, error) {
 		databases: st, users: st, clientAddresses: st, events: st, queryPlans: st,
 		// store is set here for the reason the field's docblock gives: it is the
 		// one member of the bundle that is the concrete *store.Store rather than a
-		// narrower interface over it, and runRetention's gate (main.go:978) reads
+		// narrower interface over it, and runRetention's gate (main.go:1003) reads
 		// it. Omitting it left that gate false for both profiles, so the SQLite
 		// retention loop the comment above it announces never ran — the bug the
 		// gate was written to fix stayed live. sink_bundle_test.go is what caught

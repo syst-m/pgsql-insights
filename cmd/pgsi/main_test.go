@@ -58,7 +58,7 @@ func TestNewRegistryShapes(t *testing.T) {
 	// NewInventoryCollector take a fetch func, not an SQLOpener
 	// (internal/collector/events.go:154, inventory.go's ClusterStatusFetch), and
 	// kc.GetDirect is the production implementation for all three, exactly as
-	// main.go:1292-1294 promises for the S5 one; the delta is still "what needs an opener".
+	// main.go:1317-1319 promises for the S5 one; the delta is still "what needs an opener".
 	wantNoOpener := []string{collector.CollectorInventory, collector.CollectorK8sEvents, collector.CollectorPooler}
 
 	wantSQL := []string{
@@ -420,6 +420,46 @@ func TestAllowAnalyzeWriteFlag(t *testing.T) {
 	}
 	if !*sf2.allowAnalyzeWrite {
 		t.Error("--allow-analyze-write=true did not parse to true")
+	}
+}
+
+// TestMetricsPrefixFlag pins R9.2's flag half: the configurable `metrics.prefix`
+// the requirement names. Three cases, because the flag's contract has three
+// ends. The default is collector.DefaultPrefix rather than the empty string —
+// the value R9.2 names is spelled once, in the constant that names it for the
+// collector package, and a second copy here would be the R16.8 class. An
+// explicit value parses through. And an explicit empty value is accepted rather
+// than rejected: the hub maps empty to its own default, so a chart or operator
+// that writes `--metrics-prefix=` gets the documented default instead of a
+// startup error for a value that means something.
+func TestMetricsPrefixFlag(t *testing.T) {
+	sf := newServeFlags(prescan{})
+	if err := sf.Parse(nil); err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if sf.metricsPrefix == nil {
+		t.Fatal("metricsPrefix = nil, want a *string set by newServeFlags")
+	}
+	if *sf.metricsPrefix != collector.DefaultPrefix {
+		t.Errorf("--metrics-prefix defaults to %q, want collector.DefaultPrefix's %q",
+			*sf.metricsPrefix, collector.DefaultPrefix)
+	}
+
+	sf2 := newServeFlags(prescan{})
+	if err := sf2.Parse([]string{"--metrics-prefix=acme_"}); err != nil {
+		t.Fatalf("Parse(--metrics-prefix=acme_): %v", err)
+	}
+	if *sf2.metricsPrefix != "acme_" {
+		t.Errorf("--metrics-prefix = %q, want %q", *sf2.metricsPrefix, "acme_")
+	}
+
+	sf3 := newServeFlags(prescan{})
+	if err := sf3.Parse([]string{"--metrics-prefix="}); err != nil {
+		t.Fatalf("Parse(--metrics-prefix=): %v", err)
+	}
+	if *sf3.metricsPrefix != "" {
+		t.Errorf("--metrics-prefix= parsed to %q, want the empty string the hub maps to its default",
+			*sf3.metricsPrefix)
 	}
 }
 

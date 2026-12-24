@@ -133,7 +133,7 @@ func TestPlanConfigValidAndDefaults(t *testing.T) {
 
 	// AllowAnalyzeWrite round-trips unchanged in both directions, which is the
 	// whole of withDefaults' contract for it: unlike PlansPerMinute there is no
-	// default to resolve, because the flag's own default (cmd/pgsi/main.go:539) is
+	// default to resolve, because the flag's own default (cmd/pgsi/main.go:547) is
 	// false and false is also R3.10's answer — "only for `SELECT`s unless
 	// --allow-analyze-write=true". A withDefaults that OR'd the field to true
 	// would make the collector analyze writes on a deployment that never asked.

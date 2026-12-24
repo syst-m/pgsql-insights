@@ -190,7 +190,7 @@ type Config struct {
 	// per interface is what lets it — the reason QueryDetail and QueryPlans are
 	// separate fields too.
 	//
-	// `cmd/pgsi/main.go:928` assigns it — `api.NewProbePresenceSource(pr, …)`, the
+	// `cmd/pgsi/main.go:953` assigns it — `api.NewProbePresenceSource(pr, …)`, the
 	// producer that turns the collector's published samples into
 	// `dto.ExtensionPresenceView` rows. The field used to be the seam with nothing
 	// on the other side of it, and wiring cmd/pgsi's assignment was described as
@@ -209,7 +209,7 @@ type Config struct {
 	// It is a separate field from Queries because R8.2 has two routes here and
 	// QueryDetailSource is a separate interface, so a store can serve the list
 	// before the detail (and A5's Phase 3 store, now assigned at
-	// `cmd/pgsi/main.go:891`, assigns both without either route being stubbed).
+	// `cmd/pgsi/main.go:916`, assigns both without either route being stubbed).
 	QueryDetail QueryDetailSource
 
 	// QueryPlans is R3.10's plan samples (GET /api/v1/insights/queries/
@@ -218,7 +218,7 @@ type Config struct {
 	// for keyed routes and the one Queries does not: a list with no store behind
 	// it can answer 200 with an empty page, a question that names a row cannot.
 	// The route is registered because R14.7 requires a documented route to answer,
-	// and since `cmd/pgsi/main.go:925` assigned it (A5's `74c0cd7`) it does: 200
+	// and since `cmd/pgsi/main.go:950` assigned it (A5's `74c0cd7`) it does: 200
 	// with `data: []` for a zero-sample row, 404 only for an unseen triple.
 	//
 	// It is a separate field from QueryDetail because R8.2 counts the two routes
@@ -391,7 +391,7 @@ type Config struct {
 	// route in the twenty-route catalogue this package had left to wire. The store
 	// method it reads from exists now — 987e8cc's `func (s *Store) Events`
 	// (internal/store/events.go:195, asserted at internal/store/events.go:97) — and
-	// cmd/pgsi/main.go:620's api.Config literal does not assign it yet, so the binary
+	// cmd/pgsi/main.go:645's api.Config literal does not assign it yet, so the binary
 	// answers this route from emptyEventsSource until that one line lands. The field
 	// is an interface so that wiring is a cmd/pgsi edit and not a handler change,
 	// the reason tags.go:31-46 gives for its own source field and events.go's does.
@@ -515,6 +515,25 @@ type Config struct {
 	// TestNewAcceptsTypedNilPerQuery below covers both from this side, in one New
 	// call, because both fields are on the same Config.
 	StoreSize metrics.StoreSizer
+
+	// MetricsPrefix is R9.2's `metrics.prefix`, the configurable half of "Prefix
+	// all exported metrics `pgsi_`". It is a plain string, and unlike every
+	// family field above it renames the families rather than feeding one:
+	// metricsBody passes it to the hub through metrics.WithPrefix, which every
+	// render reads through Hub.Prefix — so a configured value renames all eight
+	// of R9.8's families and the two catalogue ones in lockstep, and build_info
+	// cannot become the one family a deployment with metrics.prefix cannot
+	// reach.
+	//
+	// The zero value is the requirement's own default, which is why it needs no
+	// normalisation in New the way the family fields above do: the hub maps an
+	// empty prefix to collector.DefaultPrefix itself, so a server built by
+	// api.New with the field unset renders exactly what a server configured
+	// with `pgsi_` renders. In `pgsi serve` the field is filled from
+	// --metrics-prefix (cmd/pgsi/main.go's newServeFlags), and R11.8's chain
+	// makes the same value settable from PGSI_METRICS_PREFIX and the
+	// ConfigMap's metricsPrefix key.
+	MetricsPrefix string
 
 	// Fleet is the inventory /api/v1/clusters serves (R8.2) and, through
 	// Readiness below, the thing /readyz reports on. In `pgsi serve` it is the
@@ -1005,6 +1024,11 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 // so threading it neither gains nor loses anything for R9.8's own set.
 func (s *Server) metricsBody(ctx context.Context) string {
 	return metrics.New(s.metrics, s.cfg.Scheduler.Up(),
+		// R9.2's configurable prefix, ahead of the families it renames: the
+		// hub applies it at render time, so an unset field renders the
+		// requirement's own `pgsi_` default byte-identically and a configured
+		// one renames every family below in lockstep.
+		metrics.WithPrefix(s.cfg.MetricsPrefix),
 		metrics.WithPerQuery(s.cfg.PerQueryMetrics),
 		metrics.WithTags(s.cfg.TagMetrics),
 		metrics.WithHTTPRequests(s.cfg.HTTPMetrics),

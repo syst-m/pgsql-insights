@@ -14,8 +14,8 @@ quotes the rev it measured (`ef9aa93`), not the commit it lands in.
 ## Measured before → after
 
 ```
-before  ef9aa93  R2.7    in-progress  docs/implementation/phases/phase-2.md:177  code 18  first e4b9abb660d4@2026-11-25T11:48:25Z  latest 4360e217798f@2026-11-22T16:15:34Z  doc 30  first 189093a6582e@2026-11-28T01:18:38Z  cites 5   consistent
-after   ccfd04e  R2.7    implemented  docs/implementation/phases/phase-2.md:177  code 19  first 194aaa9a4aba@2026-11-28T02:26:31Z  latest 4360e217798f@2026-11-22T16:15:34Z  doc 31  first 194aaa9a4aba@2026-11-28T02:26:31Z  cites 10  consistent
+before  ef9aa93  R2.7    in-progress  docs/implementation/phases/phase-2.md:226  code 18  first e4b9abb660d4@2026-11-25T11:48:25Z  latest 4360e217798f@2026-11-22T16:15:34Z  doc 30  first 189093a6582e@2026-11-28T01:18:38Z  cites 5   consistent
+after   ccfd04e  R2.7    implemented  docs/implementation/phases/phase-2.md:226  code 19  first 194aaa9a4aba@2026-11-28T02:26:31Z  latest 4360e217798f@2026-11-22T16:15:34Z  doc 31  first 194aaa9a4aba@2026-11-28T02:26:31Z  cites 10  consistent
 
 before  ef9aa93  R13.1   in-progress  docs/implementation/phases/phase-2.md:171  code 26  first e4b9abb660d4@2026-11-25T11:48:25Z  latest db4f237b4b9e@2026-11-20T18:55:06Z  doc 42  first 189093a6582e@2026-11-28T01:18:38Z  cites 0   consistent
 after   ccfd04e  R13.1   implemented  docs/implementation/phases/phase-2.md:171  code 27  first 194aaa9a4aba@2026-11-28T02:26:31Z  latest db4f237b4b9e@2026-11-20T18:55:06Z  doc 44  first ccfd04eb7c23@2026-11-28T02:54:37Z  cites 0   consistent
@@ -43,8 +43,8 @@ without line numbers, and the new cell's numbers (`23`, `40`, `10`) are measurem
 | `cmd/pgsi/main_test.go` | 6 / 6 | — | the six `newRegistry(...)` call sites gain the trailing `collector.SQLConfig{}` argument |
 | `cmd/pgsi/budget_test.go` | 181 / 0 | — | `TestSQLConfigThreadsToTheOpener` (R2.7) and `TestPollCostBudget` (R13.1), with the `r131RoundTripBudget = 40` and `wantWireCollectors = 10` constants |
 | `docs/implementation/phases/phase-2-proposal-r2.7-r13.1.md` | 94 / 0 | 8 / 7 | the proposal; then its four ambiguous d-id mentions spelled out as `§4-D20`/`§5-D20` (that number is defined by both the §4 decisions log and the §5 deviations table, so an unqualified mention of it is ambiguous outside the two tables) and two off-by-one `pgxopener.go` cites corrected (:439 → :440, :449 → :450) |
-| `docs/implementation/phases/phase-2.md` | — | 3 / 3 | rows :171 (R13.1) and :177 (R2.7) rewritten to `**implemented**`; row :36's cmd/pgsi/main.go:587 retargeted to :610 |
-| `docs/implementation/phases/phase-3.md` | — | 1 / 1 | A5's R9.5 row (:89): the three `cmd/pgsi/main.go` cites `194aaa9` shifted are retargeted (:757 → :780, :579 → :602, :736 → :759) and the `(was cmd/pgsi/main.go:362)` exhibit is revved to `d221e4f:cmd/pgsi/main.go:362` |
+| `docs/implementation/phases/phase-2.md` | — | 3 / 3 | rows :171 (R13.1) and :177 (R2.7) rewritten to `**implemented**`; row :36's cmd/pgsi/main.go:612 retargeted to :610 |
+| `docs/implementation/phases/phase-3.md` | — | 1 / 1 | A5's R9.5 row (:89): the three `cmd/pgsi/main.go` cites `194aaa9` shifted are retargeted (:757 → :780, :579 → :602, :736 → :759) and the `(was cmd/pgsi/main.go:370)` exhibit is revved to `d221e4f:cmd/pgsi/main.go:362` |
 | `docs/implementation/phases/phase-2-record-r2.7-r13.1.md` | — | — | this record, in its own commit `696bb85` (amended once to spell its d-id mentions in the section-qualified form the gate requires outside the two D tables) |
 
 ## Verification

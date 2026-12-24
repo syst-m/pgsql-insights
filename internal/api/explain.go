@@ -43,8 +43,8 @@
 // # The gate, and the one fact the request cannot carry
 //
 // R3.10 splits the rule in two and the repo splits it the same way: `?analyze` is
-// the request's half (server.go:547) and `Config.AllowAnalyzeWrite`
-// (server.go:130-152, A1's `2b8cf35`) is the process's. server.go:547 used to
+// the request's half (server.go:566) and `Config.AllowAnalyzeWrite`
+// (server.go:130-152, A1's `2b8cf35`) is the process's. server.go:566 used to
 // rule that "the handler refuses analyze=true on a non-SELECT while that flag is
 // false"; A3's S403 deleted that design and made both halves parameters of Explain.
 //
@@ -70,7 +70,7 @@
 //
 // The flag is load-bearing in the last row and only there, and since A3's S403 it is
 // load-bearing inside the source rather than in this switch: the handler passes
-// s.cfg.AllowAnalyzeWrite to Explain (server.go:557) and the source folds it
+// s.cfg.AllowAnalyzeWrite to Explain (server.go:576) and the source folds it
 // into the answer it returns. A source answering `ErrNotSelect` while the flag
 // is true has refused something the process permits, and it still maps to 403
 // rather than to a silent 200 whose `method` contradicts the request — which is

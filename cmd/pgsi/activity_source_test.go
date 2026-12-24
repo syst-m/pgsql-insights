@@ -214,7 +214,7 @@ func TestActivitySourceActiveQueriesReturnsTheCollectorsRows(t *testing.T) {
 	// The wired server: what `cmd/pgsi/main.go` now builds.
 	after := newTestServer(t, api.Config{ActiveQueries: src})
 	// The unwired server: api.Config{} with neither field assigned — the exact
-	// state `cmd/pgsi/main.go:616`'s six-field literal left behind, and the reason
+	// state `cmd/pgsi/main.go:641`'s six-field literal left behind, and the reason
 	// both routes fell back to their empty defaults.
 	before := newTestServer(t, api.Config{})
 

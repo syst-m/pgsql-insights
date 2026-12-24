@@ -719,7 +719,7 @@ RID_ONLY = re.compile(r"^R\d+(?:\.\d+)?$")
 # regex then over-corrected one cite in the other direction -- `docs/reviews/finding-index.md:364`'s
 # `internal/kube/client.go:300` sits *inside* a parenthetical, and cutting the nested
 # `(kc.GetDirect, ...)` out of the quoted call expression left the bare
-# `collector.NewEventsCollector`, a string that belongs to the earlier `cmd/pgsi/main.go:1330` -- so
+# `collector.NewEventsCollector`, a string that belongs to the earlier `cmd/pgsi/main.go:1355` -- so
 # the parens come out only where they are not inside a quoted string.
 def _adj_source(line, start):
     """The text CLAIM_ADJ may read as the claim of the cite that starts at `start`.
@@ -769,7 +769,7 @@ CONTENT_EXEMPT = {
         "the spec's metric-name template `system.<metric>` has no single site in the catalogue: :60 "
         "declares `FamilySystem = \"system\"`, the family half of the template, and the metric names "
         "are assembled per metric from it",
-    # The nine rows below are cites in files this slot does not own -- the roster doc, the phase
+    # The eight rows below are cites in files this slot does not own -- the roster doc, the phase
     # records, the deviations mirror -- so they are exempted here rather than retargeted, and each
     # reason names the line the cite should carry so the owner's fix deletes the row.
     ("IMPLEMENTATION.md", "internal/api/dto/queries.go", "235-235"):
@@ -781,9 +781,9 @@ CONTENT_EXEMPT = {
     ("docs/agents.md", "scripts/check-parity-matrix.py", "271-277"):
         "the roster doc cites `tracked_files()` at a range that is now the body of another function "
         "(`:271` is `try:`); the declaration is `def tracked_files(root):` at :262",
-    ("docs/implementation/phases/phase-2.md", "cmd/pgsi/main.go", "1313-1313"):
-        ":1313 is `// SQLConfig.withDefaults: correct defaults, unreachable by config, which is`; the "
-        "cited `newRegistry` is declared at :1324",
+    # Deleted with the Phase 2 completion: the row ("docs/implementation/phases/phase-2.md",
+    # "cmd/pgsi/main.go", "1313-1313"), whose cite that file's rewrite removed -- an orphan key
+    # fails S257's rule. Three lines rather than one: the cites below name lines of this file.
     ("docs/implementation/phases/phase-2.md", "internal/collector/events_test.go", "164-164"):
         ":164 is `// the old one silently passed.`; the cited `SourceK8sEvents` is at :113 "
         "(`Source:    SourceK8sEvents,`) and nowhere near :164",

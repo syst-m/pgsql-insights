@@ -271,7 +271,7 @@ func TestQueryDetailBodyCarriesTheListRow(t *testing.T) {
 }
 
 func TestQueryDetailEmptySourceIsNotFound(t *testing.T) {
-	// The default source's answer, which `cmd/pgsi/main.go:891` ended as the only
+	// The default source's answer, which `cmd/pgsi/main.go:916` ended as the only
 	// one: 404, not 200-with-an-empty-object and not 503. The body must name the
 	// triple it looked for, because "no row for that fingerprint" without the
 	// fingerprint is an error a client cannot act on.

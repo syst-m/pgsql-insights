@@ -333,15 +333,15 @@ Two things an adopter should be able to read off this table:
 was **One series, today.** — `pgsi_build_info{version,commit}` alone (R11.3), the
 Phase 1a handler's own string, scoped by its header comment to *"pgsi_build_info only
 (R11.3; the full R9.2 catalogue lands in Phase 2)"*. That comment now reads *"the R9.8
-hub (internal/metrics/)"*; the route is `internal/api/server.go:813`, its handler is
-`internal/api/server.go:978`, and what is written there (`internal/api/server.go:981`)
+hub (internal/metrics/)"*; the route is `internal/api/server.go:832`, its handler is
+`internal/api/server.go:997`, and what is written there (`internal/api/server.go:1000`)
 is `s.metricsBody(r.Context())` — the hub's body, which
 `internal/metrics/metrics.go:438` composes from the eight families it lists at
 `internal/metrics/metrics.go:13`. R9.12's `pgsi_up`, filed under Phase 2 by §7's WBS, renders.
 
 The bill is §1's 24 280, not the eight: the self-family is ~120 of the 6 020 per
-cluster, and the catalogue families mounted beside them — `internal/api/server.go:1008`
-(R9.5) and `internal/api/server.go:1009` (R9.6) — are the 200 and the
+cluster, and the catalogue families mounted beside them — `internal/api/server.go:1032`
+(R9.5) and `internal/api/server.go:1033` (R9.6) — are the 200 and the
 `tags × databases`. R13.4's script (`271b7bb`) computes from §5's table and the fixture
 rather than scraping, so it converts nothing here: the measured half of R9.10's ask is
 a scrape of a running pod, which is what this endpoint is now shaped to answer.

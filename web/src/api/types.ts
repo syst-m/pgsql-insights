@@ -925,7 +925,7 @@ export interface ActiveQueriesResponse {
 /** The body of `POST /api/v1/sessions/{pid}/terminate`. Mirrors
  *  `dto.TerminateResponse` (sessions.go:302), which is the third of the three
  *  named non-generic bodies the dto's "WHY NOT AN ENVELOPE" paragraph counts —
- *  `api.VersionResponse` (server.go:646), `ActiveQueriesResponse` (:236) and
+ *  `api.VersionResponse` (server.go:665), `ActiveQueriesResponse` (:236) and
  *  this one, with a different reason on each. This file mirrors two of the
  *  three: `ActiveQueriesResponse` above and this. `VersionResponse` has no TS
  *  type here because nothing in `web/` calls `/version` yet — the same reason

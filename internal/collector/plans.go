@@ -171,19 +171,19 @@ type PlanConfig struct {
 	// AllowAnalyzeWrite is R3.10's `--allow-analyze-write` as the spec words it:
 	// EXPLAIN ANALYZE runs "only for `SELECT`s unless
 	// `--allow-analyze-write=true`". False — the shipped default, and the flag's
-	// default at cmd/pgsi/main.go:539 — limits the automatic ANALYZE to SELECTs;
+	// default at cmd/pgsi/main.go:547 — limits the automatic ANALYZE to SELECTs;
 	// true lets every explainable statement the round captures be analyzed.
 	//
 	// It is a field on the sampler's config and not a second flag because the flag
 	// already exists: 2b8cf35 added --allow-analyze-write and cmd/pgsi threads it
-	// into api.Config (main.go:656) for R8.2's /explain route, and G5's defect was
+	// into api.Config (main.go:681) for R8.2's /explain route, and G5's defect was
 	// that the collector half of the same sentence had nothing to read. A
 	// deployment that sets the flag for the route and not for the collector gets
 	// two answers to one spec sentence, which is R16.8's contract-exists-twice
 	// shape; threading the one value here is the fix.
 	//
 	// The value is a plain bool rather than a *bool because the flag's own answer
-	// is a bool with a false default (main.go:539), and false is the correct zero:
+	// is a bool with a false default (main.go:547), and false is the correct zero:
 	// unlike PlansPerMinute, where zero means "unset, use 5", zero here means "off"
 	// and is the value the spec defaults to, so there is no third state to encode.
 	AllowAnalyzeWrite bool

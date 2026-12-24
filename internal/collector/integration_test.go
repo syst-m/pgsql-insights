@@ -1,7 +1,7 @@
 //go:build integration
 
 // integration_test.go is R16.2's second and third artifacts in one file: the
-// `//go:build integration` tag that docs/implementation/phases/phase-2.md:189
+// `//go:build integration` tag that docs/implementation/phases/phase-2.md:266
 // records no tracked .go file carries, and the tests that tag exists to carry.
 //
 // Why the tag is itself an artifact rather than a formality. The repo's test entry
@@ -22,7 +22,7 @@
 // for internal/api. The external package is also the honest vantage here: the test
 // reaches the collectors through their exported constructors and reaches the
 // server through another package's exported opener, which is the way cmd/pgsi does
-// it (cmd/pgsi/main.go:1354-1363).
+// it (cmd/pgsi/main.go:1379-1388).
 //
 // What this file deliberately does not contain is artifact (1), the harness.
 // requirements.md:306 offers "testcontainers or a kind-hosted CNPG" and go.mod
@@ -300,20 +300,25 @@ type integrationCollector struct {
 
 // matrixSQLCollectors builds the nine matrix-backed SQL collectors on one opener.
 //
-// The set is nine of the ten builds at cmd/pgsi/main.go:1354-1363. The tenth,
-// pooler-clients, is excluded and the reason is its query:
+// The set is nine of the twelve builds at cmd/pgsi/main.go:1499-1510. The tenth
+// and two more are excluded. Pooler-clients comes first and the reason is its
+// query:
 // pooler_clients.go:63's showClientsQuery is `SHOW CLIENTS`, which
 // pooler_clients.go:47-49 documents as "a literal and not a Project() result" —
 // pgbouncer's admin command, with no FROM clause and no column set, so it is not
 // version-branched at all. R16.2 asks for "the SQL collectors … asserting the
 // version-branched SQL actually executes"; running that query against a Postgres
-// answers a question about pgbouncer on a server that is not pgbouncer. The row at
-// docs/implementation/phases/phase-2.md:189 counts it among the ten, and this file
+// answers a question about pgbouncer on a server that is not pgbouncer. The
+// sequences and xmin pair came after: `850ff5d` ported them into the registry on
+// 2026-12-01 and nothing extended this file when it landed, so they ride in the
+// registry's count but not in this set. The row at
+// docs/implementation/phases/phase-2.md:266 counts the twelve — it counted ten
+// when the cite read 189 — and this file
 // covers the nine whose SQL the matrix branches and names the tenth's reason
 // rather than dropping it silently.
 //
 // The statement collector is built without its plan sampler
-// (statements.go:927's WithPlanSampler, which cmd/pgsi/main.go:1362 does add):
+// (statements.go:927's WithPlanSampler, which cmd/pgsi/main.go:1508 does add):
 // statements.go:926 states that a collector built without one "captures no plans
 // and issues no extra queries", so the round here is the SQL the requirement asks
 // about and nothing else.
@@ -350,7 +355,7 @@ func matrixSQLCollectors(opener collector.SQLOpener) []integrationCollector {
 }
 
 // TestIntegrationCollectorsRun is the row's "(3) The tests. One per SQL collector
-// against each of the two majors" (docs/implementation/phases/phase-2.md:189):
+// against each of the two majors" (docs/implementation/phases/phase-2.md:266):
 // each collector is built the way cmd/pgsi builds it — on the production opener —
 // and asked to run one round.
 //

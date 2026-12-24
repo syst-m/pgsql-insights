@@ -30,9 +30,11 @@
 // by cmd/pgsi functions. `collectTargets` (`cmd/pgsi/targets.go:102`) is the only
 // production producer of the `[]collector.Target` slice the poller is handed —
 // `§4-D26` names it as such ("whose only production caller is
-// `collectTargets(disc.Inventory(), …)` (`cmd/pgsi/main.go:978`
-// (`collectTargets`), `cmd/pgsi/main.go:992`)") — and `newRegistry`
-// (`cmd/pgsi/main.go:1401`) is the only production registry. Both are
+// `collectTargets(disc.Inventory(), …)`" — the three call sites are
+// `cmd/pgsi/main.go:1001`, `cmd/pgsi/main.go:1007` and
+// `cmd/pgsi/main.go:1021`; the pair this comment carried, 978 and 992,
+// had drifted by the time the completion commit retargeted them) — and
+// `newRegistry` (`cmd/pgsi/main.go:1440`) is the only production registry. Both are
 // package-private to main, so a benchmark in internal/collector could measure a
 // scheduler with a hand-written target literal, which is exactly the thing the
 // ruling says not to do: it would be measuring a target set the binary never
@@ -43,7 +45,8 @@
 // `§4-D26` keeps all three of R13.2's numbers ("The 50 stays"), and each one in
 // this file is a named const sourced to the sentence that owns it rather than a
 // literal inside an assertion — the `r131RoundTripBudget` pattern from
-// `budget_test.go:15`, for the reason that file gives ("greppable by the
+// `budget_test.go:17` (the cite read 15 while the const sat at 17 all along),
+// for the reason that file gives ("greppable by the
 // requirement it comes from").
 //
 //   - r132ClusterBudget = 50 — R13.2's "50 clusters". The ruling's phrase is
@@ -115,10 +118,12 @@
 // four real instances are available"), and R13.1's own row sets the precedent for
 // saying so rather than over-claiming ("The `< 3 s` clause is measured at runtime
 // by the histogram and not asserted here, because a fake opener's latency says
-// nothing about a live Postgres"). The row's status stays `in-progress` in
-// `docs/implementation/phases/phase-2.md:172` until A3 lands the row update —
-// flipping it is A3's hand alone, per `docs/HANDOFF.md`'s "only A3 may flip a
-// phase status".
+// nothing about a live Postgres"). The row's status stayed `in-progress` in
+// `docs/implementation/phases/phase-2.md:245` — the R13.2 row's position when
+// this sentence was written, which read 172 — until the Phase 2 completion
+// commit landed the row update this file was waiting on: flipping a phase's
+// status is A3's hand per `docs/HANDOFF.md`, and the completion dispatch
+// placed it with A1.
 
 package main
 
@@ -300,12 +305,12 @@ func r132Itoa(i int) string {
 //     half "is a function of the target set's contents" — every target the poller
 //     holds counts, whichever source it belongs to.
 //   - the CPU half runs `RunOnce` over `sql` only, and the reason is the one
-//     `budget_test.go:129-137` gives for its own scope: "The two non-wire
-//     collectors with a file — `pooler` (S5) and `k8s-events` (S11) — are both
-//     HTTP GETs through a kube.Client.GetDirect method value; each reports 0
-//     round-trips by construction and need a live client to be collected at all,
-//     so both are skipped by source id." This benchmark has no live client —
-//     `newRegistry` takes `(*kube.Client)(nil)`, the same value
+//     `budget_test.go:137-140` gives for its own scope: "The three non-wire
+//     collectors with a file — `pooler` (S5), `k8s-events` (S11) and `inventory`
+//     (S1) — are all HTTP GETs through a kube.Client.GetDirect method value;
+//     each reports 0 round-trips by construction and needs a live client to be
+//     collected at all, so all three are skipped by source id." This benchmark has
+//     no live client — `newRegistry` takes `(*kube.Client)(nil)`, the same value
 //     `TestPollCostBudget:74` passes — and `kube.(*Client).getURL` dereferences
 //     `c.direct` before it checks anything, so an S11 target run against a nil
 //     client panics rather than erroring. Running the SQL half is what the sibling
@@ -540,7 +545,7 @@ func TestFleetScalingFigures(t *testing.T) {
 	}
 
 	// R13.1's per-cluster round-trip number is carried on the same row rather than
-	// re-asserted: `TestPollCostBudget` (`cmd/pgsi/budget_test.go:149`) owns the
+	// re-asserted: `TestPollCostBudget` (`cmd/pgsi/budget_test.go:152`) owns the
 	// < 40 assertion for one cluster, and this file's round_trips column is the
 	// fleet-wide sum. The two agree by construction — both call the same
 	// `newRegistry` with the same `budgetOpener` — which is the reason the number

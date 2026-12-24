@@ -12,7 +12,7 @@
 //
 // # Why this route exists before its store does
 //
-// R3.2's rows come from the Phase 3 query store, and `cmd/pgsi/main.go:889`
+// R3.2's rows come from the Phase 3 query store, and `cmd/pgsi/main.go:914`
 // assigns it. The answer to the ordering problem was the one series.go set for
 // the identical problem: an interface (QueryListSource), an empty default
 // (emptyQuerySource), and a Config field that falls back to it (server.go's

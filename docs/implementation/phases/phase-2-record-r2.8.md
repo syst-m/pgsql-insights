@@ -16,8 +16,8 @@ not the commit it lands in.
 ## Measured before → after
 
 ```
-before  36d6687  R2.8  in-progress  docs/implementation/phases/phase-2.md:178  code 15  first e4b9abb660d4@2026-11-25T11:48:25Z  latest 4360e217798f@2026-11-22T16:15:34Z  doc 27  first 189093a6582e@2026-11-28T01:18:38Z  cites 0  consistent
-after   cfbd5bc  R2.8  implemented  docs/implementation/phases/phase-2.md:178  code 16  first cfbd5bc9288d@2026-11-28T03:19:26Z  latest 4360e217798f@2026-11-22T16:15:34Z  doc 28  first cfbd5bc9288d@2026-11-28T03:19:26Z  cites 0  consistent
+before  36d6687  R2.8  in-progress  docs/implementation/phases/phase-2.md:227  code 15  first e4b9abb660d4@2026-11-25T11:48:25Z  latest 4360e217798f@2026-11-22T16:15:34Z  doc 27  first 189093a6582e@2026-11-28T01:18:38Z  cites 0  consistent
+after   cfbd5bc  R2.8  implemented  docs/implementation/phases/phase-2.md:227  code 16  first cfbd5bc9288d@2026-11-28T03:19:26Z  latest 4360e217798f@2026-11-22T16:15:34Z  doc 28  first cfbd5bc9288d@2026-11-28T03:19:26Z  cites 0  consistent
 ```
 
 Both lines come from `python3 .claude/skills/spec-implement/scripts/ledger.py R2.8 --json`. The

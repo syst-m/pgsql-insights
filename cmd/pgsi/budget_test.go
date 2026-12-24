@@ -128,24 +128,27 @@ func TestSQLConfigThreadsToTheOpener(t *testing.T) {
 // TestPollCostBudget is R13.1's measurement: one cluster's full collection round,
 // counted in SQL round-trips, against the requirement's < 40 budget.
 //
-// The scope is the registry's Postgres-wire collectors — the nine S2 SQL ones plus
-// pooler-clients, whose SHOW CLIENTS is an S6 pooler-runtime query on 5432 rather
-// than an S2 one, and which therefore counts toward the budget even though its
-// source id is not SourceSQL. D20's ruling is why the scope is the wire and not
-// the id: the field counts queries issued over the Postgres wire. The three
-// non-wire collectors with a file — `pooler` (S5), `k8s-events` (S11) and
-// `inventory` (S1) — are all HTTP GETs through a kube.Client.GetDirect method
-// value; each reports 0 round-trips by construction and needs a live client to be
-// collected at all, so all three are skipped by source id. The one §3.3 collector
-// still without a file (instance-metrics/S3) is non-wire too and adds 0 when it
-// lands, which is where the headroom under the budget goes.
+// The scope is the registry's Postgres-wire collectors — the nine S2 SQL ones,
+// the sequences and xmin pair `850ff5d` ported (R5.11, R5.12), plus
+// pooler-clients, whose SHOW CLIENTS is an S6 pooler-runtime query on 5432
+// rather than an S2 one, and which therefore counts toward the budget even
+// though its source id is not SourceSQL. D20's ruling is why the scope is the
+// wire and not the id: the field counts queries issued over the Postgres wire.
+// The three non-wire collectors with a file — `pooler` (S5), `k8s-events` (S11)
+// and `inventory` (S1) — are all HTTP GETs through a kube.Client.GetDirect
+// method value; each reports 0 round-trips by construction and needs a live
+// client to be collected at all, so all three are skipped by source id. The one
+// §3.3 collector still without a file (instance-metrics/S3) is non-wire too and
+// adds 0 when it lands, which is where the headroom under the budget goes.
 //
-// The measured figure is 23. D20's own arithmetic assumed thirteen collectors at
-// three queries each (39); the registry's ten SQL collectors average 2.3 queries
-// each because most of them carry two views rather than three. That is a wider
-// margin than the spec's arithmetic implies, not a contradiction of it — the
-// ruling is about what gets counted (queries, not BEGIN/COMMIT), and this test
-// counts exactly that.
+// The measured figure is 25 across twelve collectors. D20's own arithmetic
+// assumed thirteen collectors at three queries each (39); the registry's twelve
+// SQL collectors average 2.1 queries each because most of them carry two views
+// rather than three. That is a wider margin than the spec's arithmetic implies,
+// not a contradiction of it — the ruling is about what gets counted (queries,
+// not BEGIN/COMMIT), and this test counts exactly that. The figure moved from
+// 23 to 25 when `850ff5d` ported the sequences and xmin collectors and this
+// comment with them; the assertion below is the instrument either way.
 func TestPollCostBudget(t *testing.T) {
 	const wantWireCollectors = 12
 

@@ -255,6 +255,18 @@ var settings = []setting{
 	// R3.13's pair.
 	{Flag: "allow-analyze-write", Req: "R3.10"},
 
+	// R9.2 — the metrics prefix. The row whose requirement names the flag's own
+	// value in the requirement text: "Prefix all exported metrics `pgsi_`
+	// (configurable `metrics.prefix`)", and this is the CLI layer of that one
+	// sentence. The ConfigMap key is metricsPrefix (ConfigMapKey's camelCase of
+	// the flag name — the chart reaches it today through config.extra) and the
+	// env spelling is PGSI_METRICS_PREFIX (EnvVar's rule). Its reader is
+	// api.Config.MetricsPrefix, which metricsBody hands to the hub as
+	// metrics.WithPrefix. It sits here because the table's order follows
+	// newServeFlags' declaration order and the flag is declared directly after
+	// R3.10's.
+	{Flag: "metrics-prefix", Req: "R9.2"},
+
 	// R12.8 — the action gate whose value api.Config.Actions now holds
 	// (`internal/api/server.go:127`), and R3.15's two enable flags, which are here
 	// for the reason the docblock above gives.

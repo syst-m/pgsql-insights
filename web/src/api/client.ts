@@ -1207,7 +1207,7 @@ export type QueryPlansParams = {
  *  The entry is `1c78f88:api/openapi.yaml:1902` (`operationId: getQueryPlans`); the
  *  handler stopped answering from `internal/api/query_plans.go:130`'s
  *  `emptyQueryPlansSource` when `74c0cd7` added `internal/store/query_plans.go`
- *  and `cmd/pgsi/main.go:938` assigned it to `Config.QueryPlans`, which is what
+ *  and `cmd/pgsi/main.go:963` assigned it to `Config.QueryPlans`, which is what
  *  makes this fetcher return rows instead of the empty envelope.
  *
  *  `QueryPlansParams` is its own type and not an alias of `QueryDetailParams`
