@@ -507,3 +507,35 @@ The failure modes that have actually cost time on this repo, in one place:
   landing a commit adds its citations *and evicts the oldest message's*.
 - **A citation's range must cover its claim**, and a range's end moves with its start —
   `515-510` (end before start) is its own failure mode, reported on its own line.
+- **An unrevved citation on a finding-index row is graded against a rev, not against the
+  working tree.** The S121 rule pins a ledger row's unrevved cites to the rev its own
+  `filed in` or `fixed by` cell names — the first of those two cells that carries one, read
+  from those two cells and from nowhere else in the row, so a sha mentioned in the row's
+  prose does not move it — and the checker then resolves the cite against *that rev's* blob.
+  The rule is right: a row documenting a fix should be graded at the commit it documents, not
+  at a tree that has moved on. Its cost is that a stale line number in such a row keeps
+  passing, because it is checked for existence and blankness at a rev where the file was
+  shorter and the line held something else. The instance this round hit is S368's cite into
+  this file's `head`/`$?` bullet: at the rev its own `fixed by` cell names, the handoff was
+  312 lines and 278-279 were two rows of the branch table, and the cite read as a pass. No
+  prefix test or grep can see it — the citation is syntactically perfect, and only the
+  content tier's rev resolution exposes it. Where the target's line is the thing that moves,
+  which is the case for every line in this file, retarget with the rev pinned: rev:path:N.
+- **The blast-radius tier's counts belong to a sliding window, and the window moves when the
+  commit you are grading comes into existence.** The tier walks the last 40 commit messages
+  reachable from HEAD, so its scanned / present / exempt figures are a property of the window
+  and not of the commit, and a commit is inside the window only once it exists. Measured over
+  three consecutive revs of this file's own chain: 37/37/3 at `741f8b9`, 38/38/2 at the
+  commit that landed directly above it, 39/39/1 one further on — each new commit adds one
+  graded message and evicts one exempt one until the exemptions run out. `57cae7f` carries the
+  signature in its own message: its gates line says 33/33/7 and a fresh run at that exact rev
+  emits 34/34/6, because the emit was captured before the commit existed while the cite tiers
+  were already reading the tree the commit would have. **Run the gate after the commit, not
+  before.** gates: PENDING, commit, run, splice, amend, re-run to a byte-identical fixed
+  point. The re-run is not ceremony — it is the only run whose history tier sees the commit it
+  grades, which is why the fixed point has to be reached after the commit rather than before
+  it. §7's gates subsection carries the census behind this and the two landed messages it
+  corrects. The gate cannot enforce this and should not be asked to: a checker reading a tree
+  has no way to know whether a number inside a message was measured before or after that
+  message's own commit, and a rule that tried would be reading the reflog rather than the
+  repository.
