@@ -67,7 +67,7 @@
 //     class as "the Cluster CR's backup status and S4's lastFailedWAL, which
 //     together are what the row means by 'backup outcomes'". The CR half is here;
 //     lastFailedWAL is the /pg/status payload, which is the instance-metrics
-//     collector's data and has no file (`cmd/pgsi/main.go:1396-1398`).
+//     collector's data and has no file (`cmd/pgsi/main.go:1400-1401`).
 package collector
 
 import (
