@@ -441,33 +441,49 @@ history tier sees the commit it is grading, which is why the fixed point has to 
 after the commit and not before it.
 
 **The shared checkout is a hazard, and the rule for it is not "clean it up".** The checkout at
-`/home/cmux/workspace/git/pgsql-insights` is on `main` at `741f8b9` and carries **80 dirty entries**,
-classified by blob hash rather than by eye — every on-disk file hashed and compared against both
-`741f8b9`'s and `0d9026e`'s. The split is **43 / 35 / 2**, not the 43 / 37 the dispatch that sent
-this work carried:
+`/home/cmux/workspace/git/pgsql-insights` is on `main` at the tip and carries **82 dirty entries**,
+classified by blob hash rather than by eye — every on-disk file hashed and compared against the
+candidate revs it could plausibly be reverting to. The split is **45 / 35 / 2**, not the 43 / 37 the
+dispatch that sent this work carried:
 
-- **43 are pure reversions.** Their on-disk content is byte-identical to `0d9026e`, so against the
-  tip they read as *deleting* `741f8b9`'s code act — Phase 2's collectors, `cmd/pgsi` and the
-  metrics prefix. A blanket `git add -A && git commit` there reverts a landed phase.
-- **35 carry third content** — neither `741f8b9`'s nor `0d9026e`'s, so they are neither a reversion
-  nor a forward state. They are the residue of interrupted runs or unlanded third-party edits, and
-  they concentrate in `web/src/components/` and the `docs/implementation/phases/` records.
+- **45 are pure reversions.** Their on-disk content is byte-identical to `0d9026e`, so against the
+  tip they read as *deleting* the code that landed at and after it — Phase 2's collectors, `cmd/pgsi`
+  and the metrics prefix. A blanket `git add -A && git commit` there reverts a landed phase.
+- **35 carry third content** — matching no rev the file has ever had on `main`, so they are neither a
+  reversion nor a forward state. They are the residue of interrupted runs or unlanded third-party
+  edits, and they concentrate in `web/src/components/` and the `docs/implementation/phases/` records.
 - **2 are staged deletions of files that exist at the tip** — `web/src/components/SystemMetricChart.tsx`
   and its test, the component `cb2f435` landed as Phase 7's page half. These are the worst of the
   three: `git add -A` would not merely revert Phase 2, it would **remove Phase 7's chart from the
   tree**, and a subsequent build would fail on an import rather than look wrong.
 
-The rule that follows. **The 43 are safe to restore, scoped to `741f8b9`'s own paths** — for each
-one, `git checkout 741f8b9 -- <that path>` recovers the landed state and destroys nothing, because
+The rule that follows. **The 45 are safe to restore against the tip's own paths** — for each one,
+`git checkout refs/heads/main -- <that path>` recovers the landed state and destroys nothing, because
 its on-disk content is already a superseded rev. **The 35 and the 2 are not, and need owner
 reconciliation before anyone touches them.** The roster is empty, so the standing inference is that
 they are interrupted-session residue rather than live work — but that is a **ruling, not an
 assumption**, and it is recorded as one here rather than acted on: the third-content entries
 include files in `web/` that A4 owns and phase records that A1, A2 and A4 all touch, so a
-`git checkout .` or a blind `git checkout 741f8b9 -- <the 54>` would clobber whatever a half-finished
-edit was doing. The cheapest correct next move is to diff the 35 against `741f8b9` path by path,
-ask the owning slot which of them is its work, and discard only what no slot claims. **No blanket
-operation over this tree is safe, in either direction, until that reconciliation has happened.**
+`git checkout .` or a blind `git checkout <tip> -- <every dirty path>` would clobber whatever a
+half-finished edit was doing. The cheapest correct next move is to diff the 35 against the tip path
+by path, ask the owning slot which of them is its work, and discard only what no slot claims. **No
+blanket operation over this tree is safe, in either direction, until that reconciliation has
+happened.**
+
+**These figures are a measurement of a moving tree, and the counts moved once already while this
+paragraph was being written.** The first pass recorded the checkout at `741f8b9` with 80 entries
+split 43 / 35 / 2. The push that landed this file's own four commits advanced the tip, and the count
+is now 82 split 45 / 35 / 2. Two entries were added and they are not third-party work: they are
+files *this round's own commits* changed, which were clean when the first pass measured them and read
+as dirty the moment the tip moved past them. Nothing about the rule changed — the classes are
+defined by *which rev the content matches*, not by a count — and the two are as safe to restore as
+the other 45, since their on-disk content is simply the rev their own commit replaced.
+
+The lesson is the one §7's gates subsection exists to record: **a figure quoted from a measurement
+is true of the rev it was measured at, and a paragraph that names a rev and a count goes stale the
+moment the tree moves.** Quote the classification rule and re-measure the counts rather than
+quoting the counts alone, which is why the rule above is written against `refs/heads/main` and not
+against a sha.
 
 ## 8. Known gotchas
 
