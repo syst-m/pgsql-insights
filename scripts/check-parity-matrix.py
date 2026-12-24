@@ -1405,19 +1405,19 @@ WIDTH_EXEMPT = {
     ("docs/requirements/review-log.md", 10), ("docs/requirements/review-log.md", 11), ("docs/requirements/review-log.md", 12),
     ("docs/requirements/review-log.md", 13), ("docs/requirements/review-log.md", 14), ("docs/requirements/review-log.md", 15),
 }
-# WIDTH_DOC used to be the whole scan set -- four named files, not "the docs" generally. The
-# two role documents moved out of the tuple into width_docs() below (they are being decomposed,
-# so naming them there would put the move back in this file); the tuple now holds only the two
-# fixed members, and the tuple is still the only thing that makes the gate's line not a
-# statement about tables in general. The three round-1 documents
-# (docs/reviews/round-1-architecture.md, round-1-product.md and v0.3.0-architecture-review.md)
-# stay deliberately excluded: they are point-in-time review documents whose tables are
-# prose-shaped the way the exempt §11 rows are, and their content is frozen at the round they
-# name.
-WIDTH_DOC = ("docs/reviews/finding-index.md", "docs/agents.md")
+# WIDTH_DOC used to be the whole scan set -- four named files, not "the docs" generally. The two
+# role documents moved out into width_docs() below, and the tuple is still the only thing that
+# makes the gate's line not a statement about tables in general. docs/HANDOFF.md is its third
+# member, and it joined on a defect this tier missed: 68c54ab wrote an empty cell where it meant
+# a phase glyph on two rows of the handoff's own section-2 phase table, both carrying five cells
+# under a four-cell header, green because this tier reads the implementation and requirements doc
+# sets and not the handoff. What the table is for, and which half stays ungated here, is in the
+# handoff's section 8. The three round-1 documents stay excluded: point-in-time review documents
+# whose tables are prose-shaped the way the exempt §11 rows are, frozen at the round they name.
+WIDTH_DOC = ("docs/reviews/finding-index.md", "docs/agents.md", "docs/HANDOFF.md")
 
 def width_docs(root):
-    """The width tier's scan set: both role-doc sets, plus the two fixed docs in WIDTH_DOC."""
+    """The width tier's scan set: both role-doc sets, plus the three fixed docs in WIDTH_DOC."""
     return tuple(impl_docs(root)) + tuple(spec_docs(root)) + WIDTH_DOC
 SEP_ROW_RE = re.compile(r"^\|[\s:|-]+\|$")
 
