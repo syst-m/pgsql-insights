@@ -65,10 +65,10 @@ is its shell. Legend: ⬜ not started · 🔄 in progress · ✅ done · ⚠️ 
 | 0 | Packaging, `go.mod`, Makefile, multi-arch Dockerfile, chart skeleton, CI, license audit | A4 | ⚠️ |
 | 1a | Discovery + kube client + `/api/v1/clusters` + `/healthz` + `/readyz` | A1 | ⚠️ |
 | 1b | Embedded SPA + Fleet page + the visual-regression harness | A4 | ⚠️ |
-| 2 | Collector framework, PG version matrix, the collectors, `/metrics` v1, scheduler budget | A1 | | |
+| 2 | Collector framework, PG version matrix, the collectors, `/metrics` v1, scheduler budget | A1 | ✅ |
 | 3 | `pg_stat_statements` collector, normalizer, query store, top-N API, rollups | A5 | ✅ |
 | 4 | ServiceMonitor/PodMonitor, PrometheusRule, cardinality assertion, live scrape | A2 + A4 | ✅ |
-| 5 | Full API surface, OpenAPI, auth, the PromQL pair, Cluster Overview page | A2 + A4 | | |
+| 5 | Full API surface, OpenAPI, auth, the PromQL pair, Cluster Overview page | A2 + A4 | ⚠️ |
 | 6a | Active queries, blocking chain, wait events, terminate, their pages | A1 | ⚠️ |
 | 6b | Query Insights UI, percentiles, plan capture, tags, load graphs | A6→A4 | 🔄 |
 | 7 | System Insights: OS + DB families, summary cards, compare, export, log source | A2 | 🔄 |

@@ -9,7 +9,7 @@ anything.
 | | |
 |---|---|
 | **Spec** | `requirements.md` — **v0.3.0** (Phase 1 split into 1a/1b; the UI is no longer scheduled last) |
-| **Current phase** | **Phases 0 and 1 closed (0 ⚠️, 1a ⚠️, 1b ⚠️); the open phases are 2, 5, 6b, 7 and 8** |
+| **Current phase** | **Phases 0, 1, 2 and 5 closed (0 ⚠️, 1a ⚠️, 1b ⚠️, 2 ✅, 5 ⚠️); the open phases are 6b, 7 and 8** |
 | **Phase 0 status** | ⚠️ done with deviations — owned by A4 (sonnet); deviations in §5 |
 | **Phase 1b status** | ⚠️ done with deviations — A4 (sonnet); merged to `main` at `8718b76`, the `phase-1b-ui` branch has since been deleted; §3.4–§3.6, deviations §5-D7…D12 |
 | **Last updated** | 2026-12-14 |
