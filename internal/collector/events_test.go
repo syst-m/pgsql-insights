@@ -438,7 +438,7 @@ func TestEventsCollectFixtures(t *testing.T) {
 }
 
 func TestEventTimePrecedence(t *testing.T) {
-	// The three-field fallback events.go:301-323 implements, asserted on
+	// The three-field fallback events.go:302-324 implements, asserted on
 	// hand-built events because no single fixture carries all four shapes: the
 	// captured ones all have eventTime null and a lastTimestamp, which is the
 	// second row of this table.
@@ -540,7 +540,7 @@ func TestEventsWindowFiltersOldEvents(t *testing.T) {
 
 func TestEventsCapKeepsNewest(t *testing.T) {
 	// Five in-window events, MaxEvents 2. The two kept must be the two newest —
-	// which is only true if the sort happens before the cap (events.go:287-294).
+	// which is only true if the sort happens before the cap (events.go:288-295).
 	// Capping an unsorted slice and sorting the survivors keeps an arbitrary two.
 	base := eventsNow.Add(-30 * time.Minute)
 	var items []corev1.Event

@@ -266,11 +266,12 @@ func (c *EventsCollector) window(list corev1.EventList) []Event {
 			// disagreement"), and sink.go:158-160 assigns this source exactly one
 			// class: "EventK8sEvent is one `events` API resource in a cluster's
 			// namespace: the S11 (SourceK8sEvents) payload, and the reason that id
-			// exists at all." The other four classes are S1 and S4 reads — phase
+			// exists at all." The other classes are S1 and S4 reads — phase
 			// transitions and fencing from the Cluster CR, promotions from
-			// instancesReportedState, backups from the backup status — and they are
-			// the inventory collector's, in inventory.go, the file this comment used
-			// to name as missing. A reason→class table here would
+			// instancesReportedState, backups from the CR's backup status (the
+			// inventory collector's, in inventory.go, the file this comment used
+			// to name as missing), and the S4 lastFailedWAL half of the backup
+			// from instance_status.go. A reason→class table here would
 			// put fencing and promotion events in classes sink.go attributes to
 			// another source, and the repo has no authority for the operator's
 			// Event.reason strings to build one from: docs/research/cloudnativepg.md

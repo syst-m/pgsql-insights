@@ -1369,12 +1369,15 @@ func openStoreFile(path string, cfg store.Config) (sinkBundle, error) {
 // newRegistry builds this process's collector set: the []Collector argument
 // R2.1's registry takes, with R2.3's overrides applied over each Descriptor.
 //
-// It holds ten collectors when the opener is non-nil and one when it is nil,
-// and the two shapes exist because the two halves of §3.3 have different
-// dependencies.
+// It holds sixteen collectors when the opener is non-nil and four when it is
+// nil, and the two shapes exist because the two halves of §3.3 have different
+// dependencies. (The four are pooler, k8s-events, inventory and instance-status;
+// logs join the set only under --log-source=pods-log, which is why the counts
+// carry no flag-gated member.)
 //
-// The eight SQL collectors — activity, database, io, locks, replication,
-// settings, statements and wal — all take an `opener SQLOpener` as their first
+// The twelve opener-gated collectors — pooler-clients, activity, bloat,
+// database, io, locks, replication, sequences, settings, statements, wal and
+// xmin — all take an `opener SQLOpener` as their first
 // argument, and for most of this repository's life there was no value to pass
 // them: the paragraph documenting the SQL seam (sql.go:34-48, inside
 // DefaultStatementTimeout's docblock) declared the seam an interface precisely
@@ -1401,6 +1404,10 @@ func openStoreFile(path string, cfg store.Config) (sinkBundle, error) {
 // file; see targets.go for why their targets are not produced either. The third
 // name that list carried, inventory, is built below too, and the fourth,
 // k8s-events, is S11 (not the S4: requirements.md:349's ruling, collector.go:150).
+// The fifth, instance-status, is not a §3.3 row either — it is the S4 reader
+// R5.9's row was open on (instance_status.go's header carries the naming
+// derivation), built below on the same method value, and its target is produced
+// in targets.go's instance loop.
 //
 // The overrides argument is built from argv now, by runServe's scanArgs. The
 // paragraph this replaces said it was "empty rather than built from argv, and that
@@ -1461,11 +1468,22 @@ func newRegistry(kc *kube.Client, opener collector.SQLOpener, ov collector.Overr
 	if err != nil {
 		return nil, err
 	}
-	collectors := []collector.Collector{pooler, events, inventory}
+	// The same method value, a fourth time, and the fourth named fetch type in
+	// collector (instance_status.go's InstanceStatusFetch). This is the S4 read
+	// R5.9's row was open on — the lastFailedWAL half of EventBackup, the class
+	// whose definition at internal/collector/sink.go names "the Cluster CR's
+	// backup status and S4's lastFailedWAL" — and it joins the non-opener set
+	// for the reason the other three are here: it needs kc.GetDirect and nothing
+	// else.
+	instanceStatus, err := collector.NewInstanceStatusCollector(kc.GetDirect)
+	if err != nil {
+		return nil, err
+	}
+	collectors := []collector.Collector{pooler, events, inventory, instanceStatus}
 
 	// R5.10's S10 entry, and the only one behind a flag. kc.PodLogs is the method
 	// value logs.go:151's PodLogsFetch names as its production implementation,
-	// taken here the way kc.GetDirect is taken twice above; unlike GetDirect it has
+	// taken here the way kc.GetDirect is taken four times above; unlike GetDirect it has
 	// no known gap to work around, because PodLogs builds its own request through
 	// the clientset rather than sharing the transport GetDirect's missing bearer
 	// token lives on.

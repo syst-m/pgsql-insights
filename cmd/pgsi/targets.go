@@ -43,7 +43,7 @@ import (
 
 // collectTargets returns every addressable target in one inventory snapshot.
 //
-// Four of §3.2's eleven sources are produced, and the choice is by constructibility
+// Five of §3.2's eleven sources are produced, and the choice is by constructibility
 // rather than by preference:
 //
 //   - S2 (SourceSQL) from each instance pod, primary and replica. The address
@@ -51,6 +51,15 @@ import (
 //     with the target (R2.10). The -ro/-r Services are load-balanced and are
 //     not a second address; a collector that must not run on a replica sets
 //     Descriptor.Scope to ScopePrimary.
+//
+//   - S4 (SourceInstanceStatus) from the same instance pods, at the pod's
+//     /pg/status URL (statusURL below — kube.StatusURL over the same PodIP, on
+//     the port table's always-HTTPS 8000 row). It is R5.9's S4 read: the S4
+//     collector's target, and the reason the paragraph below that used to say
+//     "S3 and S4 are deliberately not produced" now says S3 only. The S3 half
+//     of that paragraph's reason — the missing DTO field — does not apply to S4:
+//     8000 has no TLSFrom row, so the address needs no conditional the DTO does
+//     not carry.
 //
 //   - S5 (SourcePoolerMetrics) from each pooler pod, via
 //     kube.PoolerMetricsURL over PoolerPodView.IP, falling back to the
@@ -82,18 +91,19 @@ import (
 //     different R9.3 attributions, which is what R5.9's per-cluster timeline asks
 //     for.
 //
-// S3 and S4 are deliberately not produced, and the reason is a missing DTO field
+// S3 is still deliberately not produced, and the reason is a missing DTO field
 // rather than a missing collector: kube.MetricsURL's second parameter is
 // spec.monitoring.tls.enabled — R1.10's one conditional, 9187 is HTTP and HTTPS
 // only when the CR enables monitoring TLS — and dto.ClusterView does not carry
 // that field. An S3 target built here would have to hardcode false and would
 // therefore produce a wrong http:// address for every cluster with monitoring TLS
-// on: a silent failure in the address column rather than a loud one. Both
-// collectors this paragraph used to dismiss as not existing are now accounted
-// for: the instance-metrics (S3) one still has no file, and the k8s-events one
+// on: a silent failure in the address column rather than a loud one. The
+// instance-metrics (S3) collector still has no file either; the k8s-events one
 // does — it is S11, not the S4 this paragraph called it until R5.9's collector
-// landed, and its target is the eventsURL below rather than S4's StatusURL,
-// which stays unbuilt because SourceInstanceStatus has no file either.
+// landed, and its target is the eventsURL below. S4's target is the statusURL
+// call in the instance loop below: SourceInstanceStatus has a file since
+// instance_status.go landed, and the address needs no conditional the DTO does
+// not carry, because the 8000 row's protocol is fixed.
 //
 // S1 now yields one target per cluster (clusterCRURL below): R5.9's inventory
 // collector reads the Cluster CR, and scheduler.go:855 pairs a collector with a
@@ -155,6 +165,25 @@ func collectTargets(inv discovery.Inventory, apiBase string, logSource collector
 				Role:      inst.Role,
 				Address:   kube.PostgresAddress(inst.PodIP),
 				Source:    collector.SourceSQL,
+				PGMajor:   pgMajor(c.PGMajor),
+			})
+
+			// S4: the same pod's /pg/status document, the R5.9 read
+			// instance_status.go collects. It inherits the Fenced gate above
+			// for the S10 comment's reason: a fenced pod is one CNPG is
+			// deliberately keeping out of the topology, and a timeline carrying
+			// events from an instance the Cluster says is not in play reports a
+			// state the cluster does not hold. The address needs no
+			// monitoringTLS boolean — the 8000 row's protocol is fixed HTTPS
+			// (R1.10), so statusURL cannot render a wrong scheme the way an
+			// S3 address would.
+			add(collector.Target{
+				Namespace: c.Namespace,
+				Cluster:   c.Name,
+				Pod:       inst.Name,
+				Role:      inst.Role,
+				Address:   statusURL(inst.PodIP),
+				Source:    collector.SourceInstanceStatus,
 				PGMajor:   pgMajor(c.PGMajor),
 			})
 
@@ -363,4 +392,25 @@ func podLogsURL(apiBase, namespace, pod string) string {
 	}
 	return strings.TrimRight(apiBase, "/") + "/api/v1/namespaces/" + namespace +
 		"/pods/" + pod + "/log"
+}
+
+// statusURL builds the S4 address for one pod: the instance manager's
+// /pg/status document, `https://<podIP>:8000/pg/status`.
+//
+// It is the one address builder here that is not an API-server path: kube
+// already owns the host:port half (StatusURL renders the port table's always-HTTPS
+// 8000 row, and R1.10's measurement — live-probe.md §4 — is why the row's
+// protocol is fixed rather than conditional), so the helper adds only the path
+// the collector fetches and the empty-host rule every builder in this file
+// follows: an empty PodIP returns "" and add() rejects the target rather than
+// emitting an address with no host. The path lives here rather than in the
+// collector for the same reason eventsURL's does: the target's Address is the
+// full URL the fetch reads, and one place building it keeps the producer and the
+// collector from spelling the endpoint two ways.
+func statusURL(host string) string {
+	base := kube.StatusURL(host)
+	if base == "" {
+		return ""
+	}
+	return base + "/pg/status"
 }

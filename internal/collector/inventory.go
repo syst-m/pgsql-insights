@@ -9,11 +9,12 @@
 // second of those three; instance-metrics (S3) is the one that still has no file.
 //
 // The reason it lands now is R5.9's remaining half, and events.go names that too,
-// at `internal/collector/events.go:269-272`: "The other four classes are S1 and
-// S4 reads — phase transitions and fencing from the Cluster CR, promotions from
-// instancesReportedState, backups from the backup status — which is the inventory
-// collector's data, and the inventory collector has no file yet
-// (pooler.go:4-8)." This file is that collector, and the four classes are its
+// at `internal/collector/events.go:269-274`: "The other classes are S1 and S4
+// reads — phase transitions and fencing from the Cluster CR, promotions from
+// instancesReportedState, backups from the CR's backup status (the inventory
+// collector's, in inventory.go, the file this comment used to name as missing),
+// and the S4 lastFailedWAL half of the backup from instance_status.go." This
+// file is that collector, and the four classes are its
 // whole output. Result.Samples and Result.Probes stay empty: the inventory's
 // metric and probe halves are R1.5's DTO and R9.5's gauge set, both already
 // served through other paths, and the timeline half is the half that was
@@ -47,8 +48,9 @@
 // event instead of stamping it"). Fencing is the exception; its timestamp is
 // argued on the method that reads it, clusterCR.metadataWriteTime.
 //
-// Two things the row asks for are deliberately absent, stated here rather than
-// left to a reader who assumes they are present:
+// Two things the row asks for — one deliberately absent, one since landed in
+// another file — stated here rather than left to a reader who assumes they are
+// present:
 //
 //   - a phase-transition event for status.phase itself. §1.4's 22 values and
 //     status.phaseReason are the CR's phase, and v1.30.2 gives them no transition
@@ -63,11 +65,17 @@
 //     time, and it needs a remembered previous value, which the replace semantics
 //     at `internal/collector/sink.go:244-252` decline to give a collector until
 //     the store grows the append-with-cap design that paragraph defers.
-//   - the S4 half of EventBackup. `internal/collector/sink.go:173-175` defines the
-//     class as "the Cluster CR's backup status and S4's lastFailedWAL, which
-//     together are what the row means by 'backup outcomes'". The CR half is here;
-//     lastFailedWAL is the /pg/status payload, which is the instance-metrics
-//     collector's data and has no file (`cmd/pgsi/main.go:1400-1401`).
+//   - the S4 half of EventBackup, which was absent from this file and has since
+//     landed in its own. `internal/collector/sink.go:173-175` defines the class as
+//     "the Cluster CR's backup status and S4's lastFailedWAL, which together are
+//     what the row means by 'backup outcomes'". The CR half is the two-event loop
+//     above; the lastFailedWAL half is instance_status.go, which reads the
+//     /pg/status payload — S4's own surface, not the instance-metrics
+//     collector's S3 :9187 scrape, and the two are what this docblock
+//     conflated until that file landed — and emits one EventBackup per pod whose
+//     document carries the anomaly. The class
+//     is whole now: both halves have a producer, and the timeline carries the CR's
+//     backup status and the instance's archiving anomaly side by side.
 package collector
 
 import (
@@ -461,7 +469,7 @@ func clusterEvents(cr clusterCR) []Event {
 		}
 	}
 
-	// Newest first. Same argument as events.go:287-294: the store's pager sorts on
+	// Newest first. Same argument as events.go:288-295: the store's pager sorts on
 	// the timestamp, and a set built in field order — conditions, then primary,
 	// then backups, then fenced pods — is not a timeline.
 	sort.SliceStable(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
@@ -572,7 +580,7 @@ func fencedPods(annotation string, instanceNames []string) []string {
 // ok=false for the empty string and for anything unparseable — the two
 // conditions sink.go:217-218 makes a collector omit an event for.
 //
-// It is the string-shaped counterpart of events.go:312-323's eventTime, which
+// It is the string-shaped counterpart of events.go:313-324's eventTime, which
 // picks between corev1.Event's three timestamp fields; a CR status field is one
 // string, so there is nothing to pick and the only question is whether it parses.
 // The UTC conversion matches what dto.EventView marshals (a time.Time rendered as

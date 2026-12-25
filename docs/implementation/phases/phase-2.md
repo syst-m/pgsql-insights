@@ -289,7 +289,7 @@ count the breakdown knew, not the count the row carries.
   `Source` is `SourceK8sEvents` (`internal/collector/events_test.go:164`), the S11 id that row
   rules; the window and cap come from `DefaultEventsWindow` and `DefaultMaxEvents`
   (`internal/collector/events_test.go:221`, `internal/collector/events_test.go:225`); the dedup and
-  ordering rules are `internal/collector/events.go:252` and `internal/collector/events.go:291`.
+  ordering rules are `internal/collector/events.go:252` and `internal/collector/events.go:292`.
 - **Findings.** Three, all in the reviewed code: A3's S242 (`internal/collector/integration_test.go`
   is compiled by nothing — no `-tags integration` in `Makefile`, `.github/workflows/ci.yml` or
   `scripts/` — and with no env vars set both tests report PASS with zero assertions, the

@@ -27,14 +27,14 @@
 //
 // It sits in cmd/pgsi beside `budget_test.go` rather than in internal/collector
 // for the same reason that file does: the two things R13.2 measures are produced
-// by cmd/pgsi functions. `collectTargets` (`cmd/pgsi/targets.go:102`) is the only
+// by cmd/pgsi functions. `collectTargets` (`cmd/pgsi/targets.go:112`) is the only
 // production producer of the `[]collector.Target` slice the poller is handed —
 // `§4-D26` names it as such ("whose only production caller is
 // `collectTargets(disc.Inventory(), …)`" — the three call sites are
 // `cmd/pgsi/main.go:1001`, `cmd/pgsi/main.go:1007` and
 // `cmd/pgsi/main.go:1021`; the pair this comment carried, 978 and 992,
 // had drifted by the time the completion commit retargeted them) — and
-// `newRegistry` (`cmd/pgsi/main.go:1440`) is the only production registry. Both are
+// `newRegistry` (`cmd/pgsi/main.go:1447`) is the only production registry. Both are
 // package-private to main, so a benchmark in internal/collector could measure a
 // scheduler with a hand-written target literal, which is exactly the thing the
 // ruling says not to do: it would be measuring a target set the binary never
@@ -305,11 +305,12 @@ func r132Itoa(i int) string {
 //     half "is a function of the target set's contents" — every target the poller
 //     holds counts, whichever source it belongs to.
 //   - the CPU half runs `RunOnce` over `sql` only, and the reason is the one
-//     `budget_test.go:137-140` gives for its own scope: "The three non-wire
-//     collectors with a file — `pooler` (S5), `k8s-events` (S11) and `inventory`
-//     (S1) — are all HTTP GETs through a kube.Client.GetDirect method value;
-//     each reports 0 round-trips by construction and needs a live client to be
-//     collected at all, so all three are skipped by source id." This benchmark has
+//     `budget_test.go:137-141` gives for its own scope: "The four non-wire
+//     collectors with a file — `pooler` (S5), `k8s-events` (S11), `inventory`
+//     (S1) and `instance-status` (S4) — are all HTTP GETs through a
+//     kube.Client.GetDirect method value; each reports 0 round-trips by
+//     construction and needs a live client to be collected at all, so all four
+//     are skipped by source id." This benchmark has
 //     no live client — `newRegistry` takes `(*kube.Client)(nil)`, the same value
 //     `TestPollCostBudget:74` passes — and `kube.(*Client).getURL` dereferences
 //     `c.direct` before it checks anything, so an S11 target run against a nil
@@ -545,7 +546,7 @@ func TestFleetScalingFigures(t *testing.T) {
 	}
 
 	// R13.1's per-cluster round-trip number is carried on the same row rather than
-	// re-asserted: `TestPollCostBudget` (`cmd/pgsi/budget_test.go:152`) owns the
+	// re-asserted: `TestPollCostBudget` (`cmd/pgsi/budget_test.go:153`) owns the
 	// < 40 assertion for one cluster, and this file's round_trips column is the
 	// fleet-wide sum. The two agree by construction — both call the same
 	// `newRegistry` with the same `budgetOpener` — which is the reason the number

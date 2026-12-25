@@ -117,7 +117,7 @@ record's first version left that as an open tension and wrote the fitting arithm
 "23 measured by A1 + 16 at the cap = 39 of 40". The ruling at `a8743d7:requirements.md:266` (commit
 303462d, pointer at `requirements.md:101`) separates the two arithmetics it conflated — the spec's
 model, thirteen collectors at three queries each is 39, and the measured 23 for the registry's ten
-SQL collectors at `cmd/pgsi/budget_test.go:144-151` — and rules that R13.1 budgets the collector
+SQL collectors at `cmd/pgsi/budget_test.go:145-152` — and rules that R13.1 budgets the collector
 round while R3.10's own knob budgets plan capture, so raising the knob to 200 takes the round to
 23 + 601 = 624 queries without failing R13.1. The savepoint-free reading is unchanged by it: the
 same row's rule that transaction control statements are not counted is what makes the six

@@ -12,8 +12,9 @@ import (
 
 // The test file for the target producer. Each test pins one rule from
 // collectTargets' docblock, and the docblock's claims about what is NOT produced
-// (S3, S4) get the same treatment as the ones about what is: an omission that no
-// test names is an omission a future edit can silently fill wrong.
+// (S3, since the S4 reader landed) get the same treatment as the ones about what
+// is: an omission that no test names is an omission a future edit can silently
+// fill wrong.
 
 func TestCollectTargetsSQLFromInstanceList(t *testing.T) {
 	major := 16
@@ -30,6 +31,12 @@ func TestCollectTargetsSQLFromInstanceList(t *testing.T) {
 	}}
 
 	got := collectTargets(inv, "", collector.LogSourceOff)
+	// The S4 literal rather than statusURL(...) — the producer calls statusURL,
+	// so a want built by calling it too would compare the copy against itself,
+	// which is TestCollectTargetsPoolerPerPod's reason for pinning the S6 address
+	// as a literal. The scheme is the port table's fixed HTTPS for 8000
+	// (R1.10), which is the whole reason an S4 target needs no monitoringTLS
+	// boolean the way an S3 one would.
 	want := []collector.Target{
 		{
 			Namespace: "db", Cluster: "pg", Pod: "pg-1", Role: "primary",
@@ -38,9 +45,21 @@ func TestCollectTargetsSQLFromInstanceList(t *testing.T) {
 			PGMajor: 16,
 		},
 		{
+			Namespace: "db", Cluster: "pg", Pod: "pg-1", Role: "primary",
+			Address: "https://10.42.1.11:8000/pg/status",
+			Source:  collector.SourceInstanceStatus,
+			PGMajor: 16,
+		},
+		{
 			Namespace: "db", Cluster: "pg", Pod: "pg-2", Role: "replica",
 			Address: kube.PostgresAddress("10.42.1.12"),
 			Source:  collector.SourceSQL,
+			PGMajor: 16,
+		},
+		{
+			Namespace: "db", Cluster: "pg", Pod: "pg-2", Role: "replica",
+			Address: "https://10.42.1.12:8000/pg/status",
+			Source:  collector.SourceInstanceStatus,
 			PGMajor: 16,
 		},
 	}
@@ -63,11 +82,15 @@ func TestCollectTargetsPGMajorUnknown(t *testing.T) {
 	}}
 
 	got := collectTargets(inv, "", collector.LogSourceOff)
-	if len(got) != 1 {
-		t.Fatalf("len(got) = %d, want 1: %+v", len(got), got)
+	// Two, not one: the instance loop yields the S2 target and the S4 target
+	// beside it, and both carry the cluster's unknown major.
+	if len(got) != 2 {
+		t.Fatalf("len(got) = %d, want 2: %+v", len(got), got)
 	}
-	if got[0].PGMajor != 0 {
-		t.Errorf("PGMajor = %d, want 0 for a nil *int (0 is the value that means unknown)", got[0].PGMajor)
+	for _, tg := range got {
+		if tg.PGMajor != 0 {
+			t.Errorf("%s PGMajor = %d, want 0 for a nil *int (0 is the value that means unknown)", tg.Source, tg.PGMajor)
+		}
 	}
 }
 
@@ -105,7 +128,11 @@ func TestCollectTargetsSkipsFencedAndAddressless(t *testing.T) {
 	for _, tg := range got {
 		pods = append(pods, tg.Pod)
 	}
-	want := []string{"pg-1", "pg-4"}
+	// Each surviving pod appears twice — the S2 target and the S4 target beside
+	// it — and each gate still drops its pod from both: pg-2 is fenced (the S4
+	// target inherits the Fenced gate, for the S10 comment's reason), pg-3 has
+	// no address, and pg-4 is unserved but must still be collected.
+	want := []string{"pg-1", "pg-1", "pg-4", "pg-4"}
 	if !reflect.DeepEqual(pods, want) {
 		t.Errorf("pods = %v, want %v (pg-2 is fenced, pg-3 has no address, pg-4 is unserved but must still be collected)", pods, want)
 	}
@@ -315,11 +342,12 @@ func TestCollectTargetsEveryTargetIsValidAndAddressed(t *testing.T) {
 	}}
 
 	got := collectTargets(inv, "", collector.LogSourceOff)
-	// 2 clusters: pg has 2 S2 (pg-3 fenced) + 1 S5 and 1 S6 (the one pooler pod,
-	// two ports) + 1 S5 (the ro endpoint, which has no pods and so no S6 half);
-	// pg2 has 1 S2. Total 6.
-	if len(got) != 6 {
-		t.Fatalf("len(got) = %d, want 6:\n %+v", len(got), got)
+	// 2 clusters: pg has 2 S2 (pg-3 fenced) + 2 S4 (the same two pods' status
+	// reads, the fence dropping pg-3 from both) + 1 S5 and 1 S6 (the one pooler
+	// pod, two ports) + 1 S5 (the ro endpoint, which has no pods and so no S6
+	// half); pg2 has 1 S2 + 1 S4. Total 9.
+	if len(got) != 9 {
+		t.Fatalf("len(got) = %d, want 9:\n %+v", len(got), got)
 	}
 	for i, tg := range got {
 		if !tg.Valid() {
@@ -340,9 +368,10 @@ func TestCollectTargetsEveryTargetIsValidAndAddressed(t *testing.T) {
 		counts[tg.Source]++
 	}
 	if counts[collector.SourceSQL] != 3 ||
+		counts[collector.SourceInstanceStatus] != 3 ||
 		counts[collector.SourcePoolerMetrics] != 2 ||
 		counts[collector.SourcePoolerRuntime] != 1 {
-		t.Errorf("source counts = %v, want map[S2:3 S5:2 S6:1]", counts)
+		t.Errorf("source counts = %v, want map[S2:3 S4:3 S5:2 S6:1]", counts)
 	}
 }
 
@@ -471,6 +500,65 @@ func TestClusterCRURL(t *testing.T) {
 	}
 }
 
+// TestStatusURL covers the S4 address builder: the port table's always-HTTPS 8000
+// row with the /pg/status path appended, and the empty-host rule the other
+// builders in this file follow. It is the pod-addressed twin of TestEventsURL —
+// the one builder here whose address is not an API-server path, because kube
+// already owns the host:port half.
+func TestStatusURL(t *testing.T) {
+	for _, tc := range []struct{ host, want string }{
+		{"10.42.1.11", "https://10.42.1.11:8000/pg/status"},
+		{"", ""},
+	} {
+		if got := statusURL(tc.host); got != tc.want {
+			t.Errorf("statusURL(%q) = %q, want %q", tc.host, got, tc.want)
+		}
+	}
+}
+
+// TestCollectTargetsEmitsS4PerPod is the target half of the S4 reader: one S4
+// target per instance pod, beside that pod's S2 target, and none for a fenced
+// pod or one without an address. The per-pod shape is the opposite of the S1
+// test below: /pg/status is one document per pod, so a three-instance cluster
+// has three of them, and the collector's one event per round is per pod.
+func TestCollectTargetsEmitsS4PerPod(t *testing.T) {
+	major := 16
+	inv := discovery.Inventory{Clusters: []dto.ClusterView{
+		{
+			Namespace: "db", Name: "pg", PGMajor: &major,
+			InstanceList: []dto.InstanceView{
+				{Name: "pg-1", Role: "primary", PodIP: "10.42.1.11"},
+				{Name: "pg-2", Role: "replica", PodIP: "10.42.1.12"},
+				{Name: "pg-3", Role: "replica", PodIP: "10.42.1.13", Fenced: true},
+				{Name: "pg-4", Role: "replica", PodIP: ""},
+			},
+		},
+	}}
+
+	var s4 []collector.Target
+	for _, tg := range collectTargets(inv, "", collector.LogSourceOff) {
+		if tg.Source == collector.SourceInstanceStatus {
+			s4 = append(s4, tg)
+		}
+	}
+	if len(s4) != 2 {
+		t.Fatalf("S4 targets for a three-addressed-instance cluster = %d, want 2 (pg-3 is fenced, pg-4 has no address): %+v", len(s4), s4)
+	}
+	for i, want := range []struct {
+		pod, addr string
+	}{
+		{"pg-1", "https://10.42.1.11:8000/pg/status"},
+		{"pg-2", "https://10.42.1.12:8000/pg/status"},
+	} {
+		if s4[i].Pod != want.pod || s4[i].Address != want.addr {
+			t.Errorf("S4 target %d = %s @ %s, want %s @ %s", i, s4[i].Pod, s4[i].Address, want.pod, want.addr)
+		}
+		if s4[i].PGMajor != 16 {
+			t.Errorf("S4 target %s PGMajor = %d, want 16 (the cluster's)", s4[i].Pod, s4[i].PGMajor)
+		}
+	}
+}
+
 // TestCollectTargetsEmitsS1PerCluster is the target half of the inventory
 // collector: one S1 target per cluster, at that cluster's CR URL, and exactly one
 // per cluster regardless of instance count.
@@ -521,7 +609,10 @@ func TestCollectTargetsEmitsS1PerCluster(t *testing.T) {
 // use must not gain an S1 target. An empty apiBase makes clusterCRURL return "",
 // and add() rejects an addressless target — the same rule that keeps the S11 and
 // S10 targets from appearing as relative URLs, and the reason every
-// empty-apiBase count in this file still counts only the S2 and S5 set.
+// empty-apiBase count in this file counts only the pod-addressed set (S2, S4
+// and the pooler's S5/S6): S4's address comes from the pod IP like S2's, so it
+// survives an empty apiBase by design, and the S1 assertion below is what pins
+// that the one source that does not is the one that stays out.
 func TestCollectTargetsS1WithoutAPIBase(t *testing.T) {
 	major := 16
 	inv := discovery.Inventory{Clusters: []dto.ClusterView{
