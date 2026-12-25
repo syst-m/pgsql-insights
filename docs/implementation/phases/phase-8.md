@@ -2,9 +2,9 @@
 
 ## Status
 
-🔄 In progress (A1). No deviation rows in [deviations.md](../deviations.md) carry phase `8`. The entry
-at the bottom of this file is R14.2's artifact and it is **A3's, at `22a73ed`** — the review ran on the
-tree the entry certifies, which is `docs/agents.md:259-260`'s order and the one A1's first draft inverted.
+🔄 In progress (A1). No deviation rows in [deviations.md](../deviations.md) carry phase `8`, and the phase
+stays 🔄 on one row: R6.4's `--pooler-attribution` flag, which has not landed. The entry at the bottom of this
+file is R14.2's artifact, **A3's at `22a73ed`**, with a **second pass at `6bea6dc`** appended after it.
 
 ## Owners
 
@@ -18,10 +18,10 @@ and R7.3 (rightsizing) moved out of this phase to Post-0.1 in v0.2.0 — see the
 ## Requirement → file → status (R14.8)
 
 The eleven ids the §7.2 row at `requirements.md:421` claims (`A3's S441`: it named :417, which is Phase 5's row, while the eleven ids this table rows once each belong to Phase 8) — R6.1–R6.5, R7.2, R7.4, R7.5, R7.6,
-R5.9, R10.11 — rowed once each. **Nine cells read `validated` and two do not**, and the split is the review's output: R14.8
-makes `validated` a reviewer's word, so it appears only where A3's review at `22a73ed` has an artifact behind it. The two that
-do not are R6.4, **downgraded** from `implemented` (`A3's S443`), and R5.9, `in-progress` on its in-flight S4 half; R7.6 is
-`validated` on a new ruling rather than on an artifact (`A3's S444`). The R7.5 stub had no rows at all, and the row is
+R5.9, R10.11 — rowed once each. **Ten cells read `validated` and one does not**, and the split is the review's output: R14.8
+makes `validated` a reviewer's word, so it appears only where A3's review has an artifact behind it. The one that does
+not is R6.4, **downgraded** from `implemented` at `22a73ed` (`A3's S443`), and it is still downgraded because its flag
+has not landed; R7.6 is `validated` on a new ruling rather than on an artifact (`A3's S444`). The R7.5 stub had no rows at all, and the row is
 markable now only because the ruling's own temporal gate ("no phase table may mark R7.5 before
 Phase 8 runs") opened when the phase started; its row states the two clauses and which one the
 phase satisfies. Every citation below is written with its path attached rather than as a bare `:N`,
@@ -38,7 +38,7 @@ because a bare one inherits the first path on its line and gets graded against `
 | R7.4 | Autovacuum insight: last/next vacuum and analyze per table, tables over the autovacuum threshold, and tables never analyzed; marked CNPG-derived (dashboard gap #13, not a Cloud SQL recommender) | `requirements.md:153`, `internal/collector/bloat.go:43`, `internal/collector/bloat.go:112`, `internal/collector/bloat.go:149`, `internal/collector/bloat.go:380-381` | **validated** — the ruling's first answer was "No new collector. R7.4 extends `internal/collector/bloat.go`", and `internal/collector/bloat.go:43` carries that quote as the reason there is no `autovacuum.go`. The three SQL queries the row's asks reduce to are named at `internal/collector/bloat.go:54-55`; `internal/collector/bloat.go:112` and `internal/collector/bloat.go:149` are two of them, and the four timestamp columns are handled at `internal/collector/bloat.go:380-381`. |
 | R7.5 | TXID wraparound: per-database age with the 300 M warn / 1.5 B critical bands, and the `LongRunningTransaction`/`PGDatabaseXidAge` thresholds surfaced as findings, not just as Prometheus alerts | `requirements.md:154`, `internal/collector/database.go:85-86`, `internal/collector/naming.go:356-357`, `internal/api/promql_catalogue.go:317-318` | **validated** — settled on the ruling's own terms, which split the row into two clauses with two different homes. The 0.1 obligation is the metric pair, and the ruling says it ships as `internal/collector/database.go:85-86`'s two `age(...)` Extras, named at `internal/collector/naming.go:356-357` with `src: "R5.2/R7.5"` on both rows, so the first clause "is satisfied by R5.2's collector and needs no work of its own"; the catalogue publishes both names at `internal/api/promql_catalogue.go:317-318`, carrying A3's S144 corrected band pair in the description. The second clause — the thresholds surfaced as findings — is R7.6's object and rides with R7.1, which is Post-0.1. The marking gate the ruling sets is open because Phase 8 runs: this file's Status section reads 🔄 In progress (A1) and `IMPLEMENTATION.md:72` rows it the same way, which is the condition the ruling names and the reason a Phase 2 or Phase 7 entry citing these two metrics would have been claiming the row early. (`A3's S370`: the range is off by one — `internal/api/promql_catalogue.go:246` is the R5.2 `database_size_bytes` row; the R7.5 pair this cell means is `cb8aa33:internal/api/promql_catalogue.go:247` (`txid_age`) and `cb8aa33:internal/api/promql_catalogue.go:248` (`mxid_age`). That correction has since decayed and is retargeted here — `A3's S445`: the catalogue grew by 70 lines between `cb8aa33` and `22a73ed`, so the pair is at `internal/api/promql_catalogue.go:317-318` at HEAD and `internal/api/promql_catalogue.go:247-248` is now a comment about the per-query family. A revved cite freezes at its rev and stays right; an unrevved one in the cites column does not, and this one was unrevved.|
 | R7.6 | Every recommendation carries the finding, the evidence (metrics + query fingerprints), the suggested action, and a `confidence` field; recommendations the data cannot support are suppressed, not guessed | `requirements.md:155`, `internal/api/dto/queries.go:736`, `internal/api/dto/queries.go:213`, `0cced62:internal/api/openapi_annotations.go:5157` | **validated** — the shape is the whole 0.1 obligation, and that sentence is now a ruling rather than an assertion (`A3's S444`, written into `requirements.md:155` in the same commit); the shape exists: `internal/api/dto/queries.go:736` is `RecommendationView` with R7.6's four fields in R7.6's order, `internal/api/dto/queries.go:213` embeds it in the per-query response as `recommendations`, and `0cced62:internal/api/openapi_annotations.go:5157` publishes the component. What the suppression rule needs to be exercisable is a producer whose output can be checked against its evidence, and that is R7.1's advisor — Post-0.1, which `internal/api/dto/queries.go:752-760` records as the reason `confidence` is a string with no enum rather than a scale frozen ahead of the recommender that would use it. The ruling adds two things the cell had left implicit: the clause rides with R7.1 the way R7.2's view surface does, and the row is **not** R14.8's `blocked`, which names work a dispatch could unblock and this is not that. |
-| R5.9 | Surface events — Cloud SQL's events timeline plus CNPG's own signal set (phase transitions from S1, Kubernetes events, fencing changes, promotions, backup outcomes) — as one timeline per cluster | `requirements.md:133`, `internal/collector/collector.go:150`, `internal/collector/collector.go:504`, `internal/collector/collector.go:495-496`, `internal/collector/events.go` (A1, this commit), `internal/collector/events_test.go`, `cmd/pgsi/main.go:1457`, `cmd/pgsi/main.go:981`, `457606a:internal/collector/inventory.go:66-70`, `internal/api/events.go:92`, `internal/api/dto/events.go:78`, `internal/api/events_test.go:1`, `internal/api/server.go:716`, `60cedf8:api/openapi.yaml:2793`, `internal/store/events.go` (A5, `987e8cc`), `web/src/routes.ts:333-343` | **in-progress** — the watch is in, the route is served, and the page is mounted. The const's own docblock at `internal/collector/collector.go:146-149` states the marking rule this table satisfies — it "forbids any phase table from marking R5.9 before Phase 8 runs, which is why adding it here marks nothing" — and that gate opened with the phase. **What landed.** `internal/collector/events.go` implements the S11 watch R5.9's Kubernetes-events clause asks for: an `EventsFetch` seam whose production implementation is the `kube.Client.GetDirect` method value (the shape `internal/collector/pooler.go` uses so the collector package keeps not importing `internal/kube`), a window over the fetched `EventList` — newest-first, `DefaultEventsWindow` of one hour, capped at `DefaultMaxEvents` 500, contentless events dropped — and a `Result` whose `Events` field is the one `internal/collector/collector.go:504` declares, with `RoundTrips` 0 because the round is an HTTP GET and not a SQL query. `internal/collector/events_test.go` covers it (three recorded fixtures under `testdata/k8s-events/`, the window and cap rules, the clock seam, the non-200 and unparseable-body paths), and `cmd/pgsi/main.go:1457` registers the collector in `newRegistry()`. **The two stale listings, corrected.** This row used to say the collector was listed as having "no file yet" at `d72e464:cmd/pgsi/main.go:1256` and mislabelled S4 at `d72e464:cmd/pgsi/targets.go:79`; both sentences now say what the tree says — `cmd/pgsi/main.go:1405-1406` ("The third name that list carried, inventory, is built below too, and the fourth, k8s-events, is S11 (not the S4: ...)", the sentence having been rewritten twice since this cell quoted it) and `cmd/pgsi/targets.go:101-102`. **A2's half, this commit.** `internal/api/events.go:92` names the path, `internal/api/dto/events.go:78` is the row type transcribed field-for-field from `internal/collector/sink.go:210`'s `Event`, and `internal/api/events_test.go:1`'s `TestEventViewMirrorsCollectorEvent` is what makes that transcription checkable from the one package that can import both sides — R16.8's second-copy risk closed structurally rather than in a comment. `internal/api/server.go:716` registers it, `60cedf8:api/openapi.yaml:2793` documents it, `testdata/api/events.json` is the fixture the web side imports, and the `r8.2-catalogue` entry in `api/x-planned-paths.yaml` is deleted rather than marked, per that file's own rule. **A5's half, since closed.** The sentence here used to end "the route exists, the store that would feed it does not", naming `internal/api/events.go:241`'s `emptyEventsSource` as what a running binary answers from. `internal/store/events.go` (A5, `987e8cc`) closed it: `internal/store/events.go:95-98` asserts `(*Store)(nil)` against both `collector.EventPublisher` and `api.EventsSource`, and `cmd/pgsi/main.go:981` assigns `cfg.Events = bundle.events` — so the stub is now what a nil `cfg.Events` answers from, not what a running one does. **What remains — corrected 2026-12-24, and the correction is `A3's S442`.** The four signal classes this cell called absent have producers. `internal/collector/inventory.go` derives events from the Cluster CR and emits all four — `EventPhaseTransition` at `internal/collector/inventory.go:394`, `EventPromotion` at `internal/collector/inventory.go:415`, `EventBackup` at `internal/collector/inventory.go:443` and `EventFencing` at `internal/collector/inventory.go:462` — and `cmd/pgsi/main.go` registers that collector in the same list as the pooler and the k8s-events watch, so it runs. The timeline a live binary serves therefore carries six classes, not one: the k8s watch's `EventK8sEvent` at `internal/collector/events.go:280`, R5.10's `EventLogError` at `internal/collector/logs.go:503`, and the four above. What the row is still open on is narrower than what this cell said, and both halves are named in the collector's own header rather than left to a reader: (a) a phase-transition event for `status.phase` itself, which the CR gives no timestamp for — `status.conditions[]` is the timestamped record and is what the class is implemented over, so the omission is a ruling and not a gap; and (b) the S4 half of `EventBackup`, whose `lastFailedWAL` lives in the `/pg/status` payload and whose collector has no file — and the sentence that says so is `457606a:cmd/pgsi/targets.go:92-96` ("which stays unbuilt because SourceInstanceStatus has no file either"), not `cmd/pgsi/main.go:1403-1404` as this cell and `A3's S442` both cited it: those two lines name the two §3.3 *collectors* with no file, `progress` and `instance-metrics (S3)`, and S4 is not one of §3.3's fourteen — it is a source the `replication` row draws on (`docs/requirements/architecture.md:88`), so a reader following the old cite lands on a different source. `A3's S446`. Half (b) is the row's, and it is why the cell stays `in-progress` rather than turning: `internal/collector/sink.go`'s own definition of the class is "the Cluster CR's backup status **and** S4's `lastFailedWAL`, which together are what the row means by backup outcomes", so the class is half-implemented by its own definition and not by an oversight. `A3's S296`: the cell's opening clause said "the page is not" and its closing clause said "A4's half has since closed", so the row contradicted itself, and its "What remains" named a file that had landed while the four missing producers went unnamed. |
+| R5.9 | Surface events — Cloud SQL's events timeline plus CNPG's own signal set (phase transitions from S1, Kubernetes events, fencing changes, promotions, backup outcomes) — as one timeline per cluster | `requirements.md:133`, `internal/collector/collector.go:150`, `internal/collector/collector.go:504`, `internal/collector/collector.go:495-496`, `internal/collector/events.go` (A1, this commit), `internal/collector/events_test.go`, `internal/collector/instance_status.go` (A1, `6bea6dc`), `internal/collector/instance_status_test.go`, `cmd/pgsi/targets.go:180-188`, `cmd/pgsi/main.go:1457`, `cmd/pgsi/main.go:981`, `457606a:internal/collector/inventory.go:66-70`, `internal/api/events.go:92`, `internal/api/dto/events.go:78`, `internal/api/events_test.go:1`, `internal/api/server.go:716`, `60cedf8:api/openapi.yaml:2793`, `internal/store/events.go` (A5, `987e8cc`), `web/src/routes.ts:333-343` | **validated** — the watch is in, the route is served, the page is mounted, and the last half this row was open on has a producer since `6bea6dc`. The second pass that closed it is A3's and its instrument is under **Second pass** at the foot of this file. The const's own docblock at `internal/collector/collector.go:146-149` states the marking rule this table satisfies — it "forbids any phase table from marking R5.9 before Phase 8 runs, which is why adding it here marks nothing" — and that gate opened with the phase. **What landed.** `internal/collector/events.go` implements the S11 watch R5.9's Kubernetes-events clause asks for: an `EventsFetch` seam whose production implementation is the `kube.Client.GetDirect` method value (the shape `internal/collector/pooler.go` uses so the collector package keeps not importing `internal/kube`), a window over the fetched `EventList` — newest-first, `DefaultEventsWindow` of one hour, capped at `DefaultMaxEvents` 500, contentless events dropped — and a `Result` whose `Events` field is the one `internal/collector/collector.go:504` declares, with `RoundTrips` 0 because the round is an HTTP GET and not a SQL query. `internal/collector/events_test.go` covers it (three recorded fixtures under `testdata/k8s-events/`, the window and cap rules, the clock seam, the non-200 and unparseable-body paths), and `cmd/pgsi/main.go:1457` registers the collector in `newRegistry()`. **The two stale listings, corrected.** This row used to say the collector was listed as having "no file yet" at `d72e464:cmd/pgsi/main.go:1256` and mislabelled S4 at `d72e464:cmd/pgsi/targets.go:79`; both sentences now say what the tree says — `cmd/pgsi/main.go:1405-1406` ("The third name that list carried, inventory, is built below too, and the fourth, k8s-events, is S11 (not the S4: ...)", the sentence having been rewritten twice since this cell quoted it) and `cmd/pgsi/targets.go:101-102`. **A2's half, this commit.** `internal/api/events.go:92` names the path, `internal/api/dto/events.go:78` is the row type transcribed field-for-field from `internal/collector/sink.go:210`'s `Event`, and `internal/api/events_test.go:1`'s `TestEventViewMirrorsCollectorEvent` is what makes that transcription checkable from the one package that can import both sides — R16.8's second-copy risk closed structurally rather than in a comment. `internal/api/server.go:716` registers it, `60cedf8:api/openapi.yaml:2793` documents it, `testdata/api/events.json` is the fixture the web side imports, and the `r8.2-catalogue` entry in `api/x-planned-paths.yaml` is deleted rather than marked, per that file's own rule. **A5's half, since closed.** The sentence here used to end "the route exists, the store that would feed it does not", naming `internal/api/events.go:241`'s `emptyEventsSource` as what a running binary answers from. `internal/store/events.go` (A5, `987e8cc`) closed it: `internal/store/events.go:95-98` asserts `(*Store)(nil)` against both `collector.EventPublisher` and `api.EventsSource`, and `cmd/pgsi/main.go:981` assigns `cfg.Events = bundle.events` — so the stub is now what a nil `cfg.Events` answers from, not what a running one does. **What remains — corrected 2026-12-24, and the correction is `A3's S442`.** The four signal classes this cell called absent have producers. `internal/collector/inventory.go` derives events from the Cluster CR and emits all four — `EventPhaseTransition` at `internal/collector/inventory.go:394`, `EventPromotion` at `internal/collector/inventory.go:415`, `EventBackup` at `internal/collector/inventory.go:443` and `EventFencing` at `internal/collector/inventory.go:462` — and `cmd/pgsi/main.go` registers that collector in the same list as the pooler and the k8s-events watch, so it runs. The timeline a live binary serves therefore carries six classes, not one: the k8s watch's `EventK8sEvent` at `internal/collector/events.go:280`, R5.10's `EventLogError` at `internal/collector/logs.go:503`, and the four above. **What was open, and what closed it.** The cell was `in-progress` on half (b) and half (a) was never work. (a) The phase-transition event for `status.phase` itself is **a ruling and not a gap**, and has been since `A3's S442`: the CR carries no transition timestamp for `status.phase`, `status.conditions[]` is the timestamped record, and the class is implemented over the conditions — so nothing was owed here and the cell never owed it. (b) The S4 half of `EventBackup` has a file since `6bea6dc`: `internal/collector/instance_status.go` is the `/pg/status` reader, one HTTPS GET per pod per round against the always-HTTPS 8000 row `kube.StatusURL` renders and never a hand-built address, decoding the three fields the event half needs and emitting at most one `EventBackup` per round — `At` is `lastFailedWALTime`, `Subject` the pod, `Reason` `LastFailedWAL` — with the not-known rule binding twice and `internal/collector/instance_status_test.go` pinning both omissions on hand-built documents and the single-instance capture whose “nothing failed” answer is the key's absence carrying `lastFailedWALTime: "-infinity"`. Its target is `cmd/pgsi/targets.go:180-188`, one per instance pod inside the Fenced gate. `internal/collector/sink.go`'s definition of the class — “the Cluster CR's backup status **and** S4's `lastFailedWAL`, which together are what the row means by backup outcomes” — is therefore satisfied whole, and the two halves do not overwrite each other: `PublishEvents` replaces per `internal/collector/sink.go:266-268`'s `sinkKey`, which is `Target.Key()` plus the collector name, and `Target.Key()` is cluster-level for the CR-side pair and `ns/cluster/pod` for the instance's, so a timeline carries the CR's backup status and the pod's archiving anomaly side by side. The two sentences this cell cited as the row's open half are both gone, each rewritten by the landing rather than by this cell: `457606a:cmd/pgsi/targets.go:92-96` (“which stays unbuilt because SourceInstanceStatus has no file either”) now says S4's target is built, and `457606a:internal/collector/inventory.go:66-70`'s conflated bullet now says the class is whole — which is `A3's S446` closed by its subject and not by an edit to the record. The `cmd/pgsi/main.go:1403-1404` correction stands and is kept, because it is about what those two lines say and not about what was open: they name the two §3.3 *collectors* with no file, `progress` and `instance-metrics (S3)`, and S4 is not one of §3.3's fourteen — it is a source the `replication` row draws on (`docs/requirements/architecture.md:88`), and the collector name §3.3 has no row for is ruled on in `requirements.md`'s R2.1 cell (`A3's S450`). `A3's S296`: the cell's opening clause said "the page is not" and its closing clause said "A4's half has since closed", so the row contradicted itself, and its "What remains" named a file that had landed while the four missing producers went unnamed. |
 | R10.11 | Poolers: pool utilisation and stats charts per pooler with the R6.5 config panel beside them | `requirements.md:208`, `web/src/routes.ts:311-321`, `web/src/pages/Poolers.tsx` (A4, this commit), `web/src/pages/Poolers.test.tsx` (A4, this commit), `5d5f3cc:internal/api/server.go:585` | **validated (A4)** — the page exists and the route mounts it: `web/src/routes.ts:317`'s `component: null` is now `component: PoolersPage`, inside the block at `web/src/routes.ts:311-321` (`requirement: "R10.11"` at `web/src/routes.ts:314`, `phase: "8"` at `web/src/routes.ts:316`). `web/src/pages/Poolers.tsx` renders the requirement's two halves in the order it words them. "utilisation and stats charts per pooler" is the nine families `web/src/pages/Poolers.tsx:137` lists — the four `pgbouncer_pools_*` then the five `pgbouncer_stats_total_*`, in the order `60cedf8:api/openapi.yaml:1447-1450` and `60cedf8:api/openapi.yaml:1461-1465` publish them, so the chart set is the route's own inventory rather than a selection from it, and a family with no series still gets a named frame (`web/src/pages/Poolers.tsx:422`) instead of disappearing. "the R6.5 config panel beside them" is `web/src/pages/Poolers.tsx:457`, which draws the row above's five fields plus the four identity fields off `PoolerView` — the pairing is a grid, so "beside" is the layout and not a caption. The charts are framed small multiples, one per family, because measures on three different scales are the dual-axis case the dataviz rules name as the #1 chart mistake and multiples are the fix they give; each is a single series, so it wears `--series-1` with no legend box, which is the same rule's answer for a one-series chart. `web/src/pages/Poolers.test.tsx` covers the layout order, the nine-family inventory and each family's formatter, the R10.12 states including R10.22's truncated-*and*-partial banner case, the no-cluster frame, the params derivation for all five R10.15 ranges, and the fetch hook's keying, abort and refresh behaviour. Nothing remains on this row's `web/` half; the phase's open work is R5.9's route, whose page half `web/src/routes.ts:339` now mounts; the last `component: null` in this phase's route set is `web/src/routes.ts:328`'s Recommendations page, which is R7.1's surface and therefore Post-0.1. |
 
 
@@ -104,7 +104,7 @@ with each rc taken from the one command (`out=$(... 2>&1); rc=$?`) rather than t
 | R7.4 | Three R7.4 Extras exist and each carries the constraint its own docblock argues for. **One clause is not executable on this host and is not claimed:** whether `pg_catalog.substring(text, text)` resolves on a live instance cannot be checked here — this sandbox has no PostgreSQL server, and the `psql` on PATH is a shim pointing at a missing binary (`/tmp/pg/root/usr/lib/postgresql/16/bin/psql: not found`). The expression is validated syntactically by `ValidateProjection` and its parenthesis discipline by `internal/collector/bloat_test.go`'s `unqualifiedCall` assertion, and nothing in this entry claims more than that. | **validated** |
 | R7.5 | The metric pair is `internal/collector/database.go:85-86`'s two `age(...)` Extras, named at `internal/collector/naming.go:356-357` with `src: "R5.2/R7.5"` on both, and published at `internal/api/promql_catalogue.go:317-318`. The band pair is in the catalogue description. | **validated** |
 | R7.6 | On the new ruling, not on an artifact: `requirements.md:155` now scopes the row the way R7.2's and R7.5's are scoped, and the shape half it scopes is `internal/api/dto/queries.go:736`'s four fields plus the `internal/api/dto/queries.go:213` embedding plus the published component. `A3's S444`. | **validated** |
-| R5.9 | Six of the enum's classes have a producer and the route, the store and the page are all wired; the open half is R5.9's S4 reader, **in flight with A1 and not reviewed here**. See **R5.9's open half** below. | **in-progress** |
+| R5.9 | Second pass at `6bea6dc`, not at `22a73ed`: `internal/collector/instance_status.go` and its test are the artefact, `go test ./internal/collector/... ./cmd/pgsi/...` is rc=0, the three live-probe captures under `testdata/pg-status/` were read field-by-field rather than trusted, and the store-bucket question the class's two halves raise was measured rather than assumed. See **Second pass** at the foot of this file. | **validated** |
 | R10.11 | `web/src/routes.ts:317` mounts `PoolersPage` inside the block at `web/src/routes.ts:311-321`, and the page and its test both exist. The `component: null` at `web/src/routes.ts:328` is the Recommendations route, which is R7.1's surface. | **validated** |
 
 **Where this reading agrees with A1's, and where it does not.** It agrees on nine of the eleven rows,
@@ -116,29 +116,29 @@ that the flag exists, as the artifact for the flag, and the flag is absent (`A3'
 disagreement is about the code A1 wrote — both are about what a cell may claim on A1's word alone,
 which is the same distinction the ordering rule exists to enforce.
 
-**R5.9's open half, and why the phase does not turn.** The row stays `in-progress` and the phase
-stays 🔄 for one reason: the S4 half of `EventBackup`. `internal/collector/sink.go`'s own definition
-of the class is the Cluster CR's backup status **and** S4's `lastFailedWAL`, so the class is
-half-implemented by its own definition and not by oversight. That reader is **in flight with A1 as
-this entry is written and is deliberately not reviewed here** — it had not landed at `22a73ed`, and
-an entry that graded unreached code would be the same author-writes-its-own-certification defect in
-a new costume. Two things follow and both are stated so the entry does not read as though the row is
-complete or as though the row is blocked. (1) When the S4 reader lands, this entry's R5.9 row needs
-a second review pass and the cell needs a second instrument; the phase then has one row left to
-close and nothing else open. (2) The other half of what the row was once open on — the phase-
-transition event for `status.phase` itself — is a ruling and not a gap: the CR carries no transition
-timestamp for `status.phase`, `status.conditions[]` is the timestamped record, and the class is
-implemented over the conditions.
-
-**The status ruling.** Phase 8 stays **🔄 in progress**, and the reason is one row and one in-flight
-reader, not the phase's surface. Of the eleven ids nine are `validated`, one is ruled and `validated`
-on a new ruling, and one — R6.4 — is downgraded and genuinely open. The phase is therefore **not**
-ready to turn ✅, and it is not ⚠️ either, because ⚠️ means *done with deviations recorded in
-`docs/implementation/deviations.md`* and no deviation row carries phase `8`. What would turn it is
-two commits: A1's S4 reader, which closes R5.9's last half, and whoever lands R6.4's flag and its two
-consumers. Neither is blocked by a grant or a spec gate; R7.1's gate is not what holds this phase,
-because R7.1 and R7.3 left it in v0.2.0.
-
+**R5.9's open half — closed, and what the closure cost.** This section said the row stays `in-progress` and the
+phase stays 🔄 for one reason, the S4 half of `EventBackup`, and that the reader was **in flight with A1 and
+deliberately not reviewed here** because an entry that graded unreached code would be the same
+author-writes-its-own-certification defect in a new costume. Both halves of that are now resolved, and the
+second one is the reason this section is rewritten rather than deleted: the reader landed at `6bea6dc`, one
+commit after this entry was written, and the entry did not grade it. What landed instead was the condition
+this section set for itself — (1) “when the S4 reader lands, this entry's R5.9 row needs a second review pass and
+the cell needs a second instrument” — which is what the section at the foot of this file is, and (2) the
+phase-transition event for `status.phase` itself, which was and remains a ruling: the CR carries no transition
+timestamp for `status.phase`, `status.conditions[]` is the timestamped record, and the class is implemented
+over the conditions. Two things the section got right and are worth keeping on the record, because a rewritten
+section that only reports its own success is the shape this file keeps failing to avoid: the row's open half
+was narrower than the cell had said (`A3's S442`), and the reader it named was not reviewed until it existed.
+What the section could not have known at `22a73ed` is in the second pass, and what the second pass found in A1's
+**The status ruling, restated after the second pass.** Phase 8 stays **🔄 in progress**, and the reason is now
+one row and not two. Of the eleven ids **ten are `validated`** — nine on the instruments the first entry names, and
+R5.9 on the second pass's — and one, R6.4, is downgraded and genuinely open on the `--pooler-attribution`
+flag that `A3's S443` measured absent at `22a73ed` and that has not landed since. The phase is therefore still
+**not** ready to turn ✅, and it is not ⚠️ either, because ⚠️ means *done with deviations recorded in
+`docs/implementation/deviations.md`* and no deviation row carries phase `8`. What would turn it is **one commit**:
+whoever lands R6.4's flag and its two consumers. The S4 reader is no longer half of that answer. Neither is
+blocked by a grant or a spec gate; R7.1's gate is not what holds this phase, because R7.1 and R7.3 left it in
+v0.2.0.
 **The cite audit — `A3's S445`, and why the gate was green through all of it.** Twelve distinct
 unrevved cites in this file resolved at `22a73ed` onto content their claim did not describe. None of
 them was unresolvable, which is the whole reason none was caught: form A's only content rule is
@@ -280,3 +280,106 @@ reported not edited, per the rule the entry itself applies to `internal/api/even
 carry `log-error` now, and the four cites above name the pre-fix lines at their pre-fix revs —
 `internal/api/openapi_annotations.go:7064` at `22a73ed` reads `"        avgRowsReturned:",`, so the
 addresses are right for the finding and wrong for a reader who follows them today.
+
+
+### Second pass — the S4 reader at `6bea6dc`, and what it did not fix
+
+**Why this section is appended rather than folded into the entry above.** The entry's
+own "R5.9's open half" paragraph set the condition: when the S4 reader lands, the row
+needs a second review pass and the cell needs a second instrument, because an entry
+that graded unreached code would be the author-writes-its-own-certification defect in
+a new costume. The reader landed at `6bea6dc`, one commit after this entry was written,
+and the entry did not grade it — which is the entry being right. This section is the
+second pass, and it is appended rather than merged because the entry certifies a tree
+at `22a73ed` and rewriting it would make it certify a tree it never saw. Two sections
+at two revs is what R14.2's ordering rule produces when a phase lands in two commits;
+one merged section would be one review claiming to have run at both.
+
+**Author, and what was run.** A3, at `6bea6dc` — the tree the S4 reader is in. Every
+instrument below was run on a clean detached worktree at that rev with each rc taken
+from the one command (`out=$(... 2>&1); rc=$?`) rather than through a pipe, which is
+the discipline the entry above states and the one that keeps a `tail`'s rc from being
+reported as a build's.
+
+- `go build ./...` **rc=0**, `go vet ./...` **rc=0**, `gofmt -l` over every tracked
+  `.go` file **empty**, and `go test ./...` **rc=0** with **15** packages `ok` and
+  none skipped-failing. The same four instruments the entry ran at `22a73ed`, re-run
+  at the rev that moved them.
+- The three live-probe captures read **field-by-field rather than trusted**, because
+  the fixture table's `want` values are the claim under test and a test that agrees
+  with its own decode proves nothing: `testdata/pg-status/ai-api-gateway__rev-proxy-pg-2__8000.json`
+  and `testdata/pg-status/open-webui__open-webui-pg-2__8000.json` each carry
+  `lastFailedWAL` `00000004.history` with an RFC3339 `lastFailedWALTime`, and
+  `testdata/pg-status/cookbook__cookbook-pg-1__8000.json` carries **no `lastFailedWAL`
+  key at all** with `lastFailedWALTime` `-infinity`. The third is the capture that
+  decides the rule, and the cell's claim about it is the one worth having checked:
+  "nothing failed" is the key's absence, not an empty value, and `internal/collector/instance_status_test.go:42-77`
+  rows all three.
+- The not-known rule, pinned where it can fail. `TestInstanceStatusCollectNotKnownRules`
+  at `internal/collector/instance_status_test.go:204` builds three hand-written
+  documents — a time with no anomaly, an anomaly with no time, an anomaly with an
+  unparseable time — and each must answer an empty round **and no error**, which is
+  the distinction the rule turns on: a collector that omitted the event and reported
+  failure would be the R8.7 shape in collector form. The two guards are at
+  `internal/collector/instance_status.go:262` and `internal/collector/instance_status.go:268`,
+  in the order the fields appear, and `parseEventTime`'s blank-and-RFC3339 test is what
+  makes `-infinity` an omission rather than a stamp.
+- The target half, which the collector's own test cannot reach. `cmd/pgsi/targets.go:180-188`
+  builds one S4 target per instance pod, inside the `if inst.Fenced { continue }` at
+  `cmd/pgsi/targets.go:151` rather than beside it, so the fence drops the pod from the
+  S4 target as well as the S2 one; the address comes from `kube.StatusURL` over the
+  pod IP and not from a hand-built string, and the empty-PodIP path returns `""` which
+  `add` rejects. `cmd/pgsi/targets_test.go` pins the address as a **literal** and not by
+  calling `statusURL` in the `want`, which is the only way that assertion could fail.
+- **The store-bucket question, measured rather than assumed.** Two collectors now emit
+  `EventBackup` for one cluster — `internal/collector/inventory.go:443` from the CR's two
+  backup timestamps, and the S4 reader from the pod's archiving anomaly — and A1's
+  landing message claims the timeline carries both "side by side". That claim is only
+  true if the two writes do not overwrite each other, and `PublishEvents` is documented
+  as *replacing*. They do not collide, and the reason is a key and not a convention:
+  `internal/collector/sink.go:266-268`'s `sinkKey` is `Target.Key()` plus the collector
+  name, and `internal/collector/collector.go:445-450`'s `Target.Key()` is the cluster key
+  when `Pod` is empty and `ns/cluster/pod` otherwise — so the CR-side pair publishes
+  under the cluster target and the S4 half under each pod's. The reasons do not collide
+  either: `LastFailedWAL` against inventory's `BackupSucceeded`/`BackupFailed`.
+- The cost class and the budget, both counted rather than read off a comment.
+  `Cost: CostCheap` at `internal/collector/instance_status.go:199` is right under the
+  definition `requirements.md`'s R2.1 cell rules and `internal/collector/collector.go:240-241`
+  states, which names S4 inside cheap's set; and the two budget loops skip the new
+  collector by source id like the other three non-wire ones, so the measured figure
+  stays **25 across twelve collectors** — sixteen registered, four skipped — and
+  `cmd/pgsi/budget_test.go:137-141`'s comment now says four rather than three.
+
+**What the pass found in A1's code, and reported rather than edited.** Two things, both
+minor, both in A1's pathspec, and neither blocking the row. `A3's S451`: the docblock at
+`internal/collector/instance_status.go:166` says `-infinity` is "the value a Go zero time
+marshals to", and it is not — `json.Marshal(time.Time{})` is `"0001-01-01T00:00:00Z"` and
+`time.Parse(time.RFC3339, "-infinity")` fails — so the wire value is PostgreSQL's
+`neginfinity` and not a Go zero. No behaviour turns on it, because `parseEventTime`
+refuses the string either way and that is the rule the comment is defending; what turns
+on it is the class, which is a comment asserting a mechanism nobody checked. `A3's
+S452`: `cmd/pgsi/main.go` carries **three** stale collector-count paragraphs and not the
+two A1's own message reported — `cmd/pgsi/main.go:859-860`, `cmd/pgsi/main.go:1395` and
+`cmd/pgsi/main.go:1498-1504` — and the third is the one `6bea6dc` made wrong, because
+the append below it holds twelve constructors and the paragraph counts ten. A1 fixed the
+count at the top of the same docblock ("sixteen collectors when the opener is non-nil
+and four when it is nil", both new in `6bea6dc` and both right) and left the sentence
+forty lines below it. Both are filed, not fixed, because reviewing a landing and amending
+it are different jobs and doing the second hides the first.
+
+**What this pass does not claim.** It does not claim the `/pg/status` decode is complete:
+`replicationInfo[]` and `replicationSlotsInfo[]` are not decoded, they are R5.5's
+topology source and Phase 7's row, and the file says so and stops. It does not claim the
+S4 transport is production-ready either — `GetDirect` skips certificate verification
+until R1.8's cluster-server-CA plumbing lands, and the `pods/proxy` fallback R1.7 defines
+is not wired because the seam carries a URL and nothing else. Both omissions are stated in
+`internal/collector/instance_status.go`'s own header rather than discovered here, which is
+the property a review wants and the reason the second pass could be short.
+
+**The row, and the phase.** R5.9 turns `validated` on the instruments above and the cell
+at the top of this file says so. **Phase 8 does not turn.** It stays 🔄 on one row and one
+flag: R6.4's `--pooler-attribution`, still absent from `cmd/pgsi/config.go`'s flag table
+and still with no consumer for `CollectClients`, which is `A3's S443`'s downgrade and has
+not been revisited because nothing about it changed at `6bea6dc`. What would turn the phase
+is one commit and not two, and the second of the two the entry above named is the one
+that stopped being owed.
