@@ -776,7 +776,7 @@ CONTENT_EXEMPT = {
         ":235 is the quoted alias line `// `QueriesEnvelope = Envelope[QueryView]` up to the commit "
         "that adopted this`; the type the row names, `dto.QueriesResponse`, is declared at :219",
     ("docs/implementation/deviations.md", "internal/api/dto/queries.go", "235-235"):
-        "the same cite as IMPLEMENTATION.md:261's row and the same reason: the alias line at :235, "
+        "the same cite as IMPLEMENTATION.md:255's row and the same reason: the alias line at :235, "
         "the type at :219",
     ("docs/agents.md", "scripts/check-parity-matrix.py", "271-277"):
         "the roster doc cites `tracked_files()` at a range that is now the body of another function "
