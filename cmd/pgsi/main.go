@@ -1027,7 +1027,7 @@ func runServe(args []string) int {
 		cfg.Tags = bundle.tags
 		// R3.7's other three rollups, same handle, same defect one field over:
 		// `internal/api/server.go:351-353` declares the three fields and
-		// `internal/store/rollups.go:584-586` proves *Store answers all three, but
+		// `internal/store/rollups.go:593-595` proves *Store answers all three, but
 		// nothing assigned them, so a SQLite-backed pgsi served emptyDatabasesSource,
 		// emptyUsersSource and emptyClientAddressesSource on
 		// `api/openapi.yaml:2389`, `api/openapi.yaml:2524` and
@@ -1358,7 +1358,7 @@ type sinkBundle struct {
 
 	// R3.7's other three per-dimension rollups — the databases, users and
 	// client-addresses views. `internal/api/server.go:351-353` declares them and
-	// `internal/store/rollups.go:584-586` asserts all three on *Store; the four
+	// `internal/store/rollups.go:593-595` asserts all three on *Store; the four
 	// fields above got their assigning lines first and these three did not, so a
 	// SQLite-backed process answered three documented routes with their empty
 	// sources. R3.7's fourth rollup is the tags field above. Declared as the api
