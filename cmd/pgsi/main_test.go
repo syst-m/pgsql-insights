@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/syst-m/pgsql-insights/internal/api"
 	"github.com/syst-m/pgsql-insights/internal/collector"
 	"github.com/syst-m/pgsql-insights/internal/kube"
 	"github.com/syst-m/pgsql-insights/internal/store"
@@ -59,7 +60,7 @@ func TestNewRegistryShapes(t *testing.T) {
 	// (internal/collector/events.go's EventsFetch, inventory.go's
 	// ClusterStatusFetch, instance_status.go's InstanceStatusFetch), and
 	// kc.GetDirect is the production implementation for all four, exactly as
-	// main.go:1317-1319 promises for the S5 one; the delta is still "what needs an opener".
+	// main.go:1367-1369 promises for the S5 one; the delta is still "what needs an opener".
 	wantNoOpener := []string{collector.CollectorInstanceStatus, collector.CollectorInventory, collector.CollectorK8sEvents, collector.CollectorPooler}
 
 	wantSQL := []string{
@@ -549,4 +550,239 @@ func TestScanArgs(t *testing.T) {
 			t.Errorf("DisabledFromFlag(%q) = %v, want [locks]", *sf.disableCollector, got)
 		}
 	})
+}
+
+// ---------------------------------------------------------------------------
+// The R3.7 producer wiring: attachStatementSink is the bridge between the
+// SnapshotSink seam (A5's collector-side and store-side layers) and the running
+// process, and these are the tests that the bridge carries traffic. The seam
+// tests pin that Collect hands the round to a sink it was given; nothing below
+// pins that cmd/pgsi gives one — which is exactly the gap that left PutSnapshots
+// with zero production callers through three landings, every layer green.
+// ---------------------------------------------------------------------------
+
+// stmtWireOpener and stmtWireTx are the statements-collector harness this
+// package needs: newRegistry only checks the opener is non-nil, but the wiring
+// test runs the registered collector's Collect, so the opener has to answer the
+// two views the round queries. The keying is by view-name substring rather than
+// by full query text (the collector package's fakeTx keys exactly, because its
+// job is asserting the SQL; this package's job is the wiring), and a capture
+// query gets a valid EXPLAIN (FORMAT JSON) row so R3.10's sampler succeeds the
+// way it does against a real server instead of failing the round on an empty
+// plan.
+type stmtWireOpener struct{ tx *stmtWireTx }
+
+func (o stmtWireOpener) Begin(context.Context, collector.Target, collector.SQLConfig) (collector.Tx, error) {
+	return o.tx, nil
+}
+
+var _ collector.SQLOpener = stmtWireOpener{}
+
+type stmtWireTx struct {
+	queries []string
+	// stmtRounds counts the statements-view queries served so far. The store's
+	// rollup table is a delta table (R3.3's first rule: a first round has no
+	// baseline to diff against and writes no rollup row, and the dimension
+	// rollups are built from those rows), so one round proves nothing landed —
+	// the round after a baseline proves the delta. Round one is the baseline,
+	// every round after it is the delta.
+	stmtRounds int
+}
+
+func (t *stmtWireTx) Query(_ context.Context, q string) ([]collector.Row, error) {
+	t.queries = append(t.queries, q)
+	switch {
+	case strings.Contains(q, "pg_stat_statements_info"):
+		return []collector.Row{{
+			collector.SourceNowColumn: wireSourceNow,
+			"datname":                 "app",
+			"dealloc":                 "0",
+			"stats_reset":             "2026-11-22 00:00:00+00",
+		}}, nil
+	case strings.Contains(q, "pg_stat_statements"):
+		t.stmtRounds++
+		sourceNow := wireSourceNow
+		calls, total, rows, hit, read := "100", "1500", "12", "34", "56"
+		if t.stmtRounds > 1 {
+			// The delta round: the same queryid, 150 more calls and 1500 ms
+			// more execution, one minute later so the two rounds land in two
+			// minute buckets (the rollup table's PK carries the bucket).
+			sourceNow = wireSourceNow2
+			calls, total, rows, hit, read = "250", "3000", "30", "104", "156"
+		}
+		return []collector.Row{{
+			collector.SourceNowColumn: sourceNow,
+			"datname":                 "app",
+			"queryid":                 "4520629923479686359",
+			"query":                   "SELECT * FROM orders WHERE id = 42",
+			"usename":                 "appuser",
+			"calls":                   calls,
+			"total_exec_time":         total,
+			"rows":                    rows,
+			"shared_blks_hit":         hit,
+			"shared_blks_read":        read,
+		}}, nil
+	case strings.HasPrefix(strings.TrimSpace(q), "EXPLAIN"):
+		return []collector.Row{{"QUERY PLAN": `[{"Plan": {"Node Type": "Seq Scan", "Relation Name": "orders"}}]`}}, nil
+	}
+	return nil, nil
+}
+
+func (t *stmtWireTx) Commit() error   { return nil }
+func (t *stmtWireTx) Rollback() error { return nil }
+
+// wireClock and the two source-now strings are the clocks the rounds read:
+// SQLConfig.Now for the process side (R13.11's IngestTime) and the
+// pgsi_source_now column for the instance side (CapturedAt, the minute
+// bucket). Fixed values so the stored buckets are constants the assertions can
+// name; the two source-now strings are one minute apart because the two rounds
+// must land in two buckets.
+var wireClock = time.Date(2026, 11, 22, 12, 30, 0, 0, time.UTC)
+
+const (
+	wireSourceNow  = "2026-11-22 10:00:00+00"
+	wireSourceNow2 = "2026-11-22 10:01:00+00"
+)
+
+// TestAttachStatementSinkWiresTheRoundIntoTheStore is the end-to-end wiring
+// proof: a registry built the way runServe builds it, the store attached through
+// the function runServe calls, one Collect on the *registered* collector — the
+// same call the scheduler makes — and the rows read back out of SQLite through
+// the read route a page uses. If any link between runServe's attach and the
+// store's tables breaks, the read-back is empty and this fails.
+func TestAttachStatementSinkWiresTheRoundIntoTheStore(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(store.Config{Path: filepath.Join(t.TempDir(), "wiring.db")})
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	tx := &stmtWireTx{}
+	reg, err := newRegistry((*kube.Client)(nil), stmtWireOpener{tx: tx}, collector.Overrides{},
+		collector.SQLConfig{Now: func() time.Time { return wireClock }}, collector.LogSourceOff, false)
+	if err != nil {
+		t.Fatalf("newRegistry: %v", err)
+	}
+
+	if !attachStatementSink(reg, st) {
+		t.Fatal("attachStatementSink = false on a registry with the statement collector and a real store, want true")
+	}
+
+	// The Collect the scheduler itself would issue: Get, then the interface
+	// method — not a fresh collector built here, because the point is that the
+	// registry's own entry carries the sink.
+	e, ok := reg.Get(collector.CollectorStatement)
+	if !ok {
+		t.Fatal("reg.Get(statement) missed on a registry built with a non-nil opener")
+	}
+	sc, ok := e.Col.(*collector.StatementsCollector)
+	if !ok {
+		t.Fatalf("registry entry %q is %T, want *collector.StatementsCollector", collector.CollectorStatement, e.Col)
+	}
+	tgt := collector.Target{
+		Namespace: "db", Cluster: "pg", Pod: "pg-1",
+		Role: "primary", Address: "pg-1.db.svc:5432",
+		Source: collector.SourceSQL, PGMajor: 16,
+	}
+	// Round one: the baseline. The rollup table writes nothing on a first
+	// round (R3.3's first rule — no baseline to diff against), so the first
+	// round's proof is that the round itself succeeded; the second round is
+	// where "the store got the rows" becomes observable.
+	res, err := sc.Collect(ctx, tgt)
+	if err != nil {
+		t.Fatalf("Collect (baseline round): %v", err)
+	}
+	if len(res.Samples) == 0 {
+		t.Error("Collect returned no samples; the metrics plane regressed while the write path was being proved")
+	}
+	// Both rounds ran and each queried both views — the stub saw the queries,
+	// so a wiring that attached a sink to a collector that never ran would not
+	// pass on an empty round either.
+	if _, err := sc.Collect(ctx, tgt); err != nil {
+		t.Fatalf("Collect (delta round): %v", err)
+	}
+	if tx.stmtRounds != 2 {
+		t.Errorf("statements-view queries = %d, want 2 (one per round)", tx.stmtRounds)
+	}
+	if !sawView(tx.queries, "pg_stat_statements_info") || !sawView(tx.queries, "pg_stat_statements") {
+		t.Errorf("the rounds queried %v; want both views", tx.queries)
+	}
+
+	// The read-back: the rounds' rows persisted, and the dimension rollups the
+	// producer contract (R3.7's cell ruling) demands are queryable through the
+	// same routes the API serves. The delta round's rollup is 250-100 calls
+	// and 3000-1500 ms against the baseline round.
+	// The read window is explicit rather than defaulted: the default is
+	// now-RetentionWindow()..now, and the stub's fixed November clock ages out
+	// of it, so a defaulted read would answer empty for a store that did get
+	// the rows. R8.4's from/to are the window a real request carries anyway.
+	q := api.ListQuery{From: time.Date(2026, 11, 22, 9, 0, 0, 0, time.UTC), To: time.Date(2026, 11, 22, 11, 0, 0, 0, time.UTC)}
+	views, err := st.Databases(ctx, q)
+	if err != nil {
+		t.Fatalf("Databases: %v", err)
+	}
+	if len(views) != 1 || views[0].Database != "app" {
+		t.Fatalf("Databases = %+v, want exactly one row for database app", views)
+	}
+	if views[0].Namespace != "db" || views[0].Cluster != "pg" {
+		t.Errorf("row keyed %q/%q, want db/pg", views[0].Namespace, views[0].Cluster)
+	}
+	if views[0].TimesCalled != 150 {
+		t.Errorf("TimesCalled = %d, want 150 (the delta round's 250 calls minus the baseline's 100)", views[0].TimesCalled)
+	}
+	if views[0].TotalExecTimeMs != 1500 {
+		t.Errorf("TotalExecTimeMs = %v, want 1500", views[0].TotalExecTimeMs)
+	}
+	users, err := st.Users(ctx, q)
+	if err != nil {
+		t.Fatalf("Users: %v", err)
+	}
+	if len(users) != 1 || users[0].UserName != "appuser" {
+		t.Errorf("Users = %+v, want exactly one row for appuser", users)
+	}
+}
+
+// TestAttachStatementSinkGates covers the two "no" answers: the memory profile
+// (no store to attach) and a registry with no statement entry (the nil-opener
+// gate). Both must report false and leave the process the metrics-plane
+// collector it already was.
+func TestAttachStatementSinkGates(t *testing.T) {
+	tx := &stmtWireTx{}
+	reg, err := newRegistry((*kube.Client)(nil), stmtWireOpener{tx: tx}, collector.Overrides{},
+		collector.SQLConfig{Now: func() time.Time { return wireClock }}, collector.LogSourceOff, false)
+	if err != nil {
+		t.Fatalf("newRegistry: %v", err)
+	}
+	if attachStatementSink(reg, nil) {
+		t.Error("attachStatementSink(reg, nil) = true on the memory profile, want false")
+	}
+	// The nil-opener registry: newRegistry's gate registers the four non-opener
+	// collectors and none of the SQL ones, so the statement entry is absent.
+	nilReg, err := newRegistry((*kube.Client)(nil), nil, collector.Overrides{},
+		collector.SQLConfig{}, collector.LogSourceOff, false)
+	if err != nil {
+		t.Fatalf("newRegistry(nil opener): %v", err)
+	}
+	if _, ok := nilReg.Get(collector.CollectorStatement); ok {
+		t.Fatal("the nil-opener registry has a statement entry; the gate this subtest pins has moved")
+	}
+	st, err := store.Open(store.Config{Path: filepath.Join(t.TempDir(), "gate.db")})
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if attachStatementSink(nilReg, st) {
+		t.Error("attachStatementSink on the nil-opener registry = true, want false")
+	}
+}
+
+// sawView reports whether any recorded query targets the named view.
+func sawView(queries []string, view string) bool {
+	for _, q := range queries {
+		if strings.Contains(q, view) {
+			return true
+		}
+	}
+	return false
 }

@@ -948,6 +948,21 @@ func runServe(args []string) int {
 				cfg.WaitEvents = src
 			}
 		}
+		// R3.7's producer half — the write side of the SnapshotSink seam A3's
+		// S462 filed as missing. A5 landed the seam and PutSnapshots; this is
+		// the registration that makes them a running pipeline: the store is
+		// attached to the statements collector the registry built above, so
+		// each round's typed rows reach query, query_source, query_rollup and
+		// dimension_rollup instead of stopping at the metrics plane. The
+		// post-registration shape is the one the activity wiring above uses
+		// and WithSnapshotSink's docblock asks for — the registry holds the
+		// *StatementsCollector pointer, so attaching mutates the registered
+		// collector in place and the scheduler's next Collect hands the rows
+		// over. attachStatementSink carries the two "no" gates (no statement
+		// entry in the registry, no store in the profile); it is a named
+		// function for the reason its docblock gives: the wiring is what the
+		// test exercises, and an inline block here cannot be.
+		attachStatementSink(reg, bundle.store)
 		// The three R2.9 flags are read here, at the one place a Config is built for
 		// a real round. A flag declared and never passed is the failure R11.8's dump
 		// exists to expose — the dump would print --max-concurrent-sql 8 while the
@@ -1142,6 +1157,41 @@ func runServe(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// attachStatementSink is R3.7's producer wiring: it hands the SQLite store to
+// the statements collector the registry holds, so the round's typed rows reach
+// the store, and reports whether it attached.
+//
+// It is a named function rather than an inline block in runServe for one
+// reason: the block *is* the wiring between the seam (A5's SnapshotSink and
+// PutSnapshots) and the running process, and the wiring is what a test has to
+// exercise — an inline block can only be exercised by running the whole
+// binary, which is how the seam sat unattached through A5's three landings
+// while every layer below it stayed green. Run through the registry the same
+// way the scheduler reaches a collector (Get, then the type assertion), so
+// what the test attaches is what runServe attaches.
+//
+// The two gates are the two ways the honest answer is "no". No statement
+// entry: newRegistry's nil-opener gate registers only the four non-opener
+// collectors, or --disable-collector=statement removed it — a process that
+// cannot read pg_stat_statements has no rows to persist. No store: the memory
+// profile's bundle.store is nil, and the nil check is what keeps that process
+// the metrics-plane collector it already is rather than one writing rows
+// nothing will read. The type assertion is the same one the activity wiring
+// above makes; *store.Store satisfies collector.SnapshotSink at this call,
+// which the compiler checks here and internal/store/sink.go asserts.
+func attachStatementSink(reg *collector.Registry, st *store.Store) bool {
+	e, ok := reg.Get(collector.CollectorStatement)
+	if !ok {
+		return false
+	}
+	sc, ok := e.Col.(*collector.StatementsCollector)
+	if !ok || st == nil {
+		return false
+	}
+	sc.WithSnapshotSink(st)
+	return true
 }
 
 // runRetention is the maintenance loop Store.Purge's docblock promises ("the
@@ -1402,7 +1452,7 @@ func openStoreFile(path string, cfg store.Config) (sinkBundle, error) {
 		databases: st, users: st, clientAddresses: st, events: st, queryPlans: st,
 		// store is set here for the reason the field's docblock gives: it is the
 		// one member of the bundle that is the concrete *store.Store rather than a
-		// narrower interface over it, and runRetention's gate (main.go:1003) reads
+		// narrower interface over it, and runRetention's gate (main.go:1018) reads
 		// it. Omitting it left that gate false for both profiles, so the SQLite
 		// retention loop the comment above it announces never ran — the bug the
 		// gate was written to fix stayed live. sink_bundle_test.go is what caught

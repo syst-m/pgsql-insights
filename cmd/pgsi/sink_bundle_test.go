@@ -4,11 +4,11 @@ package main
 // it.
 //
 // The gap these close is narrow and worth stating precisely, because
-// TestOpenSinkProfiles (`cmd/pgsi/main_test.go:245`) already exercises both
+// TestOpenSinkProfiles (`cmd/pgsi/main_test.go:246`) already exercises both
 // constructors. What it checks is that each field is non-nil and of the right
 // type — and two different *store.Store values satisfy every one of those
 // assertions. That is the exact failure sinkBundle's own docblock names
-// (`cmd/pgsi/main.go:1196-1197`: "a process that fills them with three different
+// (`cmd/pgsi/main.go:1246-1247`: "a process that fills them with three different
 // objects reports the size of one store while serving queries from another"), so
 // the property the type exists to enforce was the property no test checked.
 // TestSinkBundleFieldsResolveToOneStore compares each field against the bundle's

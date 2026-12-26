@@ -719,7 +719,7 @@ RID_ONLY = re.compile(r"^R\d+(?:\.\d+)?$")
 # regex then over-corrected one cite in the other direction -- `docs/reviews/finding-index.md:364`'s
 # `internal/kube/client.go:300` sits *inside* a parenthetical, and cutting the nested
 # `(kc.GetDirect, ...)` out of the quoted call expression left the bare
-# `collector.NewEventsCollector`, a string that belongs to the earlier `cmd/pgsi/main.go:1355` -- so
+# `collector.NewEventsCollector`, a string that belongs to the earlier `cmd/pgsi/main.go:1556` -- so
 # the parens come out only where they are not inside a quoted string.
 def _adj_source(line, start):
     """The text CLAIM_ADJ may read as the claim of the cite that starts at `start`.

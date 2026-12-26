@@ -22,7 +22,7 @@
 // for exactly this shape in the present tense — "the projection from a fleet
 // entry to a collector.Target lives in cmd/pgsi (targets.go's ...)" — and
 // `NewProbePresenceSource`'s second parameter is the same target-resolver func
-// this file's `targets` field is. `cmd/pgsi/main.go:968` builds that closure for
+// this file's `targets` field is. `cmd/pgsi/main.go:983` builds that closure for
 // the extension-presence route; `newActivitySource` below is given an equivalent
 // one for these two routes.
 //
@@ -159,7 +159,7 @@ type activitySource struct {
 	// file's behaviour be tested without a cluster.
 	//
 	// It is called per request rather than snapshotted, which is the rule
-	// `cmd/pgsi/main.go:967` states for its own closure: "a cluster that appears
+	// `cmd/pgsi/main.go:982` states for its own closure: "a cluster that appears
 	// mid-round has to be resolvable by this route in the same round it becomes
 	// collectable".
 	targets func(namespace, cluster string) (collector.Target, bool)
@@ -211,7 +211,7 @@ func newActivitySource(
 // It exists as a function rather than an inline literal at the call site because
 // there are now two of these closures in the package and they must not drift:
 // `cmd/pgsi/main.go`'s extension-presence source gets one built over the same
-// `collectTargets(disc.Inventory(), apiBase, logSource)` call (`cmd/pgsi/main.go:967`), and this one
+// `collectTargets(disc.Inventory(), apiBase, logSource)` call (`cmd/pgsi/main.go:982`), and this one
 // serves the two session routes and R4.3's wait-events route. Two literals over
 // the same expression is where one gets updated and the other does not.
 //
@@ -400,7 +400,7 @@ func s6TargetFor(tgt collector.Target) collector.Target {
 // resolveFingerprints is R4.7's join for one request: the fingerprints of every
 // queryid in a session set, or nil when this process has no store to ask.
 //
-// The nil branch is the memory store profile. `cmd/pgsi/main.go:1288`'s openSink
+// The nil branch is the memory store profile. `cmd/pgsi/main.go:1338`'s openSink
 // returns a sinkBundle with a nil *store.Store there, storeQueryIDs turns that
 // into a nil interface, and the answer here is a nil map — which every projection
 // below indexes without a guard, because indexing a nil map is legal Go and yields

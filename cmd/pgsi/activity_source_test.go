@@ -26,7 +26,7 @@ func listQueryFor(namespace, cluster string) api.ListQuery {
 
 // The fakes in this file answer; the fake in main_test.go does not.
 //
-// `fakeSQLOpener` (`cmd/pgsi/main_test.go:21`) exists to be non-nil — its Begin
+// `fakeSQLOpener` (`cmd/pgsi/main_test.go:22`) exists to be non-nil — its Begin
 // returns errFakeNoTx and its own docblock says "a test that hits it is a test that
 // started calling collectors, which is not what a registry test does". This file's
 // fakes are the opposite kind: the adapter's job is to project what the collector

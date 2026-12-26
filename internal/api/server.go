@@ -190,7 +190,7 @@ type Config struct {
 	// per interface is what lets it — the reason QueryDetail and QueryPlans are
 	// separate fields too.
 	//
-	// `cmd/pgsi/main.go:953` assigns it — `api.NewProbePresenceSource(pr, …)`, the
+	// `cmd/pgsi/main.go:968` assigns it — `api.NewProbePresenceSource(pr, …)`, the
 	// producer that turns the collector's published samples into
 	// `dto.ExtensionPresenceView` rows. The field used to be the seam with nothing
 	// on the other side of it, and wiring cmd/pgsi's assignment was described as
