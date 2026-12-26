@@ -59,6 +59,12 @@ import (
 // where a signature drift would be invisible (detail.go gives the full argument).
 var _ collector.Sink = (*Store)(nil)
 
+// The same assertion for the round's rows: PutSnapshots is what
+// collector.SnapshotSink names (statements.go carries the S462 argument for why
+// the rows need their own seam), and a rename on either side fails here instead
+// of silently unregistering the write path.
+var _ collector.SnapshotSink = (*Store)(nil)
+
 // sinkPayload is what one sink_current row's blob holds.
 //
 // The wrapper exists so the blob has a name and a shape to extend. Encoding

@@ -164,6 +164,11 @@ const (
 //   - Any counter decreased (same epoch) → that counter's delta is 0. On PG13
 //     this is the only reset signal there is, and it is also the guard against a
 //     collector bug writing a smaller value over a larger one.
+//
+// PutSnapshots is the production entry point for a whole round (it is what
+// collector.SnapshotSink names); this method is the per-snapshot unit it is
+// built from, and the shape a single-snapshot caller — a test seeding one
+// round, a backfill — uses directly.
 func (s *Store) PutSnapshot(ctx context.Context, snap Snapshot) error {
 	if err := validateSnapshot(snap); err != nil {
 		return err
@@ -308,6 +313,30 @@ func (s *Store) PutSnapshot(ctx context.Context, snap Snapshot) error {
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store: commit: %w", err)
+	}
+	return nil
+}
+
+// PutSnapshots stores one collector round's snapshots — one per database the
+// round covered — and is the method collector.SnapshotSink names, so the
+// statements collector's rows reach this store at all. A3's S462 filed the
+// gap: until a round's snapshots were handed to a store, query, query_source
+// and query_rollup were empty in production, R3.3's first rule suppressed
+// every rollup row (no baseline to diff against), and R3.7's dimension
+// producer would have had nothing to sum.
+//
+// The empty slice is a no-op, matching the collector's contract that a round
+// which collected nothing is not a failure. A failing snapshot stops the loop
+// with its error: the snapshots before it are committed (each PutSnapshot is
+// its own transaction, and R3.3's baseline is per source, so a partial round
+// leaves the committed sources consistent), and the next round's deltas are
+// computed against whatever baseline survived — the same recovery a process
+// crash mid-round would produce, so no extra machinery is owed here.
+func (s *Store) PutSnapshots(ctx context.Context, snaps []Snapshot) error {
+	for _, snap := range snaps {
+		if err := s.PutSnapshot(ctx, snap); err != nil {
+			return err
+		}
 	}
 	return nil
 }

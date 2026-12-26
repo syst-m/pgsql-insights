@@ -11,6 +11,7 @@ package collector
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -1216,4 +1217,111 @@ func TestStatementsExcludeRoleIsTheBelt(t *testing.T) {
 			t.Errorf("pg_stat_statements_info carries a WHERE (%q); the view has no query column to filter", got)
 		}
 	})
+}
+
+// ---------------------------------------------------------------------------
+// The SnapshotSink seam (A3's S462's wiring): the round's typed rows reach the
+// store through Collect when a sink is attached, the whole fan-out in one call,
+// and a sink failure fails the round the way R2.2 says a failed round must.
+// ---------------------------------------------------------------------------
+
+// recordingSink is a SnapshotSink that records every hand-off it receives.
+type recordingSink struct {
+	calls int
+	got   []Snapshot
+	err   error
+}
+
+func (r *recordingSink) PutSnapshots(ctx context.Context, snaps []Snapshot) error {
+	r.calls++
+	r.got = append(r.got, snaps...)
+	return r.err
+}
+
+// TestStatementsSnapshotSinkReceivesTheWholeRound pins the hand-off: one Collect
+// call, one PutSnapshots call, every database's snapshot in it.
+//
+// The whole-round shape is the point rather than an implementation detail:
+// R5.4's collapse counts distinct databases within one batch (A3's S460), so a
+// per-snapshot hand-off would hand the store a batch of one database every time
+// and the 500-database collapse could never fire.
+func TestStatementsSnapshotSinkReceivesTheWholeRound(t *testing.T) {
+	tgt := stmtTarget(16)
+	rows := []Row{
+		stmtRow(t, tgt, map[string]string{"datname": "app", "queryid": "1", "query": "SELECT 1"}),
+		stmtRow(t, tgt, map[string]string{"datname": "analytics", "queryid": "2", "query": "SELECT 2"}),
+	}
+	info := []Row{
+		stmtInfoRow(t, tgt, "app", "2026-11-01 00:00:00+00"),
+		stmtInfoRow(t, tgt, "analytics", "2026-11-01 00:00:00+00"),
+	}
+	c, _, _ := stmtFixture(t, tgt, rows, info)
+	sink := &recordingSink{}
+	c.WithSnapshotSink(sink)
+
+	res, err := c.Collect(context.Background(), tgt)
+	if err != nil {
+		t.Fatalf("Collect: %v", err)
+	}
+	if sink.calls != 1 {
+		t.Fatalf("PutSnapshots called %d times, want 1 (the whole round is one batch)", sink.calls)
+	}
+	if len(sink.got) != 2 {
+		t.Fatalf("sink received %d snapshots, want 2 (one per database)", len(sink.got))
+	}
+	names := map[string]bool{}
+	for _, s := range sink.got {
+		names[s.Source.Datname] = true
+	}
+	if !names["app"] || !names["analytics"] {
+		t.Errorf("sink received datnames %v, want app and analytics", names)
+	}
+	// The metrics plane still renders: the sink hand-off does not replace the
+	// samples, it accompanies them.
+	if len(res.Samples) == 0 {
+		t.Errorf("Collect returned no samples with a sink attached, want the R9.5 family")
+	}
+}
+
+// TestStatementsSnapshotSinkFailureFailsTheRound pins the error path: a store
+// that cannot take the round's rows makes the round fail, so the scheduler's
+// R2.2 rule (a failed round does not publish) keeps the last-good sample set
+// and the store's rows and /metrics cannot drift apart.
+func TestStatementsSnapshotSinkFailureFailsTheRound(t *testing.T) {
+	tgt := stmtTarget(16)
+	rows := []Row{stmtRow(t, tgt, map[string]string{"datname": "app", "queryid": "1", "query": "SELECT 1"})}
+	info := []Row{stmtInfoRow(t, tgt, "app", "2026-11-01 00:00:00+00")}
+	c, _, _ := stmtFixture(t, tgt, rows, info)
+	sink := &recordingSink{err: errors.New("disk on fire")}
+	c.WithSnapshotSink(sink)
+
+	res, err := c.Collect(context.Background(), tgt)
+	if err == nil {
+		t.Fatal("Collect = nil error with a failing sink, want the sink's failure")
+	}
+	if !strings.Contains(err.Error(), "disk on fire") {
+		t.Errorf("error = %v, want it to carry the sink's failure", err)
+	}
+	if len(res.Samples) != 0 {
+		t.Errorf("failed round returned %d samples, want 0 (the scheduler discards a failed round's Result; returning samples invites a half-publish)", len(res.Samples))
+	}
+}
+
+// TestStatementsCollectWithoutSinkIsUnchanged pins that the seam is optional:
+// a collector built the way the registry builds one (no WithSnapshotSink call)
+// behaves exactly as it did before the sink existed — rows collected, samples
+// rendered, no panic on the nil interface.
+func TestStatementsCollectWithoutSinkIsUnchanged(t *testing.T) {
+	tgt := stmtTarget(16)
+	rows := []Row{stmtRow(t, tgt, map[string]string{"datname": "app", "queryid": "1", "query": "SELECT 1"})}
+	info := []Row{stmtInfoRow(t, tgt, "app", "2026-11-01 00:00:00+00")}
+	c, _, _ := stmtFixture(t, tgt, rows, info)
+
+	res, err := c.Collect(context.Background(), tgt)
+	if err != nil {
+		t.Fatalf("Collect: %v", err)
+	}
+	if len(res.Samples) != len(statementMembers) {
+		t.Errorf("got %d samples, want %d (one per S25 member)", len(res.Samples), len(statementMembers))
+	}
 }

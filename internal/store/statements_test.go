@@ -611,3 +611,80 @@ func TestPutSnapshotPlanChange(t *testing.T) {
 		t.Errorf("plan_change rows = %d, want 1 (an unchanged plan adds no row)", got)
 	}
 }
+
+// TestPutSnapshotsStoresEverySnapshotOfTheRound pins the S462 wiring on the
+// store side: the batch entry point the collector's SnapshotSink names writes
+// every snapshot's registry, baseline and rollup rows — the tables that were
+// empty in production because nothing ever called PutSnapshot.
+//
+// The fixture is the fan-out shape CollectStatements produces: two databases in
+// one round, each with its own baseline epoch, diffed against a first round.
+func TestPutSnapshotsStoresEverySnapshotOfTheRound(t *testing.T) {
+	now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+	s := openMem(t, now)
+	ctx := context.Background()
+
+	// Round one: the baseline, one database each.
+	err := s.PutSnapshots(ctx, []Snapshot{
+		snap(now.Add(-2*time.Minute), now.Add(-720*time.Hour),
+			row("1111111111", "SELECT * FROM orders WHERE id = 42", 10, 100)),
+		snapFrom(sourceIn("analytics"), now.Add(-2*time.Minute), now.Add(-720*time.Hour),
+			row("2222222222", "SELECT count(*) FROM events", 4, 40)),
+	})
+	if err != nil {
+		t.Fatalf("PutSnapshots (baseline): %v", err)
+	}
+
+	// Round two: the deltas. app's statement ran 5 more calls; analytics is
+	// unchanged, so its delta is zero but the snapshot must still land.
+	err = s.PutSnapshots(ctx, []Snapshot{
+		snap(now.Add(-time.Minute), now.Add(-720*time.Hour),
+			row("1111111111", "SELECT * FROM orders WHERE id = 42", 15, 150)),
+		snapFrom(sourceIn("analytics"), now.Add(-time.Minute), now.Add(-720*time.Hour),
+			row("2222222222", "SELECT count(*) FROM events", 4, 40)),
+	})
+	if err != nil {
+		t.Fatalf("PutSnapshots (delta round): %v", err)
+	}
+
+	if got := countRows(t, s, "query_source"); got != 2 {
+		t.Errorf("query_source rows = %d, want 2 (one per database)", got)
+	}
+	rollups := rollupRows(t, s)
+	if len(rollups) != 2 {
+		t.Fatalf("query_rollup rows = %d, want 2 (one delta per database)", len(rollups))
+	}
+	// The fingerprints are hashes, not the fixture's queryids, so the
+	// assertion is on the multiset of deltas: one row moved by 5 calls, the
+	// other by 0.
+	gotCalls := map[int64]int{}
+	for _, r := range rollups {
+		gotCalls[r.calls]++
+	}
+	if gotCalls[5] != 1 || gotCalls[0] != 1 {
+		t.Errorf("rollup call deltas = %v, want one row at 5 (orders) and one at 0 (events unchanged)", gotCalls)
+	}
+}
+
+// TestPutSnapshotsEmptyIsNoop pins the collector contract's edge: a round that
+// collected nothing is not a failure and writes nothing.
+func TestPutSnapshotsEmptyIsNoop(t *testing.T) {
+	now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+	s := openMem(t, now)
+	if err := s.PutSnapshots(context.Background(), nil); err != nil {
+		t.Fatalf("PutSnapshots(nil): %v", err)
+	}
+	if err := s.PutSnapshots(context.Background(), []Snapshot{}); err != nil {
+		t.Fatalf("PutSnapshots(empty): %v", err)
+	}
+	if got := countRows(t, s, "query"); got != 0 {
+		t.Errorf("query rows = %d, want 0", got)
+	}
+}
+
+// TestStoreSatisfiesSnapshotSink is the runtime half of the compile-time
+// assertion in sink.go: the interface the collector hands rounds to names a
+// method this store actually has.
+func TestStoreSatisfiesSnapshotSink(t *testing.T) {
+	var _ collector.SnapshotSink = (*Store)(nil)
+}

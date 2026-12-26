@@ -322,6 +322,31 @@ type StatementsCollector struct {
 	topN        int
 	excludeRole string
 	plans       *PlanSampler
+	snapsink    SnapshotSink
+}
+
+// SnapshotSink is where a statements round's typed rows go — the write half of
+// R3.7's producer contract, and the seam A3's S462 filed as missing: the
+// statement-to-store pipeline was unwired end to end, PutSnapshot had no
+// non-test caller, and the Collector interface "has nowhere to put" the rows
+// (Collect's own docblock said as much).
+//
+// It is a separate interface rather than a method on Sink for the reason
+// ProbePublisher and EventPublisher's docblocks each give: Sink's contract is
+// the sample set (Publish replaces what /metrics serves), and the rows are a
+// different product of the same round with a different consumer. The SQLite
+// store (internal/store's Store.PutSnapshots) is the production
+// implementation; a collector with no sink set is the metrics-plane-only
+// collector the interface always described, so nothing that runs today changes
+// behavior by this type existing.
+//
+// The method takes the round's whole slice, not one snapshot, because that is
+// the shape the store's batch rules need: CollectStatements fans out one
+// Snapshot per database and R5.4's collapse counts distinct databases within
+// one batch (A3's S460), so a per-snapshot hand-off would hand the guard a
+// batch of one database every time.
+type SnapshotSink interface {
+	PutSnapshots(ctx context.Context, snaps []Snapshot) error
 }
 
 // NewStatementsCollector builds the collector on top of an opener (R2.7's
@@ -453,12 +478,26 @@ func (c *StatementsCollector) projections(tgt Target) ([]viewProjection, error) 
 // It runs the round through CollectStatements and renders the R9.5 family from
 // the rows that round returned, so a metric value is always derivable from a row
 // the API can also show. The rows themselves are what the store wants and the
-// interface has nowhere to put them, which is why the interface method drops them
-// and the typed method returns them.
+// interface has nowhere to put them, which is why the typed method returns them
+// and a collector with a SnapshotSink attached (WithSnapshotSink) hands them to
+// that sink from here — the seam A3's S462 filed as missing.
 func (c *StatementsCollector) Collect(ctx context.Context, tgt Target) (Result, error) {
 	snaps, res, err := c.CollectStatements(ctx, tgt)
 	if err != nil {
 		return res, err
+	}
+	// The store's write half, before the samples are assembled. A sink failure
+	// fails the round: R2.2's last-good rule is the scheduler not publishing a
+	// failed round's samples, and publishing the metrics while dropping the
+	// rows would leave /metrics and the store describing two different minutes
+	// — the divergence R3.14's week-over-week answer is read against. An empty
+	// snapshot set is not a failure and not a call: a round that collected
+	// nothing has nothing to hand the store, and the setup-gap path above
+	// (no snapshots, one sample) returns before here.
+	if c.snapsink != nil && len(snaps) > 0 {
+		if err := c.snapsink.PutSnapshots(ctx, snaps); err != nil {
+			return Result{}, fmt.Errorf("collector %s: snapshot sink: %w", CollectorStatement, err)
+		}
 	}
 	res.Samples = append(res.Samples, c.samplesFor(snaps)...)
 	return res, nil
@@ -941,6 +980,21 @@ func (c *StatementsCollector) specFor(v pgversion.View) QuerySpec {
 // plans (sample on a nil receiver returns no plans and issues no queries).
 func (c *StatementsCollector) WithPlanSampler(s *PlanSampler) *StatementsCollector {
 	c.plans = s
+	return c
+}
+
+// WithSnapshotSink attaches the round's rows to a SnapshotSink and returns c,
+// the WithPlanSampler builder shape: the constructor signature is shared by
+// every registry entry and the sink is wiring only the store profile has.
+//
+// The registry holds the *StatementsCollector pointer, so cmd/pgsi can attach
+// the sink after the registry is built — the same post-registration shape the
+// ActivityCollector wiring already uses — without re-registering anything.
+// Attaching mutates the registered collector in place; that is what WithPlanSampler
+// does too, and it is why the method is safe to call once at startup and never
+// again.
+func (c *StatementsCollector) WithSnapshotSink(s SnapshotSink) *StatementsCollector {
+	c.snapsink = s
 	return c
 }
 
