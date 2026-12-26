@@ -163,9 +163,12 @@ type podStatus struct {
 	// archive; empty or absent means no recorded failure (the cookbook capture).
 	LastFailedWAL string `json:"lastFailedWAL"`
 	// LastFailedWALTime is when that failure was last seen. The wire form is an
-	// RFC3339 instant, with "-infinity" the value a Go zero time marshals to —
-	// parseEventTime refuses it, which is the not-known rule doing its job on the
-	// one capture in the fixture set that carries it.
+	// RFC3339 instant, with "-infinity" PostgreSQL's `neginfinity` — the value an
+	// unset timestamptz column serialises to, not the value a Go zero time
+	// marshals to (a zero time marshals to "0001-01-01T00:00:00Z", and
+	// time.Parse(time.RFC3339, "-infinity") fails) — which parseEventTime
+	// refuses, the not-known rule doing its job on the one capture in the fixture
+	// set that carries it.
 	LastFailedWALTime string `json:"lastFailedWALTime"`
 }
 

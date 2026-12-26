@@ -856,10 +856,12 @@ func runServe(args []string) int {
 		// one the row gives: an empty 200 looks like a quiet cluster.
 		//
 		// Registry.Get plus a type assertion, rather than a registry field or a
-		// constructor that returns ten collectors and one collector: the registry
-		// owns ten and the Config needs one. The assertion is also what makes the
-		// nil-opener shape correct — `newRegistry`'s gate registers pooler alone when
-		// the opener is nil, so `Get` misses, both fields stay nil, and each api
+		// constructor that returns one collector per source and the Config needs
+		// one: the registry owns the whole set newRegistry builds and the Config
+		// needs one member of it. The assertion is also what makes the
+		// nil-opener shape correct — `newRegistry`'s gate registers the four
+		// non-opener collectors when the opener is nil, so `Get` misses, both
+		// fields stay nil, and each api
 		// accessor hands back its documented empty source. That is the answer for a
 		// process that cannot run the query, and it is not the same thing as
 		// assigning a source that cannot answer, which is the typed-nil class
@@ -1392,8 +1394,10 @@ func openStoreFile(path string, cfg store.Config) (sinkBundle, error) {
 // require block listed five modules. Prose describing its own file has no
 // checker, so the only cheap moment to fix it is the commit that makes it false.
 //
-// The pooler-clients collector is the ninth and the pooler itself the tenth;
-// the pooler is constructible independently of the opener: NewPoolerCollector
+// pooler-clients rides the opener-gated branch below rather than a numbered
+// position in a list that has outgrown numbering; the count of the opener-gated
+// set is the twelve the block above names. The pooler is constructible
+// independently of the opener: NewPoolerCollector
 // takes a MetricsFetch, and pooler.go:51-54 says the production implementation
 // "is a method value — kube.Client.GetDirect(ctx, url) has exactly this signature
 // (client.go:300) — so wiring it in cmd/pgsi is `kube.GetDirect` with no
@@ -1495,13 +1499,15 @@ func newRegistry(kc *kube.Client, opener collector.SQLOpener, ov collector.Overr
 		collectors = append(collectors, logs)
 	}
 
-	// The nine §3.3 SQL collectors plus pooler-clients ride the opener — ten
-	// constructors in the append below — and the nil check is the reason the
-	// signature has an opener parameter at all. Each of the ten constructors is
+	// The twelve opener-gated collectors — pooler-clients, activity, bloat,
+	// database, io, locks, replication, sequences, settings, statements, wal and
+	// xmin, the set the docblock above names — ride the opener, and the nil check
+	// is the reason the signature has an opener parameter at all. Each of the
+	// twelve constructors is
 	// `func NewXCollector(opener SQLOpener, cfg SQLConfig) *XCollector` — one
 	// return value, no error — so each accepts a nil opener at construction and
-	// only fails when Collect runs. Registering ten collectors that cannot
-	// collect would turn a wiring gap into nine error logs per round on a healthy
+	// only fails when Collect runs. Registering twelve collectors that cannot
+	// collect would turn a wiring gap into twelve error logs per round on a healthy
 	// /metrics endpoint, which is R8.7's shape (a process that answers 200 and is
 	// not actually working) reproduced inside the registry. Gating here makes the
 	// registry's contents say what the process can actually do.
