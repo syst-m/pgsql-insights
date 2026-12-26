@@ -210,7 +210,7 @@ cites beside it.
   `internal/collector/naming.go:721` adds the `log_errors` export row and
   `internal/collector/naming_test.go:186` moves `wantDotless` 51→52 with it;
   `cmd/pgsi/main.go:193` adds the field, `cmd/pgsi/main.go:477` the flag and
-  `cmd/pgsi/main.go:1439` the `newRegistry` parameter; `cmd/pgsi/config.go:221` rows the flag in
+  `cmd/pgsi/main.go:1458` the `newRegistry` parameter; `cmd/pgsi/config.go:221` rows the flag in
   the settings table; `cmd/pgsi/targets.go:110` takes the value in `collectTargets` and
   `cmd/pgsi/targets.go:387`'s `podLogsURL` builds the S10 address;
   `cmd/pgsi/activity_source.go:206`'s `targetResolver` threads the same set. The remaining four

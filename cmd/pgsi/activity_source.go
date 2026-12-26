@@ -400,7 +400,7 @@ func s6TargetFor(tgt collector.Target) collector.Target {
 // resolveFingerprints is R4.7's join for one request: the fingerprints of every
 // queryid in a session set, or nil when this process has no store to ask.
 //
-// The nil branch is the memory store profile. `cmd/pgsi/main.go:1338`'s openSink
+// The nil branch is the memory store profile. `cmd/pgsi/main.go:1357`'s openSink
 // returns a sinkBundle with a nil *store.Store there, storeQueryIDs turns that
 // into a nil interface, and the answer here is a nil map — which every projection
 // below indexes without a guard, because indexing a nil map is legal Go and yields

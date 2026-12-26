@@ -34,7 +34,7 @@
 // `cmd/pgsi/main.go:1063`, `cmd/pgsi/main.go:1069` and
 // `cmd/pgsi/main.go:1083`; the pair this comment carried, 978 and 992,
 // had drifted by the time the completion commit retargeted them) — and
-// `newRegistry` (`cmd/pgsi/main.go:1546`) is the only production registry. Both are
+// `newRegistry` (`cmd/pgsi/main.go:1565`) is the only production registry. Both are
 // package-private to main, so a benchmark in internal/collector could measure a
 // scheduler with a hand-written target literal, which is exactly the thing the
 // ruling says not to do: it would be measuring a target set the binary never

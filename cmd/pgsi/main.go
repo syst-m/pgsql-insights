@@ -1224,21 +1224,7 @@ func runRetention(ctx context.Context, st *store.Store, interval time.Duration, 
 				log.Error("retention purge", "error", err.Error())
 			}
 		} else {
-			// Every field of the report, not a subset: the counts are the answer to
-			// "did retention run", and a report logged with two of its ten fields
-			// present is a log line that cannot be audited against the struct.
-			log.Info("retention purge",
-				"rollups_deleted", report.RollupsDeleted,
-				"evicted_rollups", report.EvictedRollups,
-				"plans_deleted", report.PlansDeleted,
-				"changes_deleted", report.ChangesDeleted,
-				"sink_deleted", report.SinkDeleted,
-				"latency_samples_deleted", report.LatencySamplesDeleted,
-				"queries_deleted", report.QueriesDeleted,
-				"bytes_before", report.BytesBefore,
-				"bytes_after", report.BytesAfter,
-				"window", report.Window.String(),
-			)
+			logPurgeReport(log, report)
 		}
 		if ctx.Err() != nil {
 			return
@@ -1251,6 +1237,39 @@ func runRetention(ctx context.Context, st *store.Store, interval time.Duration, 
 		case <-timer.C:
 		}
 	}
+}
+
+// logPurgeReport renders one PurgeReport as the retention log line.
+//
+// Every field of the report, not a subset: the counts are the answer to "did
+// retention run", and a report logged with any of its fields missing is a log
+// line that cannot be audited against the struct. The field list had gone
+// stale twice — the loop was written before the dimension counters landed
+// (A5's 734c855 and ea5fa18) and before R5.8's system tables and R5.9's
+// events did — which is why the rendering is a function of the report and not
+// of the loop: the test below names all sixteen fields, so the next field
+// added to PurgeReport fails a test here rather than silently aging the line
+// out again. Fields are in PurgeReport's declaration order, the struct read
+// top to bottom against the log line read left to right.
+func logPurgeReport(log *slog.Logger, report store.PurgeReport) {
+	log.Info("retention purge",
+		"rollups_deleted", report.RollupsDeleted,
+		"evicted_rollups", report.EvictedRollups,
+		"dimensions_deleted", report.DimensionsDeleted,
+		"evicted_dimensions", report.EvictedDimensions,
+		"plans_deleted", report.PlansDeleted,
+		"changes_deleted", report.ChangesDeleted,
+		"sink_deleted", report.SinkDeleted,
+		"events_deleted", report.EventsDeleted,
+		"latency_samples_deleted", report.LatencySamplesDeleted,
+		"system_samples_deleted", report.SystemSamplesDeleted,
+		"system_series_deleted", report.SystemSeriesDeleted,
+		"queries_deleted", report.QueriesDeleted,
+		"bytes_before", report.BytesBefore,
+		"bytes_after", report.BytesAfter,
+		"window", report.Window.String(),
+		"system_window", report.SystemWindow.String(),
+	)
 }
 
 // defaultStoreProfile is --store's default value: §3.4:219's memory profile,

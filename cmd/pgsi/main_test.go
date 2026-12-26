@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"testing"
@@ -60,7 +63,7 @@ func TestNewRegistryShapes(t *testing.T) {
 	// (internal/collector/events.go's EventsFetch, inventory.go's
 	// ClusterStatusFetch, instance_status.go's InstanceStatusFetch), and
 	// kc.GetDirect is the production implementation for all four, exactly as
-	// main.go:1367-1369 promises for the S5 one; the delta is still "what needs an opener".
+	// main.go:1386-1388 promises for the S5 one; the delta is still "what needs an opener".
 	wantNoOpener := []string{collector.CollectorInstanceStatus, collector.CollectorInventory, collector.CollectorK8sEvents, collector.CollectorPooler}
 
 	wantSQL := []string{
@@ -785,4 +788,61 @@ func sawView(queries []string, view string) bool {
 		}
 	}
 	return false
+}
+
+// TestLogPurgeReportNamesEveryField pins the retention log line against the
+// struct it renders. The line had gone stale twice — the dimension counters
+// (734c855, ea5fa18) and the R5.8/R5.9 fields all landed after the loop was
+// written and the running binary reported none of them — so the guard is not
+// "these keys appear" alone (a constant compared against itself, S456's
+// shape) but the struct's own width measured by reflection: a field added to
+// store.PurgeReport without a renderer fails here, and a key wired to the
+// wrong field fails on the value checks.
+func TestLogPurgeReportNamesEveryField(t *testing.T) {
+	var buf bytes.Buffer
+	lg := slog.New(slog.NewTextHandler(&buf, nil))
+	report := store.PurgeReport{
+		RollupsDeleted:        1,
+		EvictedRollups:        2,
+		DimensionsDeleted:     3,
+		EvictedDimensions:     4,
+		PlansDeleted:          5,
+		ChangesDeleted:        6,
+		SinkDeleted:           7,
+		EventsDeleted:         8,
+		LatencySamplesDeleted: 9,
+		SystemSamplesDeleted:  10,
+		SystemSeriesDeleted:   11,
+		QueriesDeleted:        12,
+		BytesBefore:           13,
+		BytesAfter:            14,
+		Window:                7 * 24 * time.Hour,
+		SystemWindow:          30 * 24 * time.Hour,
+	}
+	logPurgeReport(lg, report)
+	line := buf.String()
+
+	keys := []string{
+		"rollups_deleted", "evicted_rollups",
+		"dimensions_deleted", "evicted_dimensions",
+		"plans_deleted", "changes_deleted", "sink_deleted", "events_deleted",
+		"latency_samples_deleted", "system_samples_deleted", "system_series_deleted",
+		"queries_deleted", "bytes_before", "bytes_after",
+		"window", "system_window",
+	}
+	if n := reflect.TypeOf(report).NumField(); n != len(keys) {
+		t.Fatalf("store.PurgeReport has %d fields, the rendered line has %d keys — a field landed without a renderer", n, len(keys))
+	}
+	for _, key := range keys {
+		if !strings.Contains(line, key+"=") {
+			t.Errorf("the retention log line omits %q: %s", key, line)
+		}
+	}
+	// Value checks: a key present but wired to the wrong field is the second
+	// way this line can lie, and the key-presence check alone cannot see it.
+	for _, want := range []string{"dimensions_deleted=3", "evicted_dimensions=4", "events_deleted=8", "system_window=720h0m0s"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("the retention log line lacks %q (key present but wired wrong?): %s", want, line)
+		}
+	}
 }
