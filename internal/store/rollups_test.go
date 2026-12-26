@@ -243,7 +243,7 @@ func TestDimensionRollupArgs(t *testing.T) {
 
 	// The placeholder count and the arg count are one contract. A column added to
 	// upsertDimensionSQL without its entry in args() — or the reverse — is a
-	// runtime "sql: expected 22 arguments, include 21" on every write, and this
+	// runtime "sql: expected 23 arguments, include 22" on every write, and this
 	// assertion is the only place it can be caught before one runs.
 	if got, want := strings.Count(upsertDimensionSQL, "?"), len(args); got != want {
 		t.Fatalf("upsertDimensionSQL has %d placeholders, args() returns %d values", got, want)
@@ -251,11 +251,14 @@ func TestDimensionRollupArgs(t *testing.T) {
 
 	// The order is the SQL's column order, not the struct's field order, and the
 	// two differ: the SQL groups the label columns (kind, namespace, cluster,
-	// dim_hash, then the seven tag fields and the address) before the bucket, while
-	// the struct interleaves them. Every value here is distinct, so any swap of two
-	// adjacent entries is visible.
+	// pod, dim_hash, then the seven tag fields and the address) before the
+	// bucket, while the struct interleaves them. Every value here is distinct,
+	// so any swap of two adjacent entries is visible. Pod is the empty string
+	// on this row — a tag row's writer has no instance axis — and the empty
+	// member is a valid key member (S459), so the assertion pins its position
+	// like every other value.
 	want := []any{
-		"tag", "prod", "pg", r.digest(),
+		"tag", "prod", "pg", "", r.digest(),
 		tagApp, tagDB, tagUser,
 		tagAction, tagRoute, tagControler, tagFramework, tagDriver,
 		"", // client_address: a tag row has none, and args writes it anyway
@@ -1108,4 +1111,65 @@ func TestClientAddresses(t *testing.T) {
 			t.Fatalf("namespace=none: %d rows, want 0", len(out))
 		}
 	})
+}
+
+// TestDimensionRollupPodIsAPKMember is A3's S459 measurement, pinned: two pods
+// writing the same database dimension in the same minute are two rows, not one
+// row replaced by the other.
+//
+// The defect it pins was measured, not argued: before pod joined the PK, this
+// exact two-row batch of db1 at 10 ms and 90 ms read back from Databases as
+// db1 at 90 ms — INSERT OR REPLACE's replace-not-sum rule applied to a key
+// that did not identify the writer — with no error and no warning, and the
+// cluster's by-database tab reporting one pod's share as the other's. The fix
+// changes no route: the reads were pod-transparent already (dimensionRows
+// sums over pods), so what the read now answers is the sum, 100 ms, which is
+// what "which database accounts for the most load" means across a cluster.
+func TestDimensionRollupPodIsAPKMember(t *testing.T) {
+	ctx := context.Background()
+	s := openMem(t, seriesNow)
+	bucket := seriesNow.Add(-time.Hour)
+	mk := func(pod string, ms float64) DimensionRollup {
+		return DimensionRollup{
+			Dimensions: Dimensions{Kind: KindDatabase, Datname: "db1"},
+			Namespace:  "prod",
+			Cluster:    "pg",
+			Pod:        pod,
+			Bucket:     bucket,
+			Load:       DimensionLoad{TotalExecMs: ms},
+		}
+	}
+
+	if err := s.PutDimensionRollups(ctx, []DimensionRollup{mk("pg-1", 10), mk("pg-2", 90)}); err != nil {
+		t.Fatalf("PutDimensionRollups: %v", err)
+	}
+	if got := countRows(t, s, "dimension_rollup"); got != 2 {
+		t.Fatalf("dimension_rollup rows = %d, want 2 (one per pod — S459's collision)", got)
+	}
+	views, err := s.Databases(ctx, api.ListQuery{})
+	if err != nil {
+		t.Fatalf("Databases: %v", err)
+	}
+	if len(views) != 1 {
+		t.Fatalf("Databases returned %d rows, want 1 (db1, summed over the two pods)", len(views))
+	}
+	if got := views[0].TotalExecTimeMs; got != 100 {
+		t.Errorf("db1 total_exec_ms = %v, want 100 (10 + 90 across the two pods — the read was pod-transparent before and after)", got)
+	}
+
+	// The same pod twice is still replace-not-sum: a corrected re-write of one
+	// pod's minute replaces it, which is upsertDimensionSQL's own argument.
+	if err := s.PutDimensionRollups(ctx, []DimensionRollup{mk("pg-1", 12)}); err != nil {
+		t.Fatalf("PutDimensionRollups (corrected): %v", err)
+	}
+	if got := countRows(t, s, "dimension_rollup"); got != 2 {
+		t.Errorf("dimension_rollup rows = %d after a same-pod re-write, want 2 (replace, not append)", got)
+	}
+	views, err = s.Databases(ctx, api.ListQuery{})
+	if err != nil {
+		t.Fatalf("Databases: %v", err)
+	}
+	if got := views[0].TotalExecTimeMs; got != 102 {
+		t.Errorf("db1 total_exec_ms = %v, want 102 (pg-1 corrected to 12, pg-2 stays 90)", got)
+	}
 }

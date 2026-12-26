@@ -37,20 +37,27 @@
 //
 // cardinality.md:18 gives the per-tag row's Labels cell as `…,tag_hash`, and the
 // `…` there is the R9.3 set the other rows spell out in full: namespace, cluster,
-// pod, instance_role. The table has two of the four. dimension_rollup's PK is
-// (kind, namespace, cluster, dim_hash, bucket_kind, bucket) — schema.go:489, the
-// `dimensionTable` const running from :439 — and the rollup is a per-cluster
-// aggregate folded across pods: a minute's load for one
-// tag in one cluster is one row, with no column to say which pod's statements
-// contributed. So this family exports three labels — namespace, cluster, tag_hash —
-// and not five.
+// pod, instance_role. The table has three of the four — instance_role is the one
+// dimension_rollup has no column for, as it never did. The PK is
+// (kind, namespace, cluster, pod, dim_hash, bucket_kind, bucket) — schema.go:511,
+// the `dimensionTable` const running from :476 — pod having joined it with the
+// column that carries it (A3's S459): a minute's load for one tag on one pod is
+// one row, and the fold across pods happens at read time — tagSelectSQL sums by
+// key, namespace and cluster — not in the stored row. So this family exports three
+// labels — namespace, cluster, tag_hash — and not five: the R9.6 render is a
+// per-cluster aggregate, and the fold is where pod goes.
 //
 // The consequence is the one R9.5's label-set section states for its own family
 // (perquery.go:44-49: dropping pod "would merge a primary's counters with a
-// replica's"): here the merge is not a choice the render makes, it is what the
-// stored row says. A per-pod tag family needs a schema change — a pod column on
-// dimension_rollup, which is R3.7's table and not this file's to widen — and until
-// then the honest exposition is the one with the labels the data has. Cloud SQL's
+// replica's"): here the merge is a choice the read makes, and it is the right
+// choice for this family — Cloud SQL's own tag view is a cluster aggregate, and
+// the labels below are its list. What changed with S459 is what a per-pod tag
+// family would cost: the schema half (a pod column and PK member on
+// dimension_rollup) has landed, so a per-pod exposition is now a read change
+// (tagSelectSQL grouping by pod) and a label-set decision this family's owner
+// has not been asked for — not a schema change waiting on someone else's table.
+// Until it is made, the honest exposition is the one with the labels the family
+// exports. Cloud SQL's
 // own pertag label list
 // (docs/research/cloud-sql-insights.md:334-339: action, application, controller,
 // db_driver, framework, route, tag_hash, user, client_addr) has no pod either,
@@ -65,7 +72,7 @@
 // deltas with a retention window, where the sum falls as the oldest buckets age
 // out). That fix is available for R9.5 because pg_stat_statements itself is
 // cumulative. There is no equivalent at the tag level: the store has eight tables
-// (schema.go:79-507) and `dimension_rollup` is the only one that holds tags — there
+// (schema.go:79-529) and `dimension_rollup` is the only one that holds tags — there
 // is no `dimension_source`.
 //
 // So the value this family exports is the retention window's total, not the
@@ -119,8 +126,8 @@ var _ metrics.TagFamily = (*Store)(nil)
 // render that reused a route's query inherits the route's paging and window, and
 // /metrics has no page.
 //
-// bucket_kind = 'minute' is the guard both existing reads carry (rollups.go:521 and
-// :679). schema.go:212 says 'minute' is the only kind anything writes today and the
+// bucket_kind = 'minute' is the guard both existing reads carry (rollups.go:530 and
+// :703). schema.go:212 says 'minute' is the only kind anything writes today and the
 // column exists for the kinds §4's ruling (b) has not defined yet, so the predicate
 // costs nothing now and stops a future hour-kind row from double-counting every
 // series in this family.

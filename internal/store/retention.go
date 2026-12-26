@@ -13,6 +13,10 @@
 //
 //	query_rollup        expires at RetentionWindow() — this is the history R3.14 names,
 //	                  and it is the only table that is history in the week-over-week sense
+//	dimension_rollup    expires at RetentionWindow() on the same cutoff and in the same
+//	                  call as query_rollup, counted in its own report fields: R3.7's
+//	                  minutes are R3.2's minutes, so §5-D28's ruling (R3.7's cell (3))
+//	                  ages them with the statement window and not R5.8's 30 d
 //	plan_sample         expires at Config.PlanRetention (retention.plans, 7 d)
 //	plan_change         same, because a change older than its plan's retention describes a plan it lacks
 //	sink_current        expires at RetentionWindow() — the collector.Sink rows
@@ -102,10 +106,19 @@ type PurgeReport struct {
 	// "old" from "over budget").
 	RollupsDeleted int
 	EvictedRollups int
-	PlansDeleted   int
-	ChangesDeleted int
-	SinkDeleted    int
-	EventsDeleted  int
+
+	// DimensionsDeleted and EvictedDimensions are dimension_rollup's halves of
+	// the same two questions, counted apart from the rollups' (§5-D28, ruled in
+	// R3.7's cell (3)): the table expires on query_rollup's cutoff and is
+	// covered by the eviction pass too, and "an operator can tell the two
+	// apart the way RollupsDeleted and EvictedRollups already are" is the
+	// ruling's own words for why the counts do not merge.
+	DimensionsDeleted int
+	EvictedDimensions int
+	PlansDeleted      int
+	ChangesDeleted    int
+	SinkDeleted       int
+	EventsDeleted     int
 
 	// LatencySamplesDeleted is R3.9's sampled durations past the window — the
 	// histogram's rows, not the histogram itself, which is derived at read time
@@ -183,6 +196,20 @@ func (s *Store) Purge(ctx context.Context) (PurgeReport, error) {
 		return report, fmt.Errorf("store: purge rollups: %w", err)
 	}
 	report.RollupsDeleted = rowsAffected(n)
+
+	// 1b. R3.7's dimension rollups, on the same cutoff in the same call
+	// (§5-D28; the table had no retention rule at all until this line — the
+	// producer landing under R3.7's ruling would have made it the one unbounded
+	// table in the store, and database_guard.go's "retention ages the rows out"
+	// was describing a DELETE that did not exist). The predicate is
+	// query_rollup's, minute rows only, because the table's rows are the same
+	// minutes as the rollups': same round, same bucket, same window.
+	n, err = s.db.ExecContext(ctx,
+		`DELETE FROM dimension_rollup WHERE bucket_kind = 'minute' AND bucket < ?`, cutoff)
+	if err != nil {
+		return report, fmt.Errorf("store: purge dimension rollups: %w", err)
+	}
+	report.DimensionsDeleted = rowsAffected(n)
 
 	// 2. The plans, at their own retention (retention.plans is a separate knob
 	//    from statementSnapshots in §3.4:222, so it gets its own cutoff rather
@@ -311,11 +338,12 @@ func (s *Store) Purge(ctx context.Context) (PurgeReport, error) {
 	//    ceiling is A1's, in collector.MemSink), and only an over-capacity store
 	//    pays for the VACUUM that makes the cap enforceable at all.
 	if !s.IsMemory() && before > s.cfg.MaxBytes {
-		evicted, after, err := s.evict(ctx, s.cfg.MaxBytes)
+		evicted, evictedDims, after, err := s.evict(ctx, s.cfg.MaxBytes)
 		if err != nil {
 			return report, err
 		}
 		report.EvictedRollups = evicted
+		report.EvictedDimensions = evictedDims
 		report.BytesAfter = after
 		return report, nil
 	}
@@ -333,7 +361,16 @@ func (s *Store) Purge(ctx context.Context) (PurgeReport, error) {
 }
 
 // evict removes the oldest rollup days until the file fits under maxBytes, and
-// returns how many rows went and what the file measures afterwards.
+// returns how many rows went from each table and what the file measures
+// afterwards.
+//
+// dimension_rollup rides the same day step (§5-D28: "covered by the
+// size-based eviction pass too"): its rows are the same minutes as
+// query_rollup's, so the day the rollups lose is a day the dimension rows lose
+// with them, under the same predicate. The step's min/max still come from
+// query_rollup alone — a dimension row outlives no rollup row it belongs to,
+// because both are written from the same round's deltas and only the rollup
+// half is ever read back with a bucket range the eviction loop measures.
 //
 // The loop deletes a day, VACUUMs, and measures — in that order and together,
 // because the measurement only moves when the VACUUM runs (a DELETE alone leaves
@@ -346,8 +383,8 @@ func (s *Store) Purge(ctx context.Context) (PurgeReport, error) {
 // satisfy a cap would empty the store to protect a number, and R3.14's
 // week-over-week question needs *some* history to have an answer; a store that
 // keeps its newest day and reports the shortfall is the lesser failure.
-func (s *Store) evict(ctx context.Context, maxBytes int64) (int, int64, error) {
-	var evicted int
+func (s *Store) evict(ctx context.Context, maxBytes int64) (int, int, int64, error) {
+	var evicted, evictedDims int
 	for {
 		// Both ends in one query. MIN alone is not enough: the loop has to know
 		// whether anything newer than the day it is about to delete exists, and
@@ -360,7 +397,7 @@ func (s *Store) evict(ctx context.Context, maxBytes int64) (int, int64, error) {
 			`SELECT MIN(bucket), MAX(bucket) FROM query_rollup WHERE bucket_kind = 'minute'`).
 			Scan(&minb, &maxb)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return evicted, 0, fmt.Errorf("store: evict bucket range: %w", err)
+			return evicted, evictedDims, 0, fmt.Errorf("store: evict bucket range: %w", err)
 		}
 		// !Valid is the empty-table case (MIN/MAX of no rows is NULL).
 		if !minb.Valid || !maxb.Valid {
@@ -376,27 +413,36 @@ func (s *Store) evict(ctx context.Context, maxBytes int64) (int, int64, error) {
 			`DELETE FROM query_rollup WHERE bucket_kind = 'minute' AND bucket < ?`,
 			minb.Int64+daySeconds)
 		if err != nil {
-			return evicted, 0, fmt.Errorf("store: evict day %d: %w", minb.Int64, err)
+			return evicted, evictedDims, 0, fmt.Errorf("store: evict day %d: %w", minb.Int64, err)
 		}
 		evicted += rowsAffected(n)
 
+		// The same day, the same predicate, the dimension table (§5-D28).
+		n, err = s.db.ExecContext(ctx,
+			`DELETE FROM dimension_rollup WHERE bucket_kind = 'minute' AND bucket < ?`,
+			minb.Int64+daySeconds)
+		if err != nil {
+			return evicted, evictedDims, 0, fmt.Errorf("store: evict dimension day %d: %w", minb.Int64, err)
+		}
+		evictedDims += rowsAffected(n)
+
 		if _, err := s.db.ExecContext(ctx, "VACUUM"); err != nil {
-			return evicted, 0, fmt.Errorf("store: vacuum after evict: %w", err)
+			return evicted, evictedDims, 0, fmt.Errorf("store: vacuum after evict: %w", err)
 		}
 		size, err := s.fileBytes()
 		if err != nil {
-			return evicted, 0, err
+			return evicted, evictedDims, 0, err
 		}
 		if size <= maxBytes {
-			return evicted, size, nil
+			return evicted, evictedDims, size, nil
 		}
 	}
 
 	size, err := s.fileBytes()
 	if err != nil {
-		return evicted, 0, err
+		return evicted, evictedDims, 0, err
 	}
-	return evicted, size, nil
+	return evicted, evictedDims, size, nil
 }
 
 // fileBytes is the SQLite file's size, or zero for the memory profile.

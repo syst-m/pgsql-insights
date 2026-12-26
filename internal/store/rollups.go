@@ -315,6 +315,15 @@ type DimensionRollup struct {
 	Namespace string
 	Cluster   string
 
+	// Pod is which instance the row was measured on, and it joined the PK with
+	// the column (A3's S459, argued on dimensionTable): two pods writing the
+	// same dimension in the same minute are two rows, not one row replaced by
+	// the other. The statement producer fills it from the snapshot's source;
+	// a writer without an instance axis (R3.12's comment parser, when its owner
+	// lands it) leaves it empty, which is a valid key member — one row per
+	// (kind, namespace, cluster, "", dim_hash, minute).
+	Pod string
+
 	// Bucket is the minute the load belongs to, stored as the schema's
 	// bucket_kind='minute' + bucket pair, the way query_rollup stores it.
 	Bucket time.Time
@@ -331,14 +340,14 @@ type DimensionRollup struct {
 // collector, and it matches insertRollupSQL's choice for the same reason.
 const upsertDimensionSQL = `
 	INSERT OR REPLACE INTO dimension_rollup
-		(kind, namespace, cluster, dim_hash, application, datname, usename,
+		(kind, namespace, cluster, pod, dim_hash, application, datname, usename,
 		 action, route, controller, framework, dbdriver, client_address,
 		 bucket_kind, bucket,
 		 calls, total_exec_ms, cpu_ms, io_wait_ms, rows_returned,
 		 shared_blks_hit, shared_blks_read, lock_wait_ms)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'minute', ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'minute', ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
-// args is the row's 22 bind values, in the order upsertDimensionSQL lists its
+// args is the row's 23 bind values, in the order upsertDimensionSQL lists its
 // columns.
 //
 // bucket_kind is the one column with no placeholder: the const writes the literal
@@ -347,7 +356,7 @@ const upsertDimensionSQL = `
 // could name another kind would be a row the store cannot yet fill.
 func (r DimensionRollup) args() []any {
 	return []any{
-		r.Kind, r.Namespace, r.Cluster, r.digest(),
+		r.Kind, r.Namespace, r.Cluster, r.Pod, r.digest(),
 		r.Application, r.Datname, r.Usename,
 		r.Action, r.Route, r.Controller, r.Framework, r.DBDriver,
 		r.ClientAddress,

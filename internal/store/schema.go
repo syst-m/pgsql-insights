@@ -452,11 +452,33 @@ CREATE TABLE IF NOT EXISTS plan_change (
 // family carries both labels — then has no way to answer a cluster-scoped
 // request. The same argument R9.3 makes for (namespace, cluster, pod) being the
 // identity of anything the API scopes to a cluster applies to a rollup.
+//
+// pod joined the PK for the same reason one level in, measured rather than
+// argued (A3's S459): query_rollup's key carries it and this one did not, so
+// two pods writing the same dimension in the same minute were one row and the
+// second replaced the first under INSERT OR REPLACE — a two-row batch of db1 at
+// 10 ms and 90 ms read back from Databases as db1 at 90 ms, with no error and
+// no warning, and a cluster's by-database tab reporting one pod's share as the
+// cluster's. Every read is pod-transparent already (dimensionRows groups by key,
+// namespace and cluster and sums; DatabaseCounts counts DISTINCT datname, which
+// a second pod's row cannot inflate), so adding the member changes no route —
+// and the file header's "no released version to migrate from" is what makes the
+// column cheap: CREATE TABLE IF NOT EXISTS rebuilds it on the next Open of a
+// fresh store, and no PVC in the wild holds the old shape (0.1 is unreleased).
+//
+// The lock_wait_ms availability claim above is recorded here as false rather
+// than quietly contradicted (A3's S461, ruled in R3.7's cell (1)): no collector
+// measures per-dimension lock wait — the locks collector produces wait-event
+// names and blocking pids, not a duration — so the statement producer writes 0
+// and the column stays NULL-of-a-source until a source lands. The comment's
+// "this is the only place in the store that can fill it" remains true of the
+// schema; what was never true is that anything does.
 const dimensionTable = `
 CREATE TABLE IF NOT EXISTS dimension_rollup (
 	kind        TEXT NOT NULL,
 	namespace   TEXT NOT NULL DEFAULT '',
 	cluster     TEXT NOT NULL DEFAULT '',
+	pod         TEXT NOT NULL DEFAULT '',
 	dim_hash    TEXT NOT NULL,
 	application TEXT NOT NULL DEFAULT '',
 	datname     TEXT NOT NULL DEFAULT '',
@@ -486,7 +508,7 @@ CREATE TABLE IF NOT EXISTS dimension_rollup (
 	shared_blks_hit  REAL NOT NULL DEFAULT 0,
 	shared_blks_read REAL NOT NULL DEFAULT 0,
 	lock_wait_ms     REAL NOT NULL DEFAULT 0,
-	PRIMARY KEY (kind, namespace, cluster, dim_hash, bucket_kind, bucket)
+	PRIMARY KEY (kind, namespace, cluster, pod, dim_hash, bucket_kind, bucket)
 ) WITHOUT ROWID;
 `
 

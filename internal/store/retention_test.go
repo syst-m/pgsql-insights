@@ -447,7 +447,7 @@ func TestEvictKeepsTheNewestDay(t *testing.T) {
 	// A cap of 1 byte can never be satisfied, so the loop runs to its stop rule
 	// rather than to its success condition — which is the only way to test the stop
 	// rule without engineering a file to a size.
-	evicted, size, err := s.evict(ctx, 1)
+	evicted, _, size, err := s.evict(ctx, 1)
 	if err != nil {
 		t.Fatalf("evict: %v", err)
 	}
@@ -471,7 +471,7 @@ func TestEvictKeepsTheNewestDay(t *testing.T) {
 		seed(fp, d0, 1, 10, 10, 1, 1, 0),
 		seed(fp, minuteBucket(seriesNow.Add(-30*time.Minute)), 1, 10, 10, 1, 1, 0),
 	)
-	evicted, size, err = one.evict(ctx, 1)
+	evicted, _, size, err = one.evict(ctx, 1)
 	if err != nil {
 		t.Fatalf("evict (one day): %v", err)
 	}
@@ -510,7 +510,7 @@ func TestEvictDayStepIsOneDay(t *testing.T) {
 		seed(fp, older, 1, 10, 10, 1, 1, 0),
 	)
 
-	evicted, _, err := s.evict(ctx, 1)
+	evicted, _, _, err := s.evict(ctx, 1)
 	if err != nil {
 		t.Fatalf("evict: %v", err)
 	}
@@ -668,5 +668,140 @@ func TestStoreSizeOfNilStore(t *testing.T) {
 	}
 	if lines[2] != "pgsi_store_size_bytes 0" {
 		t.Errorf("sample line = %q, want %q", lines[2], "pgsi_store_size_bytes 0")
+	}
+}
+
+// seedDimension writes one database-kind dimension row at the given bucket —
+// the S458 tests need dimension rows at chosen ages, and PutDimensionRollups
+// is the writer the producer uses, so the seeded rows have the producer's
+// shape (pod filled, lock_wait 0) rather than a test-only INSERT's.
+func seedDimension(t *testing.T, s *Store, db string, at time.Time, ms float64) {
+	t.Helper()
+	err := s.PutDimensionRollups(context.Background(), []DimensionRollup{{
+		Dimensions: Dimensions{Kind: KindDatabase, Datname: db},
+		Namespace:  "prod",
+		Cluster:    "pg",
+		Pod:        "pg-1",
+		Bucket:     at,
+		Load:       DimensionLoad{TotalExecMs: ms},
+	}})
+	if err != nil {
+		t.Fatalf("seed dimension %s: %v", db, err)
+	}
+}
+
+// survivingDimensions is every dimension_rollup row's datname, sorted — the
+// S458 tests' answer to "which rows aged out".
+func survivingDimensions(t *testing.T, s *Store) []string {
+	t.Helper()
+	rows, err := s.DB().Query(`SELECT datname FROM dimension_rollup ORDER BY datname`)
+	if err != nil {
+		t.Fatalf("read surviving dimensions: %v", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var db string
+		if err := rows.Scan(&db); err != nil {
+			t.Fatalf("scan surviving dimensions: %v", err)
+		}
+		out = append(out, db)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate surviving dimensions: %v", err)
+	}
+	return out
+}
+
+// TestPurgeDimensionRollupsExpiry is §5-D28's closing condition, verbatim:
+// "retention.go deletes the table on query_rollup's cutoff and a test proves a
+// row older than the window is gone."
+//
+// The row before this one existed because nothing wrote the table at all, so
+// every test seeded it directly and no tier could see the omission. The
+// producer landing under R3.7's ruling made the omission live: the table was
+// about to become the one unbounded table in the store while database_guard.go
+// asserted that retention ages its rows out.
+func TestPurgeDimensionRollupsExpiry(t *testing.T) {
+	s := openMem(t, seriesNow)
+	ctx := context.Background()
+
+	// The memory profile's window is 24 h; the rows straddle it the way
+	// TestPurgeRollupExpiry straddles the same cutoff — one fresh, one exactly
+	// at the cutoff (which `bucket < cutoff` keeps), one far past it.
+	cutoffMinute := seriesNow.Add(-s.RetentionWindow())
+	seedDimension(t, s, "fresh", seriesNow.Add(-time.Hour), 10)
+	seedDimension(t, s, "at-cutoff", cutoffMinute, 20)
+	seedDimension(t, s, "aged", seriesNow.Add(-30*24*time.Hour), 30)
+
+	report, err := s.Purge(ctx)
+	if err != nil {
+		t.Fatalf("Purge: %v", err)
+	}
+	if report.DimensionsDeleted != 1 {
+		t.Errorf("DimensionsDeleted = %d, want 1 (only the aged row is past the window)", report.DimensionsDeleted)
+	}
+	// The report names the two tables apart the way RollupsDeleted and
+	// EvictedRollups are kept apart (§5-D28's ruling): a report of zeros here
+	// is a different answer from a failed call, and a merged count would not
+	// say which table aged.
+	if report.RollupsDeleted != 0 {
+		t.Errorf("RollupsDeleted = %d, want 0 (no query_rollup rows were seeded)", report.RollupsDeleted)
+	}
+	want := []string{"at-cutoff", "fresh"}
+	if got := survivingDimensions(t, s); !equalStrings(got, want) {
+		t.Errorf("surviving dimensions:\n got %v\nwant %v", got, want)
+	}
+
+	// Second call, second answer: every delete is a predicate on a stored
+	// timestamp, so a repeat finds nothing — the same idempotence Purge's doc
+	// promises, now including the dimension pass.
+	report2, err := s.Purge(ctx)
+	if err != nil {
+		t.Fatalf("Purge (repeat): %v", err)
+	}
+	if report2.DimensionsDeleted != 0 {
+		t.Errorf("DimensionsDeleted on the repeat = %d, want 0", report2.DimensionsDeleted)
+	}
+}
+
+// TestEvictCoversDimensionRollups pins §5-D28's second half: the size-based
+// eviction pass ages dimension_rollup on the same day step as query_rollup,
+// counted in its own field.
+func TestEvictCoversDimensionRollups(t *testing.T) {
+	ctx := context.Background()
+	fp := fpNamed("aa")
+	d0 := minuteBucket(seriesNow)
+	d1 := minuteBucket(seriesNow.Add(-24 * time.Hour))
+	d2 := minuteBucket(seriesNow.Add(-48 * time.Hour))
+
+	s := openFileAt(t, seriesNow, DefaultMaxFileBytes)
+	seedRollups(t, s,
+		seed(fp, d0, 1, 10, 10, 1, 1, 0),
+		seed(fp, d1, 1, 10, 10, 1, 1, 0),
+		seed(fp, d2, 1, 10, 10, 1, 1, 0),
+	)
+	seedDimension(t, s, "db0", time.Unix(d0, 0).UTC(), 10)
+	seedDimension(t, s, "db1", time.Unix(d1, 0).UTC(), 20)
+	seedDimension(t, s, "db2", time.Unix(d2, 0).UTC(), 30)
+
+	// A cap of 1 byte can never be satisfied, so the loop runs to its stop
+	// rule: the two older days go, from both tables, and the newest day stays.
+	evicted, evictedDims, _, err := s.evict(ctx, 1)
+	if err != nil {
+		t.Fatalf("evict: %v", err)
+	}
+	if evicted != 2 {
+		t.Errorf("evicted %d rollup rows, want 2 (the two older days)", evicted)
+	}
+	if evictedDims != 2 {
+		t.Errorf("evicted %d dimension rows, want 2 (§5-D28: the eviction pass covers the table too)", evictedDims)
+	}
+	if want := []string{"db0"}; !equalStrings(survivingDimensions(t, s), want) {
+		t.Errorf("surviving dimensions:\n got %v\nwant %v (the newest day is the store's remaining history)",
+			survivingDimensions(t, s), want)
+	}
+	if n := countRows(t, s, "query_rollup"); n != 1 {
+		t.Errorf("%d rollup rows left, want 1", n)
 	}
 }

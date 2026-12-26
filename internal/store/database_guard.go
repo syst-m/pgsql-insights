@@ -350,8 +350,32 @@ func sumDatabaseRollups(rows []DimensionRollup, k rollupGroup) DimensionRollup {
 	}
 	total.Dimensions = Dimensions{Kind: KindDatabase, Datname: AggregatedDatabase}
 	total.Namespace, total.Cluster = k.ns, k.cluster
+	// The collapsed row carries the first contributing row's pod. The fold's key
+	// (rollupGroup) has no pod member, so a batch that mixed pods collapses
+	// across them and no single pod is *the* pod; the first row's is as
+	// representative as any, deterministic given the batch order, and the reads
+	// are pod-transparent either way (dimensionRows sums over pods). In
+	// production the batch is one PutSnapshots call — one pod's round — so the
+	// member is constant and this is a formality.
+	total.Pod = firstPod(rows, k)
 	total.Bucket = time.Unix(k.bucket, 0).UTC()
 	return total
+}
+
+// firstPod is the pod of the first row belonging to group k, or "" when the
+// group has none — sumDatabaseRollups' carrier for the collapsed row's PK
+// member, defined as a lookup so the fold loop above stays a sum.
+func firstPod(rows []DimensionRollup, k rollupGroup) string {
+	for _, r := range rows {
+		if r.Kind != KindDatabase || unix(r.Bucket) != k.bucket {
+			continue
+		}
+		if r.Namespace != k.ns || r.Cluster != k.cluster {
+			continue
+		}
+		return r.Pod
+	}
+	return ""
 }
 
 // foldDimensionRows is the read-path half of the rule: the same fold over the

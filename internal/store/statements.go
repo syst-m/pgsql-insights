@@ -381,6 +381,7 @@ func (s *Store) putSnapshot(ctx context.Context, snap Snapshot) ([]DimensionRoll
 		Dimensions: Dimensions{Kind: KindDatabase, Datname: snap.Source.Datname},
 		Namespace:  snap.Source.Namespace,
 		Cluster:    snap.Source.Cluster,
+		Pod:        snap.Source.Pod,
 		Bucket:     bucket,
 		Load:       dbLoad,
 	})
@@ -394,6 +395,7 @@ func (s *Store) putSnapshot(ctx context.Context, snap Snapshot) ([]DimensionRoll
 			Dimensions: Dimensions{Kind: KindUser, Usename: u},
 			Namespace:  snap.Source.Namespace,
 			Cluster:    snap.Source.Cluster,
+			Pod:        snap.Source.Pod,
 			Bucket:     bucket,
 			Load:       userLoads[u],
 		})
@@ -480,15 +482,17 @@ func (s *Store) PutSnapshots(ctx context.Context, snaps []Snapshot) error {
 	return nil
 }
 
-// mergeDimensionRollups folds rows that share a (kind, dim_hash) into one,
-// summing their loads.
+// mergeDimensionRollups folds rows that share a (kind, pod, dim_hash) into
+// one, summing their loads.
 //
-// The key is the pair the table's PK is built from minus the members that are
-// constant within one PutSnapshots group (namespace, cluster, bucket) and the
-// one that does not exist yet (pod — S459's column; one call is one pod's
-// round, so a pod member would be constant here too). digest() is the merge
-// key rather than the label fields because digest is what identifies the row:
-// two KindDatabase rows with the same digest are the same database by
+// The key is the table's PK minus the members that are constant within one
+// PutSnapshots group (namespace, cluster, bucket) — pod is in the key because
+// it is a PK member (A3's S459) even though one call is one pod's round and
+// the member is constant in practice: the merge exists so the batch cannot
+// contain two rows the PK would collide, and a key that ignored pod would
+// license exactly the collision the PK now forbids. digest() is the merge key
+// rather than the label fields because digest is what identifies the row: two
+// KindDatabase rows with the same digest are the same database by
 // construction, and rows of different kinds never merge because the kind is
 // in the key.
 //
@@ -498,7 +502,7 @@ func mergeDimensionRollups(rows []DimensionRollup) []DimensionRollup {
 	out := make([]DimensionRollup, 0, len(rows))
 	idx := make(map[string]int, len(rows))
 	for _, r := range rows {
-		k := r.Kind + "\x00" + r.digest()
+		k := r.Kind + "\x00" + r.Pod + "\x00" + r.digest()
 		if i, ok := idx[k]; ok {
 			out[i].Load = out[i].Load.plus(r.Load)
 			continue

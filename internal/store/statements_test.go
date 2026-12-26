@@ -935,3 +935,64 @@ func TestPutSnapshotSingleSnapshotAlsoWritesDimensions(t *testing.T) {
 		t.Errorf("Databases = %+v, want one appdb row at 5 calls", dbs)
 	}
 }
+
+// TestPutSnapshotsTwoPodsAreTwoRows is S459 end to end through the producer:
+// two pods of one cluster, the same minute, the same database — the shape a
+// multi-pod cluster produces every round — and the store keeps both minutes
+// instead of billing the dimension to whichever pod wrote last.
+func TestPutSnapshotsTwoPodsAreTwoRows(t *testing.T) {
+	now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+	s := openMem(t, now)
+	ctx := context.Background()
+
+	podSnap := func(pod string, calls int64, ms float64) Snapshot {
+		src := testSource()
+		src.Pod = pod
+		return snapFrom(src, now.Add(-time.Minute), now.Add(-720*time.Hour),
+			row("1111111111", "SELECT * FROM orders WHERE id = 42", calls, ms))
+	}
+	// Each pod gets its own round's baseline first, so both second rounds have
+	// something to diff against.
+	for _, pod := range []string{"pg-1", "pg-2"} {
+		if err := s.PutSnapshots(ctx, []Snapshot{podSnap(pod, 10, 100)}); err != nil {
+			t.Fatalf("PutSnapshots (baseline %s): %v", pod, err)
+		}
+	}
+	if err := s.PutSnapshots(ctx, []Snapshot{podSnap("pg-1", 15, 150)}); err != nil {
+		t.Fatalf("PutSnapshots (pg-1 delta): %v", err)
+	}
+	if err := s.PutSnapshots(ctx, []Snapshot{podSnap("pg-2", 12, 120)}); err != nil {
+		t.Fatalf("PutSnapshots (pg-2 delta): %v", err)
+	}
+
+	rows, err := s.DB().Query(
+		`SELECT pod, total_exec_ms FROM dimension_rollup
+		 WHERE kind = 'database' ORDER BY pod`)
+	if err != nil {
+		t.Fatalf("query dimension rows: %v", err)
+	}
+	defer rows.Close()
+	got := map[string]float64{}
+	for rows.Next() {
+		var pod string
+		var ms float64
+		if err := rows.Scan(&pod, &ms); err != nil {
+			t.Fatalf("scan: %v", err)
+		}
+		got[pod] = ms
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("database rows by pod = %v, want pg-1 and pg-2 (S459's collision)", got)
+	}
+	if got["pg-1"] != 50 || got["pg-2"] != 20 {
+		t.Errorf("per-pod totals = %v, want pg-1 at 50 and pg-2 at 20 (each pod's own delta, neither replaced by the other)", got)
+	}
+	// And the read answers the cluster's question: one db1 row at the sum.
+	views := databasesOf(t, s)
+	if len(views) != 1 || views[0].TotalExecTimeMs != 70 {
+		t.Errorf("Databases = %+v, want one appdb row at 70 ms (50 + 20 summed over the pods)", views)
+	}
+}
