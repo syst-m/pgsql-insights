@@ -196,6 +196,14 @@ type serveFlags struct {
 	reqTimeout           *time.Duration
 	logSource            *string
 
+	// R6.4's --pooler-attribution, one field because the requirement spells one
+	// value. It joins newActivitySource's arguments below rather than a config
+	// struct, for the reason statementTimeout does: the registry takes what it
+	// needs, not the flagset the value came from — except this one's reader is
+	// the session adapter, not the registry, and the flag is parsed in runServe
+	// the way --log-source is.
+	poolerAttribution *string
+
 	// R2.9 — the global scheduler budget. R2.1's per-cluster cap has no flag of
 	// its own (its default of 4 is a constant the scheduler applies), but R2.9's
 	// three do, because that requirement names each one by name and R11.8's dump
@@ -498,6 +506,21 @@ func newServeFlags(pre prescan) *serveFlags {
 	// sections down.
 	sf.logSource = fs.String("log-source", "off", "pod log source (R5.10): off (default) or pods-log; off registers no log collector, so the R5.1 card stays unmeasured")
 
+	// --- R6.4 pooler attribution ---------------------------------------------
+	//
+	// requirements.md names the flag and its three values in R6.4's own row:
+	// "--pooler-attribution=off|cloudsql|pgbouncer (default `pgbouncer`, with
+	// `cloudsql` reproducing Google's conservative `local` behaviour)". The
+	// value set and the default live in collector.ParseAttributionMode and
+	// collector.DefaultAttributionMode rather than being restated here, the same
+	// reference-not-restate rule --log-source follows — and the flag's reader is
+	// the session-list adapter (cmd/pgsi/activity_source.go), which maps each
+	// backend to its real client address through the S6 collector's SHOW CLIENTS
+	// rows. The default is the requirement's own: pgbouncer, the mode that beats
+	// Cloud SQL's rather than reproducing it.
+	sf.poolerAttribution = fs.String("pooler-attribution", string(collector.DefaultAttributionMode),
+		"client attribution for pooled sessions (R6.4): pgbouncer (default, real client address via SHOW CLIENTS) | cloudsql (Google's conservative `local`) | off (leave the source address alone)")
+
 	// --- R11.6 store profile ------------------------------------------------
 	// requirements.md spells the flag once — `--store=memory`, §3.4:219's
 	// Alternative row, whose rationale names the lab profile (R11.6) — and the
@@ -790,6 +813,16 @@ func runServe(args []string) int {
 			log.Error("log source", "error", err.Error())
 			return 2
 		}
+		// R6.4's value set, validated at the same place and for the same reason:
+		// fs.String accepts any string, and collector.ParseAttributionMode is the
+		// one place the off|cloudsql|pgbouncer vocabulary is written down, so a
+		// typo fails at startup with the three legal values named instead of
+		// silently selecting the default the operator did not ask for.
+		attribution, err := collector.ParseAttributionMode(*sf.poolerAttribution)
+		if err != nil {
+			log.Error("pooler attribution", "error", err.Error())
+			return 2
+		}
 		sqlCfg := collector.SQLConfig{StatementTimeout: *sf.statementTimeout}
 		reg, err := newRegistry(kc, opener, collector.Overrides{
 			Intervals: pre.intervals,
@@ -895,9 +928,21 @@ func runServe(args []string) int {
 		// before its dependencies do is a source that can be used half-built, and the
 		// typed-nil class 2b63f1e documents for exactly these fields is what a half-built
 		// one produces.
+		// R6.4's S6 half: the pooler-clients collector the registry just built,
+		// fetched the same way the activity collector above is. A registry built
+		// without it (the nil-opener gate) leaves poolers nil and the adapter
+		// serves unattributed addresses, which is the correct answer for a
+		// process that cannot read SHOW CLIENTS — the same shape the activity
+		// assertion above gives for the session rows themselves.
+		var poolers *collector.PoolerClientsCollector
+		if e, ok := reg.Get(collector.CollectorPoolerClients); ok {
+			if pc, ok := e.Col.(*collector.PoolerClientsCollector); ok {
+				poolers = pc
+			}
+		}
 		if e, ok := reg.Get(collector.CollectorActivity); ok {
 			if ac, ok := e.Col.(*collector.ActivityCollector); ok {
-				src := newActivitySource(ac, opener, sqlCfg, targetResolver(disc, kc.RestConfig().Host, logSource), storeQueryIDs(bundle.store))
+				src := newActivitySource(ac, poolers, attribution, opener, sqlCfg, targetResolver(disc, kc.RestConfig().Host, logSource), storeQueryIDs(bundle.store))
 				cfg.ActiveQueries = src
 				cfg.Terminate = src
 				cfg.WaitEvents = src

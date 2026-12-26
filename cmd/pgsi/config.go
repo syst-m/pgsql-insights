@@ -222,6 +222,13 @@ var settings = []setting{
 	// directly after R2.3's.
 	{Flag: "log-source", Req: "R5.10"},
 
+	// R6.4 — the pooler attribution mode. Its reader is the session-list
+	// adapter (cmd/pgsi/activity_source.go's attributeSessions), which maps each
+	// pooled backend to its real client address through the S6 collector's SHOW
+	// CLIENTS rows; the flag is declared directly after --log-source, so the row
+	// sits here.
+	{Flag: "pooler-attribution", Req: "R6.4"},
+
 	// R11.6 — the store profile. requirements.md:219 is the only place the spec
 	// spells the flag (`--store=memory`), in §3.4's Alternative row whose
 	// rationale names the lab profile; chart/values.yaml:64 spells the same key's

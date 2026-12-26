@@ -127,12 +127,24 @@ func storeQueryIDs(s *store.Store) activityQueryIDs {
 	return s
 }
 
-// activitySource is the adapter. It holds the four read dependencies and no
-// state, matching `probePresenceSource` (`internal/api/probe_presence.go:76`).
+// activitySource is the adapter. It holds the read dependencies and no state,
+// matching `probePresenceSource` (`internal/api/probe_presence.go:76`).
 type activitySource struct {
 	// activity is the collector whose rounds produce the rows. It is the
 	// constructor's first argument and the only field the list route reads.
 	activity *collector.ActivityCollector
+	// poolers is R6.4's S6 half: the pooler-clients collector whose SHOW CLIENTS
+	// rows map each pooled backend to its real client address. Nil on a
+	// process that cannot read it (the nil-opener registry gate, or a cluster
+	// with no pooler), and the adapter then serves the addresses pg_stat_activity
+	// carried — the unattributed shape, which is what every R6.4 mode leaves a
+	// non-pooled cluster with anyway.
+	poolers *collector.PoolerClientsCollector
+	// attribution is R6.4's mode, parsed once at startup from
+	// --pooler-attribution. It is a value rather than the flag pointer for the
+	// reason sqlCfg is: the adapter takes what it needs, not the flagset the
+	// value came from.
+	attribution collector.AttributionMode
 	// opener and sqlCfg are the terminate path's pair, taken from the same values
 	// `cmd/pgsi/main.go:729`'s `newSQLOpener` call and its `collector.SQLConfig`
 	// literal already pass to every SQL collector, so the process has one answer
@@ -175,17 +187,21 @@ type activitySource struct {
 // give for their own memory-profile nils.
 func newActivitySource(
 	activity *collector.ActivityCollector,
+	poolers *collector.PoolerClientsCollector,
+	attribution collector.AttributionMode,
 	opener collector.SQLOpener,
 	sqlCfg collector.SQLConfig,
 	targets func(namespace, cluster string) (collector.Target, bool),
 	queryIDs activityQueryIDs,
 ) *activitySource {
 	return &activitySource{
-		activity: activity,
-		opener:   opener,
-		sqlCfg:   sqlCfg,
-		targets:  targets,
-		queryIDs: queryIDs,
+		activity:    activity,
+		poolers:     poolers,
+		attribution: attribution,
+		opener:      opener,
+		sqlCfg:      sqlCfg,
+		targets:     targets,
+		queryIDs:    queryIDs,
 	}
 }
 
@@ -262,6 +278,13 @@ func (s *activitySource) ActiveQueries(ctx context.Context, namespace, cluster s
 		return dto.ActiveQueriesResponse{}, err
 	}
 
+	// R6.4's (a): attribute the sessions before anything downstream sees them.
+	// The rewrite is in place on the session set, so the scorecard, the chains
+	// and the table rows below are all projected from one attributed set — the
+	// one-round rule this file's own header states — rather than from a set the
+	// rewrite missed.
+	sessions = s.attributeSessions(ctx, tgt, sessions)
+
 	// R4.7's join, before the projection. The rows carry queryids and the query
 	// detail is addressed by a fingerprint, so the map has to be in hand before a
 	// single row is built — `internal/api/dto/sessions.go:178-201` is why the two
@@ -280,6 +303,98 @@ func (s *activitySource) ActiveQueries(ctx context.Context, namespace, cluster s
 		return dto.ActiveQueriesResponse{}, err
 	}
 	return projectActiveQueries(sessions, fingerprints, q.Limit), nil
+}
+
+// attributeSessions is R6.4's (a): the client-address rewrite the active-session
+// list serves, applied to a session set before the projection.
+//
+// It is one function so the rewrite has one home and one policy, and the policy
+// is degradation, never failure. Every branch answers with a session set:
+//
+//   - no pooler collector (the nil-opener registry gate, or a process built
+//     without the S6 collector): the addresses pg_stat_activity carried, which
+//     is the unattributed shape and the only shape a process with no SHOW
+//     CLIENTS reader has.
+//   - AttributionOff: the same, by the mode's own definition — attribution is
+//     declined and nothing is invented.
+//   - AttributionCloudSQL: `local` for every session, with no SHOW CLIENTS
+//     read at all. Cloud SQL's conservative behaviour needs no mapping to
+//     reproduce, so the mode must not pay a round-trip for it.
+//   - AttributionPgbouncer: the S6 rows are fetched through LatestClients —
+//     the scheduler's cached round when one is fresh, one inline read when it
+//     is not — and each session whose raw address matches a client row's Link
+//     is rewritten to that client's real Addr (collector.ApplyClientAttribution
+//     holds the rule; this method holds only the fetching).
+//
+// A failed fetch degrades to the unattributed set rather than failing the
+// route, and the asymmetry with the fingerprint read above is deliberate. The
+// fingerprint is a *link* — an empty one omits a column, and an omitted column
+// reads as "no link" without claiming anything about the row. A client address
+// is the row's content: answering with the pooler's address under a column
+// called clientAddress would be the mis-attribution R6.4 exists to remove,
+// shown as if it were the client. Degrading keeps the page up; the
+// unattributed shape is what `off` and a no-pooler cluster show anyway, and
+// the log line below is what an operator sees when the degradation is
+// unexpected.
+func (s *activitySource) attributeSessions(ctx context.Context, tgt collector.Target, sessions []collector.Session) []collector.Session {
+	if s.poolers == nil || s.attribution == collector.AttributionOff {
+		return sessions
+	}
+	if s.attribution == collector.AttributionCloudSQL {
+		for i := range sessions {
+			sessions[i].ClientAddress = collector.LocalClientAddress
+		}
+		return sessions
+	}
+	clients, _, err := s.poolers.LatestClients(ctx, s6TargetFor(tgt))
+	if err != nil {
+		// No logger is held here — the adapter is built in runServe, which has
+		// one, and threading it through would be a seventh argument for one
+		// line. The degradation is still visible: the page answers with the
+		// unattributed shape, which is the shape `off` shows by design, and the
+		// scheduler's own error counter for the pooler-clients collector
+		// (pgsi_collector_errors_total, the same round failing on its own
+		// schedule) is the metric an operator alerts on.
+		return sessions
+	}
+	if len(clients) == 0 {
+		return sessions
+	}
+	for i := range sessions {
+		if addr, changed := collector.ApplyClientAttribution(s.attribution, sessions[i].ClientAddress, clients); changed {
+			sessions[i].ClientAddress = addr
+		}
+	}
+	return sessions
+}
+
+// s6TargetFor rewrites an instance target into the pooler target the S6
+// collector reads SHOW CLIENTS through.
+//
+// The identity travels and the address does not: the S6 target addresses the
+// pooler pod on 5432, not the instance on 5432, and LatestClients keys its
+// cache on the target Key — namespace/cluster/pod — which is the pooler pod's,
+// not the instance's. Passing the instance target through would key the cache
+// on a pod no round ever filled, so every request would take the inline-read
+// miss path against an address that is not the pooler's.
+//
+// The pod is the cluster's first pooler pod when the fleet knows one, and the
+// instance pod otherwise — the latter is a key no S6 round fills, so the miss
+// path reads inline, which is the correct answer for a cluster whose pooler
+// topology the resolver cannot see and the price of answering at all. This is
+// the composition root's projection (the rule internal/api/probe_presence.go:54
+// states), and the fleet-aware version — resolving the pooler pod from the
+// inventory the way collectTargets does — is the follow-up that makes the hit
+// path the common one in production; the shape here keeps the adapter's
+// dependency a func and its behaviour testable without a cluster.
+func s6TargetFor(tgt collector.Target) collector.Target {
+	return collector.Target{
+		Namespace: tgt.Namespace,
+		Cluster:   tgt.Cluster,
+		Pod:       tgt.Pod,
+		Address:   tgt.Address,
+		Source:    collector.SourcePoolerRuntime,
+	}
 }
 
 // resolveFingerprints is R4.7's join for one request: the fingerprints of every

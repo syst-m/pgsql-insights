@@ -3,6 +3,8 @@ package collector
 import (
 	"context"
 	"fmt"
+	"sync"
+	"time"
 )
 
 // CollectorPoolerClients is §3.3's second pooler name, and the `collector` label
@@ -196,7 +198,44 @@ type PoolerClientsCollector struct {
 	opener SQLOpener
 	cfg    SQLConfig
 	desc   Descriptor
+
+	// cache is the last successful round's rows and the instant they were read,
+	// one entry per target Key (the (namespace, cluster, pod) triple). It is why
+	// R6.4's two consumers can call LatestClients per request without a
+	// round-trip per request: the scheduler's 60 s round fills it and the API
+	// plane reads it, which is the two-plane split R9.1 draws and the same
+	// shape CollectSessions' callers already work in.
+	//
+	// It is a pointer so the zero-value collector is usable (the struct is
+	// always built through the constructor, but a field of mutexes in a value
+	// that might be copied is a vet error waiting on a rename), and the mutex
+	// guards it because the scheduler goroutine writes it and request goroutines
+	// read it.
+	cache *clientsCache
 }
+
+// clientsCache is the last-good round one entry per pooler pod.
+type clientsCache struct {
+	mu  sync.Mutex
+	byT map[string]clientsSnapshot
+}
+
+// clientsSnapshot is one target's rows and the clock reading they came from.
+type clientsSnapshot struct {
+	clients []Client
+	at      time.Time
+}
+
+// DefaultClientsStale is how old the cached SHOW CLIENTS rows may be before
+// LatestClients re-reads them inline instead of serving the last round.
+//
+// It is PoolerInterval — 60 s, §3.3's pooler row — restated as the cache's
+// budget rather than a second constant, and it is Provisional in R11.11's
+// sense: R6.4 names no staleness bound, and the defensible answer is the one
+// the scheduler already runs the collector on. A live page asking for a cluster
+// whose round is mid-flight gets a round rather than a 60-second-old answer,
+// which is the same freshness the request-time read this replaces had.
+const DefaultClientsStale = PoolerInterval
 
 // NewPoolerClientsCollector builds the S6 collector on top of an opener and a
 // config, with every unset field resolved by SQLConfig.withDefaults — the same
@@ -205,7 +244,7 @@ type PoolerClientsCollector struct {
 // the SQL constructors return no error and pooler.go's (which has no such fallback)
 // does.
 func NewPoolerClientsCollector(opener SQLOpener, cfg SQLConfig) *PoolerClientsCollector {
-	c := &PoolerClientsCollector{opener: opener, cfg: cfg.withDefaults()}
+	c := &PoolerClientsCollector{opener: opener, cfg: cfg.withDefaults(), cache: &clientsCache{}}
 	c.desc = Descriptor{
 		Name:     CollectorPoolerClients,
 		Interval: PoolerInterval,
@@ -255,13 +294,82 @@ func (c *PoolerClientsCollector) Descriptor() Descriptor { return c.desc }
 // rather than treating it as a failure" — and this is the collector it was written
 // for: a round that succeeds, publishes nothing, and produced the data anyway.
 func (c *PoolerClientsCollector) Collect(ctx context.Context, tgt Target) (Result, error) {
-	// The rows are dropped here on purpose. A scheduler publishing samples to a
-	// registry has nowhere to put a client address and R9.1 says it should not;
-	// CollectSessions is activity.go's API-plane entry point and CollectClients
-	// is this collector's, and the interface method exists so the scheduler can
-	// run this collector at all.
-	_, res, err := c.CollectClients(ctx, tgt)
-	return res, err
+	// The samples stay empty here on purpose — R9.1's two-plane rule and the
+	// naming.go refusal above stand — but R6.4's consumers are why the rows are
+	// no longer dropped: the round's rows are kept as the cache LatestClients
+	// serves, one entry per target Key. The scheduler goroutine is the writer;
+	// request goroutines are readers, which is the mutex's reason.
+	clients, res, err := c.CollectClients(ctx, tgt)
+	if err != nil {
+		// A failed round leaves the last-good rows in place rather than
+		// clearing them: R2.2's "a failed collector leaves its last-good data
+		// served" applied to the cache, so an API request during a pooler
+		// outage answers from the last round that worked instead of losing
+		// attribution mid-outage.
+		return res, err
+	}
+	c.cache.store(tgt.Key(), clients, time.Now())
+	return res, nil
+}
+
+// LatestClients returns the client rows the last successful round read for one
+// target, the R6.4 read the API plane makes.
+//
+// The cache hit is the common path and it is free: the scheduler fills the
+// entry every PoolerInterval and a request reads it. The miss path — no entry,
+// or one older than DefaultClientsStale — re-reads inline through
+// CollectClients, because a live page asking about a cluster whose round is
+// mid-flight or past-due should not be answered with a stale address or with
+// "nothing"; the cost of the inline read is one round-trip and the result
+// refreshes the entry, so two concurrent requests in the same stale window
+// both read rather than sharing one in-flight round. That duplication is
+// deliberate: a single-flight merge would make the second request wait on the
+// first's round-trip latency for a cache whose whole point is that it is
+// usually already filled.
+//
+// It returns the rows and a bool, not an error. A failed inline read leaves
+// whatever the cache holds — possibly nothing — and the false says "these rows
+// are not fresh", which is what the caller's fallback needs; an error here
+// would force the API plane to decide whether a 60-second-old round is an
+// outage, and R2.2 already decided it is not.
+func (c *PoolerClientsCollector) LatestClients(ctx context.Context, tgt Target) ([]Client, bool, error) {
+	if c == nil || c.cache == nil {
+		return nil, false, nil
+	}
+	key := tgt.Key()
+	if clients, ok := c.cache.fresh(key, DefaultClientsStale); ok {
+		return clients, true, nil
+	}
+	clients, _, err := c.CollectClients(ctx, tgt)
+	if err != nil {
+		return nil, false, err
+	}
+	c.cache.store(key, clients, time.Now())
+	return clients, true, nil
+}
+
+// store writes one target's snapshot under the mutex.
+func (cc *clientsCache) store(key string, clients []Client, at time.Time) {
+	cc.mu.Lock()
+	defer cc.mu.Unlock()
+	if cc.byT == nil {
+		cc.byT = make(map[string]clientsSnapshot)
+	}
+	cc.byT[key] = clientsSnapshot{clients: clients, at: at}
+}
+
+// fresh returns the entry for key when it exists and is no older than stale.
+// The rows are the collector's own slice, never copied: Client rows are
+// treated as immutable once parsed (clientsFromRows builds them and nothing
+// mutates them), and the API plane's use reads two string fields off them.
+func (cc *clientsCache) fresh(key string, stale time.Duration) ([]Client, bool) {
+	cc.mu.Lock()
+	defer cc.mu.Unlock()
+	snap, ok := cc.byT[key]
+	if !ok || time.Since(snap.at) > stale {
+		return nil, false
+	}
+	return snap.clients, true
 }
 
 // CollectClients runs one round and returns pgbouncer's client rows plus the
@@ -271,7 +379,9 @@ func (c *PoolerClientsCollector) Collect(ctx context.Context, tgt Target) (Resul
 // joins a Session to a Client through Client.Link to replace the pooler address with
 // the real one, and the R3.7 by-client-address rollup groups by Client.Addr. Both
 // need rows, not samples, which is why the method exists separately from Collect in
-// the same pair activity.go:303 documents.
+// the same pair activity.go:303 documents. Since R6.4 landed they reach it through
+// LatestClients, whose cache Collect fills — this method stays the uncached read
+// both of those paths bottom out in.
 //
 // The error paths return the round-trips issued so far, for R13.1's reason: a
 // collector that returns a zero alongside a partial failure makes a cluster that

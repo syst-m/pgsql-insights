@@ -208,6 +208,7 @@ func TestActivitySourceActiveQueriesReturnsTheCollectorsRows(t *testing.T) {
 	}
 	src := newActivitySource(
 		collector.NewActivityCollector(opener, collector.SQLConfig{}),
+		nil, collector.DefaultAttributionMode,
 		opener, collector.SQLConfig{}, staticTargets(testPrimary), nil,
 	)
 
@@ -313,6 +314,7 @@ func TestActivitySourceWaitEventsRollsUpTheRowsItRead(t *testing.T) {
 	}
 	src := newActivitySource(
 		collector.NewActivityCollector(opener, collector.SQLConfig{}),
+		nil, collector.DefaultAttributionMode,
 		opener, collector.SQLConfig{}, staticTargets(testPrimary), nil,
 	)
 
@@ -475,6 +477,7 @@ func TestActivitySourceUnknownClusterAnswersEmpty(t *testing.T) {
 	// for any other cluster finds itself in.
 	src := newActivitySource(
 		collector.NewActivityCollector(opener, collector.SQLConfig{}),
+		nil, collector.DefaultAttributionMode,
 		opener, collector.SQLConfig{}, staticTargets(testPrimary), nil,
 	)
 
@@ -581,6 +584,7 @@ func TestActivitySourceFillsR47Fingerprint(t *testing.T) {
 	ids := &stubQueryIDs{answers: map[string]string{"7254123589412358941": wantFP}}
 	src := newActivitySource(
 		collector.NewActivityCollector(opener, collector.SQLConfig{}),
+		nil, collector.DefaultAttributionMode,
 		opener, collector.SQLConfig{}, staticTargets(testPrimary), ids,
 	)
 
@@ -645,6 +649,7 @@ func TestActivitySourceFingerprintFailureIsFatal(t *testing.T) {
 	boom := errors.New("stub: store unavailable")
 	src := newActivitySource(
 		collector.NewActivityCollector(opener, collector.SQLConfig{}),
+		nil, collector.DefaultAttributionMode,
 		opener, collector.SQLConfig{}, staticTargets(testPrimary),
 		&stubQueryIDs{err: boom},
 	)
@@ -775,7 +780,7 @@ func TestActivitySourceTerminateTable(t *testing.T) {
 			// nil-opener case needs a stand-in for the collector's own opener:
 			// TerminateSession never calls it, but the constructor needs one.
 			ac := collector.NewActivityCollector(openerOrFake(tc.opener), collector.SQLConfig{})
-			src := newActivitySource(ac, tc.opener, collector.SQLConfig{}, tc.targets, nil)
+			src := newActivitySource(ac, nil, collector.DefaultAttributionMode, tc.opener, collector.SQLConfig{}, tc.targets, nil)
 
 			got, err := src.TerminateSession(context.Background(), testPrimary.Namespace, testPrimary.Cluster, testPid)
 
@@ -822,6 +827,7 @@ func TestActivitySourceTerminateStatementAndTransaction(t *testing.T) {
 	}
 	src := newActivitySource(
 		collector.NewActivityCollector(opener, collector.SQLConfig{}),
+		nil, collector.DefaultAttributionMode,
 		opener, collector.SQLConfig{}, staticTargets(testPrimary), nil,
 	)
 
@@ -854,6 +860,7 @@ func TestActivitySourceTerminateStatementAndTransaction(t *testing.T) {
 	}
 	failingSrc := newActivitySource(
 		collector.NewActivityCollector(failing, collector.SQLConfig{}),
+		nil, collector.DefaultAttributionMode,
 		failing, collector.SQLConfig{}, staticTargets(testPrimary), nil,
 	)
 	if _, err := failingSrc.TerminateSession(context.Background(), testPrimary.Namespace, testPrimary.Cluster, testPid); err == nil {
@@ -902,7 +909,7 @@ func TestRegistryYieldsTheActivitySource(t *testing.T) {
 		// Building the source from the registry's collector is the exact expression
 		// main.go runs, so this also proves the constructor's argument list still
 		// matches what the call site passes.
-		if newActivitySource(ac, fakeSQLOpener{}, collector.SQLConfig{}, staticTargets(testPrimary), nil) == nil {
+		if newActivitySource(ac, nil, collector.DefaultAttributionMode, fakeSQLOpener{}, collector.SQLConfig{}, staticTargets(testPrimary), nil) == nil {
 			t.Error("newActivitySource returned nil, want the adapter")
 		}
 	})
@@ -1004,4 +1011,171 @@ func get(t *testing.T, srv *api.Server, target string) []byte {
 		t.Fatalf("GET %s = %d, want 200\nbody: %s", target, rec.Code, rec.Body.String())
 	}
 	return rec.Body.Bytes()
+}
+
+// --- R6.4's (a): the client-address attribution on the session list --------
+
+// poolerOpener is the S6-side opener for the attribution tests: one canned
+// SHOW CLIENTS answer, counted so a test can assert the cache hit path did not
+// re-read. It exists as its own type rather than reusing activityOpener because
+// the two answer different queries — activityOpener's rounds are keyed by the
+// activity SQL and would answer "no rows known" for SHOW CLIENTS.
+type poolerOpener struct {
+	rows  []collector.Row
+	calls int
+}
+
+func (o *poolerOpener) Begin(_ context.Context, _ collector.Target, _ collector.SQLConfig) (collector.Tx, error) {
+	o.calls++
+	return poolerTx{rows: o.rows}, nil
+}
+
+type poolerTx struct{ rows []collector.Row }
+
+func (t poolerTx) Query(_ context.Context, query string) ([]collector.Row, error) {
+	if query != "SHOW CLIENTS" {
+		return nil, fmt.Errorf("cmd/pgsi test: opener was given %q, want SHOW CLIENTS", query)
+	}
+	return t.rows, nil
+}
+func (t poolerTx) Commit() error   { return nil }
+func (t poolerTx) Rollback() error { return nil }
+
+// attributionSession builds the session the attribution tests rewrite: one
+// backend whose client_addr is the pooler's own address, the shape a pooled
+// connection has.
+func attributionSession(clientAddr string) collector.Row {
+	row := testSessionRow
+	row["client_addr"] = clientAddr
+	return row
+}
+
+// attributionClients is the SHOW CLIENTS answer: one client at 192.168.5.9
+// linked to the pooler address the session's backend shows.
+func attributionClients() []collector.Row {
+	return []collector.Row{{
+		"type":  "C",
+		"addr":  "192.168.5.9",
+		"port":  "51998",
+		"link":  "10.42.1.21:5432",
+		"ptr":   "0x1",
+		"id":    "1",
+		"state": "active",
+	}}
+}
+
+// newAttributionSource wires the adapter with a real S6 collector over the
+// given opener, the way runServe does when the registry carries both.
+func newAttributionSource(t *testing.T, mode collector.AttributionMode, opener *poolerOpener) *activitySource {
+	t.Helper()
+	sql := captureStatement(t, 16)
+	actOpener := activityOpener{
+		rounds:     activityRounds{rows: map[string][]collector.Row{sql: {attributionSession("10.42.1.21:5432")}}},
+		calls:      new([]collector.Target),
+		statements: new([]string),
+		ends:       new([]string),
+	}
+	return newActivitySource(
+		collector.NewActivityCollector(actOpener, collector.SQLConfig{}),
+		collector.NewPoolerClientsCollector(opener, collector.SQLConfig{}),
+		mode,
+		actOpener, collector.SQLConfig{}, staticTargets(testPrimary), nil,
+	)
+}
+
+// TestActivitySourcePgbouncerModeAttributesTheSession is R6.4's acceptance
+// shape: a transaction-pooled backend whose pg_stat_activity row shows the
+// pooler's address is served with the client's real one, through the Link join.
+func TestActivitySourcePgbouncerModeAttributesTheSession(t *testing.T) {
+	opener := &poolerOpener{rows: attributionClients()}
+	src := newAttributionSource(t, collector.AttributionPgbouncer, opener)
+
+	got, err := src.ActiveQueries(context.Background(), testPrimary.Namespace, testPrimary.Cluster, listQueryFor(testPrimary.Namespace, testPrimary.Cluster))
+	if err != nil {
+		t.Fatalf("ActiveQueries: %v", err)
+	}
+	if len(got.Data) != 1 {
+		t.Fatalf("got %d rows, want 1", len(got.Data))
+	}
+	if got.Data[0].ClientAddress != "192.168.5.9" {
+		t.Errorf("clientAddress = %q, want %q (R6.4's (a): the real client address, not the pooler's)",
+			got.Data[0].ClientAddress, "192.168.5.9")
+	}
+	if opener.calls != 1 {
+		t.Errorf("S6 opener began %d times, want 1 (one inline read on a cold cache)", opener.calls)
+	}
+}
+
+// TestActivitySourceCloudSQLModeRendersLocal pins the conservative mode: every
+// session renders `local`, and the S6 opener is never opened — the mode needs no
+// mapping to reproduce, so it must not pay a round-trip for it.
+func TestActivitySourceCloudSQLModeRendersLocal(t *testing.T) {
+	opener := &poolerOpener{rows: attributionClients()}
+	src := newAttributionSource(t, collector.AttributionCloudSQL, opener)
+
+	got, err := src.ActiveQueries(context.Background(), testPrimary.Namespace, testPrimary.Cluster, listQueryFor(testPrimary.Namespace, testPrimary.Cluster))
+	if err != nil {
+		t.Fatalf("ActiveQueries: %v", err)
+	}
+	if len(got.Data) != 1 {
+		t.Fatalf("got %d rows, want 1", len(got.Data))
+	}
+	if got.Data[0].ClientAddress != "local" {
+		t.Errorf("clientAddress = %q, want %q (R6.4's cloudsql mode)", got.Data[0].ClientAddress, "local")
+	}
+	if opener.calls != 0 {
+		t.Errorf("S6 opener began %d times, want 0 (cloudsql needs no SHOW CLIENTS read)", opener.calls)
+	}
+}
+
+// TestActivitySourceOffModeLeavesTheAddressAlone pins the third mode: the
+// address pg_stat_activity carried is served unchanged, and no S6 read happens.
+func TestActivitySourceOffModeLeavesTheAddressAlone(t *testing.T) {
+	opener := &poolerOpener{rows: attributionClients()}
+	src := newAttributionSource(t, collector.AttributionOff, opener)
+
+	got, err := src.ActiveQueries(context.Background(), testPrimary.Namespace, testPrimary.Cluster, listQueryFor(testPrimary.Namespace, testPrimary.Cluster))
+	if err != nil {
+		t.Fatalf("ActiveQueries: %v", err)
+	}
+	if len(got.Data) != 1 {
+		t.Fatalf("got %d rows, want 1", len(got.Data))
+	}
+	if got.Data[0].ClientAddress != "10.42.1.21:5432" {
+		t.Errorf("clientAddress = %q, want the source's own address (R6.4's off mode)",
+			got.Data[0].ClientAddress)
+	}
+	if opener.calls != 0 {
+		t.Errorf("S6 opener began %d times, want 0 (off reads nothing)", opener.calls)
+	}
+}
+
+// TestActivitySourceNoPoolerCollectorServesUnattributed pins the nil-shape
+// branch: a registry built without the S6 collector (the nil-opener gate)
+// leaves the adapter serving the addresses pg_stat_activity carried, and the
+// route still answers.
+func TestActivitySourceNoPoolerCollectorServesUnattributed(t *testing.T) {
+	sql := captureStatement(t, 16)
+	opener := activityOpener{
+		rounds:     activityRounds{rows: map[string][]collector.Row{sql: {attributionSession("10.42.1.21:5432")}}},
+		calls:      new([]collector.Target),
+		statements: new([]string),
+		ends:       new([]string),
+	}
+	src := newActivitySource(
+		collector.NewActivityCollector(opener, collector.SQLConfig{}),
+		nil, collector.DefaultAttributionMode,
+		opener, collector.SQLConfig{}, staticTargets(testPrimary), nil,
+	)
+
+	got, err := src.ActiveQueries(context.Background(), testPrimary.Namespace, testPrimary.Cluster, listQueryFor(testPrimary.Namespace, testPrimary.Cluster))
+	if err != nil {
+		t.Fatalf("ActiveQueries: %v", err)
+	}
+	if len(got.Data) != 1 {
+		t.Fatalf("got %d rows, want 1", len(got.Data))
+	}
+	if got.Data[0].ClientAddress != "10.42.1.21:5432" {
+		t.Errorf("clientAddress = %q, want the unattributed source address", got.Data[0].ClientAddress)
+	}
 }

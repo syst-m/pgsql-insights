@@ -31,10 +31,10 @@
 // production producer of the `[]collector.Target` slice the poller is handed —
 // `§4-D26` names it as such ("whose only production caller is
 // `collectTargets(disc.Inventory(), …)`" — the three call sites are
-// `cmd/pgsi/main.go:1003`, `cmd/pgsi/main.go:1009` and
-// `cmd/pgsi/main.go:1023`; the pair this comment carried, 978 and 992,
+// `cmd/pgsi/main.go:1048`, `cmd/pgsi/main.go:1054` and
+// `cmd/pgsi/main.go:1068`; the pair this comment carried, 978 and 992,
 // had drifted by the time the completion commit retargeted them) — and
-// `newRegistry` (`cmd/pgsi/main.go:1451`) is the only production registry. Both are
+// `newRegistry` (`cmd/pgsi/main.go:1496`) is the only production registry. Both are
 // package-private to main, so a benchmark in internal/collector could measure a
 // scheduler with a hand-written target literal, which is exactly the thing the
 // ruling says not to do: it would be measuring a target set the binary never
