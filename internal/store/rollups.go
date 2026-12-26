@@ -804,3 +804,23 @@ func (s *Store) ClientAddresses(ctx context.Context, q api.ListQuery) ([]dto.Cli
 	}
 	return out, nil
 }
+
+// plus folds another load into this one, column by column.
+//
+// It exists for the two places that sum dimension loads without a SQL SUM
+// behind them: putSnapshot's per-round accumulators (statements.go) and
+// mergeDimensionRollups, which folds the rows one round produced for the same
+// PK member before the write. sumDatabaseRollups sums across a collapse
+// group and keeps its own loop because it also carries the Dimensions half
+// the merged rows share.
+func (l DimensionLoad) plus(o DimensionLoad) DimensionLoad {
+	l.Calls += o.Calls
+	l.TotalExecMs += o.TotalExecMs
+	l.CPUMs += o.CPUMs
+	l.IOWaitMs += o.IOWaitMs
+	l.RowsReturned += o.RowsReturned
+	l.SharedBlocksHit += o.SharedBlocksHit
+	l.SharedBlocksRead += o.SharedBlocksRead
+	l.LockWaitMs += o.LockWaitMs
+	return l
+}

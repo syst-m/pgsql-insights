@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/syst-m/pgsql-insights/internal/api"
 	"github.com/syst-m/pgsql-insights/internal/api/dto"
 	"github.com/syst-m/pgsql-insights/internal/collector"
 )
@@ -687,4 +688,250 @@ func TestPutSnapshotsEmptyIsNoop(t *testing.T) {
 // method this store actually has.
 func TestStoreSatisfiesSnapshotSink(t *testing.T) {
 	var _ collector.SnapshotSink = (*Store)(nil)
+}
+
+// ---------------------------------------------------------------------------
+// R3.7's write half: the dimension producer. The row's cell rules two kinds
+// (database, user), the minute minuteBucket already names, the deltas
+// PutSnapshot computed rather than new ones, and the batch unit
+// (namespace, cluster, bucket) — these tests pin each of those, plus the
+// two the ruling refuses: no application rows and no client_address rows from
+// a feed that carries neither (A3's S461).
+// ---------------------------------------------------------------------------
+
+// databasesOf is the Databases read with its error already checked.
+func databasesOf(t *testing.T, s *Store) []dto.DatabaseView {
+	t.Helper()
+	out, err := s.Databases(context.Background(), api.ListQuery{})
+	if err != nil {
+		t.Fatalf("Databases: %v", err)
+	}
+	return out
+}
+
+// usersOf is the Users read with its error already checked.
+func usersOf(t *testing.T, s *Store) []dto.UserView {
+	t.Helper()
+	out, err := s.Users(context.Background(), api.ListQuery{})
+	if err != nil {
+		t.Fatalf("Users: %v", err)
+	}
+	return out
+}
+
+// TestPutSnapshotsProducesDatabaseAndUserDimensions is the producer's
+// acceptance shape: two rounds over two databases, and the dimension rows are
+// the sums of the second round's deltas — per database, per user, merged
+// across databases for the user the two share.
+//
+// The merge is the subtle half. The user dimension's key is (kind, namespace,
+// cluster, dim_hash, bucket_kind, bucket): appuser in appdb and appuser in
+// analytics are the same PK member, so writing one row per database would
+// let INSERT OR REPLACE bill the minute to whichever database was written
+// last. The batch merge folds them before the write, and the read-back is
+// the sum of both.
+func TestPutSnapshotsProducesDatabaseAndUserDimensions(t *testing.T) {
+	now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+	s := openMem(t, now)
+	ctx := context.Background()
+
+	// Round one: the baseline, both databases.
+	err := s.PutSnapshots(ctx, []Snapshot{
+		snap(now.Add(-2*time.Minute), now.Add(-720*time.Hour),
+			row("1111111111", "SELECT * FROM orders WHERE id = 42", 10, 100),
+			rowFor("3333333333", "SELECT * FROM reports", "reports", 5, 50)),
+		snapFrom(sourceIn("analytics"), now.Add(-2*time.Minute), now.Add(-720*time.Hour),
+			row("2222222222", "SELECT count(*) FROM events", 4, 40)),
+	})
+	if err != nil {
+		t.Fatalf("PutSnapshots (baseline): %v", err)
+	}
+
+	// Round two: the deltas. orders +5 calls/+50 ms and reports unchanged in
+	// appdb; events +3 calls/+30 ms in analytics. appuser runs in both
+	// databases, so its dimension row is the sum across them.
+	err = s.PutSnapshots(ctx, []Snapshot{
+		snap(now.Add(-time.Minute), now.Add(-720*time.Hour),
+			row("1111111111", "SELECT * FROM orders WHERE id = 42", 15, 150),
+			rowFor("3333333333", "SELECT * FROM reports", "reports", 5, 50)),
+		snapFrom(sourceIn("analytics"), now.Add(-time.Minute), now.Add(-720*time.Hour),
+			row("2222222222", "SELECT count(*) FROM events", 7, 70)),
+	})
+	if err != nil {
+		t.Fatalf("PutSnapshots (delta round): %v", err)
+	}
+
+	dbs := map[string]dto.DatabaseView{}
+	for _, v := range databasesOf(t, s) {
+		dbs[v.Database] = v
+	}
+	if len(dbs) != 2 {
+		t.Fatalf("Databases returned %d rows (%v), want appdb and analytics", len(dbs), dbs)
+	}
+	if got := dbs["appdb"].TimesCalled; got != 5 {
+		t.Errorf("appdb calls = %d, want 5 (orders' delta; reports unchanged)", got)
+	}
+	if got := dbs["appdb"].TotalExecTimeMs; got != 50 {
+		t.Errorf("appdb total_exec_ms = %v, want 50", got)
+	}
+	if got := dbs["analytics"].TimesCalled; got != 3 {
+		t.Errorf("analytics calls = %d, want 3", got)
+	}
+
+	users := map[string]dto.UserView{}
+	for _, v := range usersOf(t, s) {
+		users[v.UserName] = v
+	}
+	if len(users) != 2 {
+		t.Fatalf("Users returned %d rows, want appuser and reports", len(users))
+	}
+	if got := users["appuser"].TimesCalled; got != 8 {
+		t.Errorf("appuser calls = %d, want 8 (5 from appdb + 3 from analytics — the cross-database merge)", got)
+	}
+	if got := users["appuser"].TotalExecTimeMs; got != 80 {
+		t.Errorf("appuser total_exec_ms = %v, want 80", got)
+	}
+	if got := users["reports"].TimesCalled; got != 0 {
+		t.Errorf("reports calls = %d, want 0 (unchanged counters)", got)
+	}
+
+	// lock_wait_ms is the producer's honest zero, not the sentinel: no
+	// collector measures per-dimension lock wait (A3's S461), and the ruling
+	// writes 0 rather than a -1 that a SUM would eat (R3.7's cell (1)).
+	if got := dbs["appdb"].LockWaitMs; got != 0 {
+		t.Errorf("appdb lock_wait_ms = %v, want 0 (the recorded-unavailable value, not the -1 sentinel)", got)
+	}
+
+	// The two ruled-out kinds are absent: a feed with no application name and
+	// no client address writes neither, and a zero-valued row for either
+	// would assert a measurement the store does not have.
+	var kinds []string
+	rows, err := s.DB().Query("SELECT DISTINCT kind FROM dimension_rollup ORDER BY kind")
+	if err != nil {
+		t.Fatalf("distinct kinds: %v", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			t.Fatalf("scan kind: %v", err)
+		}
+		kinds = append(kinds, k)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("kind rows: %v", err)
+	}
+	if len(kinds) != 2 || kinds[0] != "database" || kinds[1] != "user" {
+		t.Errorf("dimension kinds = %v, want [database user] — application and client_address have no source in this feed (A3's S461)", kinds)
+	}
+}
+
+// TestPutSnapshotsFirstRoundWritesNoDimensionRows pins R3.3's first rule on
+// the dimension side: the first observation establishes the baseline only, so
+// a first round writes no rollup row and therefore no dimension row — a
+// database rollup of "12 000 calls" for a query just discovered would bill
+// the whole history to the minute it was seen.
+func TestPutSnapshotsFirstRoundWritesNoDimensionRows(t *testing.T) {
+	now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+	s := openMem(t, now)
+	err := s.PutSnapshots(context.Background(), []Snapshot{
+		snap(now.Add(-time.Minute), now.Add(-720*time.Hour),
+			row("1111111111", "SELECT * FROM orders WHERE id = 42", 10, 100)),
+	})
+	if err != nil {
+		t.Fatalf("PutSnapshots: %v", err)
+	}
+	if got := countRows(t, s, "dimension_rollup"); got != 0 {
+		t.Errorf("dimension_rollup rows = %d on a first round, want 0 (no delta to sum)", got)
+	}
+	if got := len(databasesOf(t, s)); got != 0 {
+		t.Errorf("Databases returned %d rows on a first round, want 0", got)
+	}
+}
+
+// TestPutSnapshotsWriteUnitFeedsTheCollapse pins the batch unit R3.7's cell
+// (5) rules: (namespace, cluster, bucket), because a per-snapshot write hands
+// R5.4's guard a batch of one database and the collapse never fires (A3's
+// S460). The fixture is three databases over a limit of two: the write path
+// must store one aggregated row, not three per-database rows the read path
+// would have to fold after the fact.
+func TestPutSnapshotsWriteUnitFeedsTheCollapse(t *testing.T) {
+	now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+	s, err := Open(Config{
+		Now:                    func() time.Time { return now },
+		DatabaseAggregateLimit: 2,
+	})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	ctx := context.Background()
+
+	round := func(at time.Time, calls int64) []Snapshot {
+		var snaps []Snapshot
+		for i, db := range []string{"db0", "db1", "db2"} {
+			snaps = append(snaps, snapFrom(QuerySource{
+				Target:  testSource().Target,
+				Datname: db,
+			}, at, now.Add(-720*time.Hour),
+				row("1111111111", "SELECT * FROM t", calls+int64(i), float64(100+i))))
+		}
+		return snaps
+	}
+	if err := s.PutSnapshots(ctx, round(now.Add(-2*time.Minute), 10)); err != nil {
+		t.Fatalf("PutSnapshots (baseline): %v", err)
+	}
+	if err := s.PutSnapshots(ctx, round(now.Add(-time.Minute), 11)); err != nil {
+		t.Fatalf("PutSnapshots (delta): %v", err)
+	}
+
+	// One database-kind row, the aggregated sentinel, carrying the summed
+	// deltas of all three databases: every database's single row moved +1
+	// call, so the collapse's aggregate is +3 over the three.
+
+	var (
+		n   int
+		dat string
+	)
+	q := s.DB().QueryRow("SELECT COUNT(*), MIN(datname) FROM dimension_rollup WHERE kind = 'database'")
+	if err := q.Scan(&n, &dat); err != nil {
+		t.Fatalf("count database rows: %v", err)
+	}
+	if n != 1 {
+		t.Errorf("database-kind rows = %d, want 1 (the collapse fired through the write unit, A3's S460)", n)
+	}
+	if dat != AggregatedDatabase {
+		t.Errorf("aggregated row datname = %q, want %q", dat, AggregatedDatabase)
+	}
+	var calls int64
+	if err := s.DB().QueryRow("SELECT SUM(calls) FROM dimension_rollup WHERE kind = 'database'").Scan(&calls); err != nil {
+		t.Fatalf("sum calls: %v", err)
+	}
+	if calls != 3 {
+		t.Errorf("collapsed calls = %d, want 3 (one delta per database, summed by the collapse)", calls)
+	}
+}
+
+// TestPutSnapshotSingleSnapshotAlsoWritesDimensions keeps the two entry
+// points honest about the same product: PutSnapshot is PutSnapshots' unit,
+// and a single-snapshot caller (a seeding test, a backfill) gets the
+// dimension rows too — flushed in its own PutDimensionRollups call, gates
+// and all.
+func TestPutSnapshotSingleSnapshotAlsoWritesDimensions(t *testing.T) {
+	now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+	s := openMem(t, now)
+	ctx := context.Background()
+
+	if err := s.PutSnapshot(ctx, snap(now.Add(-2*time.Minute), now.Add(-720*time.Hour),
+		row("1111111111", "SELECT * FROM orders WHERE id = 42", 10, 100))); err != nil {
+		t.Fatalf("PutSnapshot (baseline): %v", err)
+	}
+	if err := s.PutSnapshot(ctx, snap(now.Add(-time.Minute), now.Add(-720*time.Hour),
+		row("1111111111", "SELECT * FROM orders WHERE id = 42", 15, 150))); err != nil {
+		t.Fatalf("PutSnapshot (delta): %v", err)
+	}
+	dbs := databasesOf(t, s)
+	if len(dbs) != 1 || dbs[0].TimesCalled != 5 {
+		t.Errorf("Databases = %+v, want one appdb row at 5 calls", dbs)
+	}
 }

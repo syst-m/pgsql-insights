@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sort"
+	"time"
 
 	"github.com/syst-m/pgsql-insights/internal/collector"
 	"github.com/syst-m/pgsql-insights/internal/query"
@@ -140,8 +142,17 @@ const (
 		ORDER BY captured_at DESC LIMIT 1`
 )
 
-// PutSnapshot stores one collector round: the new cumulative counters, and the
-// per-minute rollup rows R3.3's deltas produce.
+// PutSnapshot stores one collector round: the new cumulative counters, the
+// per-minute rollup rows R3.3's deltas produce, and — R3.7's write half — the
+// per-minute database and user dimension rows those same deltas sum to.
+//
+// A single snapshot's dimension rows go out in the snapshot's own
+// PutDimensionRollups call, so the R3.13 kind gate, R5.4's collapse and the
+// validation all run on them exactly as they would on any other writer's.
+// Callers holding a whole round should use PutSnapshots instead: the batch
+// unit R3.7's cell (5) rules is (namespace, cluster, bucket), and a
+// per-snapshot write hands R5.4's guard a batch of one database every time
+// (A3's S460), so the 500-database collapse could never fire through it.
 //
 // The order of operations is the requirement's. R3.3 makes every rate
 // "current − previous snapshot", so the previous values have to be read *before*
@@ -170,24 +181,44 @@ const (
 // built from, and the shape a single-snapshot caller — a test seeding one
 // round, a backfill — uses directly.
 func (s *Store) PutSnapshot(ctx context.Context, snap Snapshot) error {
-	if err := validateSnapshot(snap); err != nil {
+	dims, err := s.putSnapshot(ctx, snap)
+	if err != nil {
 		return err
+	}
+	if len(dims) == 0 {
+		return nil
+	}
+	return s.PutDimensionRollups(ctx, dims)
+}
+
+// putSnapshot is PutSnapshot's body, with the dimension rows it computes
+// returned instead of written: PutSnapshot flushes them in the snapshot's own
+// PutDimensionRollups call, and PutSnapshots collects a whole round's worth
+// before one batched call (the batch unit R3.7's cell (5) rules). The
+// producer runs here rather than beside the write because the deltas exist
+// only here — R3.7's cell (2), "the producer runs inside PutSnapshot, not
+// beside it".
+func (s *Store) putSnapshot(ctx context.Context, snap Snapshot) ([]DimensionRollup, error) {
+	if err := validateSnapshot(snap); err != nil {
+		return nil, err
 	}
 	rows, err := s.normalizeAndDedupe(snap)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	prev, err := s.existingSources(ctx, snap.Source)
 	if err != nil {
-		return fmt.Errorf("store: read previous rows for %s/%s/%s/%s: %w",
+		return nil, fmt.Errorf("store: read previous rows for %s/%s/%s/%s: %w",
 			snap.Source.Namespace, snap.Source.Cluster, snap.Source.Pod, snap.Source.Datname, err)
 	}
 
 	var (
-		queries = make([]queryRow, 0, len(rows))
-		sources = make([]sourceRow, 0, len(rows))
-		rollups []rollupRow
-		plans   []planRow
+		queries   = make([]queryRow, 0, len(rows))
+		sources   = make([]sourceRow, 0, len(rows))
+		rollups   []rollupRow
+		plans     []planRow
+		dbLoad    DimensionLoad
+		userLoads = map[string]DimensionLoad{}
 	)
 	for _, r := range rows {
 		queries = append(queries, queryRow{
@@ -242,7 +273,7 @@ func (s *Store) PutSnapshot(ctx context.Context, snap Snapshot) error {
 		p, hadPrev := prev.sources[key]
 		if hadPrev {
 			resetChanged := p.statsReset != cur.statsReset
-			rollups = append(rollups, rollupRow{
+			rr := rollupRow{
 				sourceRow:   cur,
 				bucket:      minuteBucket(snap.CapturedAt),
 				callsDelta:  deltaInt(r.r.Calls, p.calls, resetChanged),
@@ -256,7 +287,27 @@ func (s *Store) PutSnapshot(ctx context.Context, snap Snapshot) error {
 				// per query, and no delta can be computed for a value that has no
 				// source. A3's S25 decides what replaces it.
 				lockWaitMs: noLockWait,
-			})
+			}
+			rollups = append(rollups, rr)
+
+			// R3.7's write half: the database and user dimensions are the sums
+			// of the same deltas, over the same window, under the same three
+			// rules — a row with no rollup row contributes nothing here, because
+			// R3.3's first rule already decided it has no per-minute measurement.
+			// application and client_address are not accumulated: the ruling in
+			// R3.7's cell (1) rules them out of the producer (pg_stat_statements
+			// carries no application name, no address and no session axis —
+			// A3's S461), and a zero-valued row for either would assert a
+			// measurement the store does not have.
+			dl := rr.dimLoad()
+			dbLoad = dbLoad.plus(dl)
+			// An unresolved role (StatementRow.Usename's "empty means
+			// unresolved") gets no user row: Dimensions.validate rejects an
+			// empty usename, and a dimension keyed on "" would be a rollup of
+			// no user, which the same validator calls worse than empty.
+			if r.r.Usename != "" {
+				userLoads[r.r.Usename] = userLoads[r.r.Usename].plus(dl)
+			}
 		}
 
 		if r.r.Plan != nil {
@@ -275,28 +326,28 @@ func (s *Store) PutSnapshot(ctx context.Context, snap Snapshot) error {
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("store: begin: %w", err)
+		return nil, fmt.Errorf("store: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
 	for _, q := range queries {
 		if _, err := tx.Exec(upsertQuerySQL, q.args()...); err != nil {
-			return fmt.Errorf("store: upsert query %s: %w", q.fingerprint[:12], err)
+			return nil, fmt.Errorf("store: upsert query %s: %w", q.fingerprint[:12], err)
 		}
 	}
 	for _, src := range sources {
 		if _, err := tx.Exec(upsertSourceSQL, src.args()...); err != nil {
-			return fmt.Errorf("store: upsert query_source %s/%s: %w", src.fingerprint[:12], src.usename, err)
+			return nil, fmt.Errorf("store: upsert query_source %s/%s: %w", src.fingerprint[:12], src.usename, err)
 		}
 	}
 	for _, r := range rollups {
 		if _, err := tx.Exec(insertRollupSQL, r.args()...); err != nil {
-			return fmt.Errorf("store: insert query_rollup %s/%d: %w", r.fingerprint[:12], r.bucket, err)
+			return nil, fmt.Errorf("store: insert query_rollup %s/%d: %w", r.fingerprint[:12], r.bucket, err)
 		}
 	}
 	for _, p := range plans {
 		if _, err := tx.Exec(insertPlanSampleSQL, p.args()...); err != nil {
-			return fmt.Errorf("store: insert plan_sample %s/%s: %w", p.fingerprint[:12], p.usename, err)
+			return nil, fmt.Errorf("store: insert plan_sample %s/%s: %w", p.fingerprint[:12], p.usename, err)
 		}
 	}
 	// R3.11's plan-change detection runs after the samples are written, so
@@ -308,13 +359,46 @@ func (s *Store) PutSnapshot(ctx context.Context, snap Snapshot) error {
 			continue
 		}
 		if _, err := tx.Exec(insertPlanChangeSQL, c.args()...); err != nil {
-			return fmt.Errorf("store: insert plan_change %s/%s: %w", p.fingerprint[:12], p.usename, err)
+			return nil, fmt.Errorf("store: insert plan_change %s/%s: %w", p.fingerprint[:12], p.usename, err)
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("store: commit: %w", err)
+		return nil, fmt.Errorf("store: commit: %w", err)
 	}
-	return nil
+
+	// The dimension rows R3.7's write half produced, built from the deltas the
+	// loop above computed and returned to the caller rather than written here:
+	// PutSnapshot flushes one snapshot's rows, PutSnapshots a whole round's per
+	// (namespace, cluster, bucket). No rollup row means no deltas, and no
+	// deltas means no dimension rows — the first round is baseline only, for
+	// both tables, by the same rule.
+	if len(rollups) == 0 {
+		return nil, nil
+	}
+	bucket := time.Unix(minuteBucket(snap.CapturedAt), 0).UTC()
+	dims := make([]DimensionRollup, 0, 1+len(userLoads))
+	dims = append(dims, DimensionRollup{
+		Dimensions: Dimensions{Kind: KindDatabase, Datname: snap.Source.Datname},
+		Namespace:  snap.Source.Namespace,
+		Cluster:    snap.Source.Cluster,
+		Bucket:     bucket,
+		Load:       dbLoad,
+	})
+	users := make([]string, 0, len(userLoads))
+	for u := range userLoads {
+		users = append(users, u)
+	}
+	sort.Strings(users)
+	for _, u := range users {
+		dims = append(dims, DimensionRollup{
+			Dimensions: Dimensions{Kind: KindUser, Usename: u},
+			Namespace:  snap.Source.Namespace,
+			Cluster:    snap.Source.Cluster,
+			Bucket:     bucket,
+			Load:       userLoads[u],
+		})
+	}
+	return dims, nil
 }
 
 // PutSnapshots stores one collector round's snapshots — one per database the
@@ -325,20 +409,104 @@ func (s *Store) PutSnapshot(ctx context.Context, snap Snapshot) error {
 // every rollup row (no baseline to diff against), and R3.7's dimension
 // producer would have had nothing to sum.
 //
+// The write unit for the dimension half is (namespace, cluster, bucket), the
+// batch unit R3.7's cell (5) rules: the round's per-snapshot dimension rows
+// are collected, merged per group, and handed to PutDimensionRollups once per
+// group. The unit is not a refinement — it is what makes R5.4's guard
+// reachable at all. CollectStatements returns one Snapshot per database
+// (A3's S460), so a producer writing one batch per snapshot hands
+// collapseDatabaseRollups a batch carrying one database, the distinct count
+// is 1, and the 500-database collapse never fires on a 10 000-database
+// cluster. One batch per group is also the unit DatabaseCounts counts in.
+//
+// The merge inside a group is what keeps the batch honest under that key:
+// the same user in two databases of one round is one PK member pair
+// (kind, namespace, cluster, dim_hash, bucket_kind, bucket), and without
+// the merge INSERT OR REPLACE would silently bill the minute to whichever
+// database was written last. A3's S459 files the same collision one level
+// out — two pods, one dimension, one minute — and the pod half of that fix
+// (the PK column) lands with the schema; this merge is the within-round half
+// and one PutSnapshots call is one pod's round, so the two halves do not
+// overlap.
+//
+// Attribution is not applied here and must not be: the ruling applies it
+// before writing, at the key (Dimensions.ClientAddress feeds digest(), which
+// feeds the PK), and the producer writes no client_address rows at all
+// (R3.7's cell (1)). Rows go through PutDimensionRollups rather than being
+// pre-filtered, so R3.13's kind gate and R5.4's collapse stay one
+// implementation each.
+//
 // The empty slice is a no-op, matching the collector's contract that a round
 // which collected nothing is not a failure. A failing snapshot stops the loop
-// with its error: the snapshots before it are committed (each PutSnapshot is
+// with its error: the snapshots before it are committed (each putSnapshot is
 // its own transaction, and R3.3's baseline is per source, so a partial round
 // leaves the committed sources consistent), and the next round's deltas are
 // computed against whatever baseline survived — the same recovery a process
-// crash mid-round would produce, so no extra machinery is owed here.
+// crash mid-round would produce, so no extra machinery is owed here. The
+// dimension rows of a failed round are not written: they are computed per
+// snapshot but flushed only after every snapshot's query-side write commits.
 func (s *Store) PutSnapshots(ctx context.Context, snaps []Snapshot) error {
+	if len(snaps) == 0 {
+		return nil
+	}
+	var (
+		order   []rollupGroup
+		byGroup = make(map[rollupGroup][]DimensionRollup)
+	)
 	for _, snap := range snaps {
-		if err := s.PutSnapshot(ctx, snap); err != nil {
+		dims, err := s.putSnapshot(ctx, snap)
+		if err != nil {
 			return err
+		}
+		if len(dims) == 0 {
+			continue
+		}
+		g := rollupGroup{
+			ns:      snap.Source.Namespace,
+			cluster: snap.Source.Cluster,
+			bucket:  minuteBucket(snap.CapturedAt),
+		}
+		if _, ok := byGroup[g]; !ok {
+			order = append(order, g)
+		}
+		byGroup[g] = append(byGroup[g], dims...)
+	}
+	for _, g := range order {
+		if err := s.PutDimensionRollups(ctx, mergeDimensionRollups(byGroup[g])); err != nil {
+			return fmt.Errorf("store: put dimension rollups for %s/%s bucket %d: %w",
+				g.ns, g.cluster, g.bucket, err)
 		}
 	}
 	return nil
+}
+
+// mergeDimensionRollups folds rows that share a (kind, dim_hash) into one,
+// summing their loads.
+//
+// The key is the pair the table's PK is built from minus the members that are
+// constant within one PutSnapshots group (namespace, cluster, bucket) and the
+// one that does not exist yet (pod — S459's column; one call is one pod's
+// round, so a pod member would be constant here too). digest() is the merge
+// key rather than the label fields because digest is what identifies the row:
+// two KindDatabase rows with the same digest are the same database by
+// construction, and rows of different kinds never merge because the kind is
+// in the key.
+//
+// Order is first-seen, so a store's output is deterministic the way every read
+// path's is by its own ORDER BY.
+func mergeDimensionRollups(rows []DimensionRollup) []DimensionRollup {
+	out := make([]DimensionRollup, 0, len(rows))
+	idx := make(map[string]int, len(rows))
+	for _, r := range rows {
+		k := r.Kind + "\x00" + r.digest()
+		if i, ok := idx[k]; ok {
+			out[i].Load = out[i].Load.plus(r.Load)
+			continue
+		}
+		idx[k] = len(out)
+		out = append(out, r)
+	}
+	return out
 }
 
 // validateSnapshot rejects the inputs that would produce a row nothing can read
@@ -538,6 +706,29 @@ type rollupRow struct {
 	rollupTotal, rollupCPU, rollupIO float64
 	rowsDelta, hitDelta, readDelta   float64
 	lockWaitMs                       float64
+}
+
+// dimLoad is the row's deltas in the shape a dimension accumulator carries —
+// the same seven measured columns, in the same units, as the rollupRow's own.
+//
+// lock_wait_ms is the one column that does not carry over, and the reason is
+// the sentinel: query_rollup stores noLockWait (-1) for "no source", and a sum
+// over -1 values is a number, not an absence (series.go's noLockWait paragraph
+// makes exactly that argument for the read path). R3.7's cell rules the
+// producer writes 0 for the column and records the availability claim as
+// false rather than quietly contradicting it (A3's S461: no collector
+// measures per-dimension lock wait), so the dimension accumulator never sees
+// the sentinel.
+func (r rollupRow) dimLoad() DimensionLoad {
+	return DimensionLoad{
+		Calls:            r.callsDelta,
+		TotalExecMs:      r.rollupTotal,
+		CPUMs:            r.rollupCPU,
+		IOWaitMs:         r.rollupIO,
+		RowsReturned:     r.rowsDelta,
+		SharedBlocksHit:  r.hitDelta,
+		SharedBlocksRead: r.readDelta,
+	}
 }
 
 func (r rollupRow) args() []any {
