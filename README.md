@@ -114,7 +114,7 @@ make image-size       # R11.4 compressed size report, gated at 100 MB
 make push-local       # both platforms → 10.10.111.134:5000, no docker login needed
 ```
 
-The `Dockerfile` is multi-stage: `FROM --platform=$BUILDPLATFORM golang:1.26-alpine`
+The `Dockerfile` is multi-stage: `FROM --platform=$BUILDPLATFORM golang:1.27-alpine`
 cross-compiles with `GOOS/GOARCH` (no QEMU), and the runtime stage is
 `gcr.io/distroless/static:nonroot` pinned by digest with `USER 65532:65532` (R11.3,
 R11.5). Both base digests are OCI **index** digests covering both required platforms.
