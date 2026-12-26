@@ -130,6 +130,17 @@ git step, so a broken build never produces a deploy commit.
    `chart/values-default.yaml:33-40`. The file has a second `repository:` at
    `chart/values-default.yaml:349` (the curl sidecar) that a whole-file `sed` would
    also rewrite; the script scopes the edit to the block instead of the pattern.
+
+   **Then re-render, in the same step.** `make render` (`Makefile:221`) regenerates
+   `deploy/plain-yaml`, which R11.13 makes a generated artifact, and the pin is
+   exactly what invalidates it: the two version labels on every rendered object, the
+   configmap checksum, and the image digest those files carry inline. `render-check`
+   (`Makefile:234`) grades the working tree being clean over that directory after a
+   render, so a pin that skips this leaves the goldens one version behind — and step 9
+   then commits a tree whose generated artifact disagrees with its own chart. That is
+   the gap `1a17be7` recorded: v0.1.3 pinned the chart, committed two paths, and never
+   rendered, so the goldens still named the v0.1.2 digest. Re-rendering reproduces
+   what the pin moved and nothing else, so the step is safe to run unconditionally.
 7. **Roll out.** `make deploy` — `helm upgrade --install` (with
    `--server-side=true --force-conflicts`, so it can take fields a prior `kubectl`
    apply owns) plus `kubectl rollout status --timeout=180s` (`Makefile:350`).
