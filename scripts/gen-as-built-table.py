@@ -17,6 +17,14 @@ What this script owns is the derivable half of each row:
 The Box name, the Requirement ids and the Status prose are authored, not derived, and are
 left byte-for-byte alone -- so `--write` moves digits and nothing else.
 
+**The Status column is authored, and that is exactly where it rots.** No tier reads it, so a
+phase closing without an edit here leaves the column asserting a state the tree has left
+behind -- four rows did exactly that ("in flight" for two closed phases, a branch-era file
+list, "8 of 14" pages), and the ruling (A3, 2026-12-26, after `A3's S453`) is that the column
+is hand-maintained like the rest of the prose and must be updated in the commit that closes a
+phase, not left to the generator. A figure or status no tier reads is the same defect as a
+gate result no tier reads; the difference is that here the fix is a rule, not a check.
+
 Usage:
     python3 scripts/gen-as-built-table.py [--repo R] [--doc P] [--check|--write]
 

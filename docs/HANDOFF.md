@@ -35,7 +35,7 @@ contract; the gate grades it.
 **Documentation.** `README.md` (product front door), `docs/architecture.md` (the high-level
 design, as-built vs target), `docs/ENVIRONMENT.md` (the reference k3s + CNPG cluster),
 `docs/research/` (the three research documents), `docs/reviews/` (the two round-1 reviews
-plus the v0.3.0 review and the 444-row finding index), `docs/runbooks/` (27 runbooks — the
+plus the v0.3.0 review and the 449-row finding index), `docs/runbooks/` (27 runbooks — the
 directory's 28th entry is its own `README.md`, the index, not a runbook),
 `docs/compatibility-matrix.md`, `docs/licenses/` (the regenerated license audit), and
 `docs/implementation/` (one file per phase, the decisions log, the deviations ledger, the
@@ -108,11 +108,15 @@ the tree, and R5.10, whose card value `requirements.md`'s own R5.10 row rules ha
 — "the Phase 8 artefact legitimately has no consumer, and this row names no carrier" — until R5.1's
 Phase 7 work names one. Neither is blocked by anything a grant could unblock, so a ratification
 could not have flipped it. Phase 8 stays 🔄 untouched: A1's close was Phase 2 only and never
-reached it.
+reached it. **Phase 8's state moved on 2026-12-26** — R6.4's flag landed at `fd83c78` with half
+(a) measured, half (b) ruled structurally blocked on a rollup write path with no producer
+(`A3's S455`, `§5-D22`) — and the phase stays 🔄 on that one row. The three mirrors
+(`docs/implementation/README.md`, the root `IMPLEMENTATION.md`, this table) keep Phase 8 at 🔄;
+only the row's evidence moved, not its state.
 
 ## 3. Open work
 
-**Live now.** **The roster is empty.** No slot is live and none is dispatched. A1's S4 reader landed as `6bea6dc` and reported, and the round on top of it is the review slot's: the as-built counts and the Gate row's correction, the cite repairs a rebase left, the ruling on the collector name, the five ledger rows, R5.9's flip with its second pass, and this refresh. Every spawn the previous version named had reported, so none is being resumed.
+**Live now.** **The roster is empty.** No slot is live and none is dispatched. The round above landed: A1's S4 reader at `6bea6dc`, the docblock repairs at `1f93d98`, R6.4's flag at `fd83c78`, the as-built regeneration at `bc3c2b7`, and this refresh carrying the Phase 8 ruling — half (a) measured, half (b) structurally blocked, the phase still 🔄 (`A3's S455`, `§5-D22`). Every spawn the previous version named had reported, so none is being resumed.
 Two of this round's outputs are not phase work and would be lost if they lived only in a commit message. **A red gate recorded as green:** `make lint` was rc=2 at `22a73ed`, at `457606a` and at `6bea6dc`, `as-built-check` failing on two rows of the as-built table, and the Gate row above recorded the target as exiting 0 anyway. The parity gate cannot see it, because it reads no part of that table — which is why `parity rc=0` and `make lint rc=0` are two claims and not one (`A3's S453`).
 **A rebase's drift:** A1's rebase onto the Phase 8 review moved eleven addresses out from under two live documents with the gate green through every one of them, one of which was not on A1's own list and was found by auditing rather than trusting it. The ledger's four affected rows took a rev rather than a new number, for the reason `A3's S448` gives (`A3's S454`).
 **Two defects reported, not edited, both in A1's pathspec and neither blocking.** `A3's S451` — the S4 reader's `lastFailedWALTime` docblock names the serialiser that put `-infinity` on the wire, and the serialiser it names is measurably not the one; no behaviour turns on it and the row carries the measurement so the next reader need not repeat it. `A3's S452` — `cmd/pgsi/main.go` carries three stale collector-count paragraphs and not the two A1's own landing message reported, the third being the one that landing made wrong: it counts ten constructors where the append holds twelve, while the count forty lines above it was corrected in the same commit. A1's file, so reported and not edited; it is recorded here so it is not lost.
@@ -121,16 +125,16 @@ half-and-half — its Go half is `bc94f0c`'s and its page half is `cb2f435`'s, w
 still open. Every spawn the previous version named had reported, so none is being resumed; the two
 opus slots are both resumable rather than spawnable because no sonnet holds them.
 **To resume after an interruption:** read `git log -1 --format=%H` for the tip, then this section; resume a slot that has reported by message rather than re-spawning it, and wait for the notification from one that has not — a running spawn has no result worth guessing at.
-**Queued — and the queue changed character on 2026-12-23.** The parity file's in-scope set is empty, so §3 is no longer a list of rows in flight; what is left is work the tracker never carried as in-scope debt. **§5-D21 / R11.2 multi-arch** stays open until a buildx build produces the multi-arch index and the chart is re-pinned to it, which needs a host with buildx — this sandbox has no docker daemon, and the kaniko route builds one architecture, which is what §5-D21 exists to record. **The three deferred rows** — G7 (R7.1's index advisor, post-0.1 by spec), G8 (no phase owns the trace view) and G11 (Phase 7's own open half) — are deferred, not queued: none can be picked up until its owning phase or its spec gate moves. **The deploy skill's missing `make render` step** is recorded in `1a17be7`'s commit message and was never added to the skill's step list; `~/.claude/skills` is read-only from this checkout, so it cannot be fixed from here and needs the host that owns the global skills directory. **Phase work** — **Phase 8 is the only in-scope phase work left, it is scoped in the block after this paragraph, and after this round it is one flag rather than a phase.** The framing this paragraph used to carry — pooler insights, the bloat, autovacuum and TXID recommenders and the events timeline, four ids — was both too narrow and too pessimistic: pooler insights is R6.1-R6.5 plus R10.11 and all six read `implemented`, and the events timeline's four missing producers are not missing. 6b, 7 and 8 are 🔄 in §2 and none of them is parity debt, which is the distinction the burn-down's closing makes visible: 9 / 9 says the known Query-Insights gaps are gone, not that the phases are done.
+**Queued — and the queue changed character on 2026-12-23.** The parity file's in-scope set is empty, so §3 is no longer a list of rows in flight; what is left is work the tracker never carried as in-scope debt. **§5-D21 / R11.2 multi-arch** stays open until a buildx build produces the multi-arch index and the chart is re-pinned to it, which needs a host with buildx — this sandbox has no docker daemon, and the kaniko route builds one architecture, which is what §5-D21 exists to record. **The three deferred rows** — G7 (R7.1's index advisor, post-0.1 by spec), G8 (no phase owns the trace view) and G11 (Phase 7's own open half) — are deferred, not queued: none can be picked up until its owning phase or its spec gate moves. **The deploy skill's missing `make render` step** is recorded in `1a17be7`'s commit message and was never added to the skill's step list; `~/.claude/skills` is read-only from this checkout, so it cannot be fixed from here and needs the host that owns the global skills directory. **Phase work** — **Phase 8 is the only in-scope phase work left, it is scoped in the block after this paragraph, and after this round it is one flag plus one producer — the flag has landed, the producer has not.** The framing this paragraph used to carry — pooler insights, the bloat, autovacuum and TXID recommenders and the events timeline, four ids — was both too narrow and too pessimistic: pooler insights is R6.1-R6.5 plus R10.11 and all six read `implemented`, and the events timeline's four missing producers are not missing. 6b, 7 and 8 are 🔄 in §2 and none of them is parity debt, which is the distinction the burn-down's closing makes visible: 9 / 9 says the known Query-Insights gaps are gone, not that the phases are done.
 
 **Phase 8, and what its 0.1 surface now is.** The phase carries eleven ids under requirements.md's §7.2 row for Phase 8, and `docs/implementation/phases/phase-8.md` rows them once each. After the second pass **ten read `validated` and one does not**, and the split is the whole of what is left: the distance between *landed*, *open* and *blocked* is the only scoping this section still needs to carry.
 
 - **Ten ids validated.** Nine on the instruments the entry at `22a73ed` names — R6.1-R6.3, R6.5, R7.2, R7.4, R7.5, and R7.6 on a ruling rather than an artifact — and **R5.9 on a second pass at `6bea6dc`**, whose section is appended to the phase file rather than merged into that entry, because the entry certifies a tree at `22a73ed` and rewriting it would make it certify one it never saw. The artifact is the S4 reader: one HTTPS GET per instance pod against the port table's always-HTTPS 8000 row, decoding `lastFailedWAL` and its time and emitting at most one `EventBackup` per round, tested against all three live-probe captures including the single-instance document whose "nothing failed" answer is the key's absence. What the second pass had to test and no test covered is that the class's two halves do not overwrite each other — `PublishEvents` replaces, and the two producers publish under different keys, so the timeline carries the CR's backup status and the pod's archiving anomaly side by side.
-- **One id open, and it is one flag.** R6.4 stays `in-progress`, downgraded at `22a73ed` and not revisited by anything `6bea6dc` did: the `--pooler-attribution` flag is absent from the flag table, so the binary answers it with rc 2, and `CollectClients` still has no production caller, so neither lettered half is wired. **Nothing defers the work** — the flag lands in A1's `cmd/pgsi` and the consumer where the R4.1 session list and the R3.7 rollup are assembled. `A3's S443` carries the three measurements.
+- **One id open, and it is no longer one flag.** R6.4 stays `in-progress`, but for a different reason than `A3's S443` measured: the `--pooler-attribution` flag **landed at `fd83c78`** — registered in `cmd/pgsi/config.go`, parsed at startup, `bogus` exits 2 naming the three spellings — and half (a) is wired and measured (`cmd/pgsi/activity_source.go`'s pre-projection rewrite, four mode tests, a mutation probe that fails the tier when the rule breaks). Half **(b)** — the R3.7 by-client-address rollup — is **structurally blocked**: the rollup reads `dimension_rollup`, and the store's only write path into that table, `PutDimensionRollups`, has no production caller at any commit, so a wiring for (b) would be code no running process executes. Ruled 2026-12-26 (`A3's S455`, `§5-D22`): (b) stays unwired until a producer lands for the rollup write path, then renders each row's client key through `ApplyClientAttribution` with the same mode. The producer is scheduled nowhere — R6.4's own cell names no owning slot.
 - **Blocked, and not by a pathspec.** R7.1 and R7.3, and R7.6's *suppression clause* rather than the row. Not R14.8's `blocked`, which names work a dispatch could unblock. The same Post-0.1 dependency is why the Recommendations route still reads `component: null` in the web route table (`A3's S449`). **The phase does not stay 🔄 because of any of this** — R7.1 and R7.3 left Phase 8 in v0.2.0, and R7.6's row is `validated` on its shape half.
 - **Ruled this round, and where it lives.** The collector `instance-status` carries a name §3.3's schedule table has no row for, and the ruling is that the name stands and the table gains none — five of the sixteen collector constants have no row, the table is a schedule and not a name registry, and a collector with no row takes its interval from the row naming its source. It is prose in requirements.md's R2.1 cell, not a new id (`A3's S450`), because the taxonomy admits no R17.
 
-So the restart queue for this phase is **one item and it is not this slot's**: someone lands R6.4's flag and its two consumers. What the second pass leaves behind is neither a phase to reopen nor a second review — the review it owed R5.9 is in the phase file, and what remains of this round is the two reported defects above and whoever picks the flag up.
+So the restart queue for this phase is **one item and it is not this slot's and not A1's either**: someone lands a producer for the R3.7 rollup write path — nothing in the tree groups collected per-query rows into `dimension_rollup` — and then half (b) is a small wiring of the mode that already exists. The flag and half (a) are done and measured; what the third pass leaves behind is a phase that turns on that one producer, plus the two reported defects above (`A3's S451`, `A3's S452`), both of which `1f93d98` has since fixed.
 Nothing here is the user's approval of anything: the standing authorizations are the push policy and the cap that §5 and §4 record, and every other decision needs asking. **The 2026-12-23 round** is two commits, both A4's: `cb2f435`, Phase 7's page half — the SystemInsights plot, the series half of R8.2's contract, the chart and the powered toolbar, its cites recrawled in one `--all-extensions` pass — and `0d9026e`: the Wait Events page switched to its own route (`GET /api/v1/insights/wait-events` through a page-local `useWaitEventsFetch` under R10.22's hold frame), `WaitEventsResponse` mirrored into the client and its golden imported under R16.8's drift check, the chart reading the rollup's own cells instead of regrouping rows, and Phase 6b's web half closed. Phase 6b was A4's the moment the cap went to six and A6 took the two directories back. The bullets below that follow are the 2026-12-15 round's deliveries, kept as the record of what each slot closed then.
 The §2 table is A3's own state rather than a transcription of the other slots' reports — A3 owns the only hand that may flip a phase status or close a finding row — and its commit ruled the four phases above and added the 14 rows S306–S319.
 
@@ -431,6 +435,23 @@ clauses, `0d9026e` correct, `741f8b9` correct and byte-identical. So the claim t
 was the wave's only stale line was wrong, and wrong in the direction that matters — the
 second instance is the one that misstates four clauses rather than one.
 
+**The third instance, and the first that inflates: `010f3cf` (A3's own, the S450–S454 round).**
+Its `gates:` line carries `path citations 4862 resolved`; a fresh run of the same script at that
+exact rev emits **4859**, still `rc=0`, and every other clause matches. The direction is the
+novelty: `57cae7f` and `cb2f435` wrote stale-*low* or neighbour-*high* figures, this one wrote a
+count three *higher* than its own tree holds. Which tree 4862 described cannot be reconstructed
+from the repository — the candidates are a run against a dirty worktree whose extra cites did not
+survive the commit, or a run before the final edit that removed them — and that is the point: the
+line was recorded without being re-measured against the tree the commit actually carries. The
+correction is recorded here rather than amended into the landed message, for the same reason as
+`57cae7f` and `cb2f435` and under the same precedent (`d72ffec` → `436a3d1`): the recipe forbids
+force-pushing a landed commit to fix a stale reference. Three instances in one wave, one of them
+this slot's own, is the pattern worth more than any single row: **a gates line is a measurement of
+a tree, and every one of the three was a measurement of a tree that no longer existed by the time
+the commit landed.** The mitigation is the one §8's blast-radius bullet already states — run the
+gate after the commit exists, splice, amend, re-run to a byte-identical fixed point — and all
+three instances predate that rule being followed strictly.
+
 **The mechanism, which is not the obvious one.** The blast-radius tier walks the last forty
 messages reachable from `HEAD`, so its `scanned / present / exempt` counts are a property of
 the *window*, and a commit is in that window only once it exists. `57cae7f`'s figures are
@@ -548,3 +569,21 @@ The failure modes that have actually cost time on this repo, in one place:
   has no way to know whether a number inside a message was measured before or after that
   message's own commit, and a rule that tried would be reading the reflog rather than the
   repository.
+- **A landed commit can turn `make lint` red without the parity gate seeing it — twice this wave.**
+  The parity checker reads no part of `docs/architecture.md`'s as-built table, so a commit that adds
+  files under a counted directory leaves the table's derived digits stale and only
+  `as-built-check` (inside `make lint`) fails. `6bea6dc` did it to the Store row and the Collectors
+  row (`A3's S453`: rc=2 at three consecutive revs, one written down as green), and `fd83c78` did
+  it again — its two new collector files (`internal/collector/attribution.go` and its test) made
+  `make lint` red the moment it landed, and `bc3c2b7` fixed it with
+  `python3 scripts/gen-as-built-table.py --write`. The rule: **run `make lint`, not only
+  `bash scripts/check-parity-matrix.sh`, on every commit that adds or removes a tracked file**, and
+  regenerate the as-built table in the same commit that adds the file, not the one after. The
+  second half of the lesson is about the table's Status column, which the generator leaves alone by
+  design ("authored, not derived" — the checker grades the derived digits only): four rows are
+  stale (Kubernetes client and CNPG discovery read "in flight (Phase 1a)" with both closed;
+  Collectors reads "in flight — Phase 2" with Phase 2 done; SPA pages reads "8 of 14" with 15
+  components on disk), and the ruling is to **fix them and name the staleness class in the
+  generator's docstring rather than let the column rot silently** — a column no tier reads is the
+  same defect as a gate result no tier reads (`A3's S453`'s own class), and the fix is the same
+  fix: write the truth down where a reader will meet it.

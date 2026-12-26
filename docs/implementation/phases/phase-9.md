@@ -67,7 +67,7 @@ since that row's own cell is the only record of it:
 ## Validation entry (R14.2)
 
 **Author, and what that costs the entry.** A3 — the slot R14.2 assigns the entry to, which is the
-whole difference between this section and `docs/implementation/phases/phase-8.md:45`. That one is
+whole difference between this section and `docs/implementation/phases/phase-8.md:52`. That one is
 A1's self-assessment filed in the reviewer's slot and its own first paragraph says so; the entry
 here is the reviewer's, written after the review ran, in the commit that carries the review's
 findings. That ordering — review, then entry, then the commit carrying both — is the policy

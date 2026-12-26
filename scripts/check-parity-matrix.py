@@ -2240,6 +2240,14 @@ D_BARE_EXEMPT_KEYS = {
     ('requirements.md', 'D4'),
     ('requirements.md', 'D5'),
     ('requirements.md', 'D9'),
+    # Added 2026-12-26 when §5-D22 (the R6.4 half-(b) deviation) was minted: both mentions
+    # predate the minting, both name §4's decisions-log D22, and both are historical prose
+    # describing a past tree -- the S155 ruling's own words cover them ("the bare mention
+    # predates the tier"). Neither is rewritten, because rewriting a closed row's prose to
+    # accommodate a new row is the edit the S448/S454 rulings forbid for cites, and the
+    # same reasoning covers the prose that cites them.
+    ('docs/reviews/finding-index.md', 'D22'),
+    ('requirements.md', 'D22'),
 }
 
 D_GRANDFATHERED = "grandfathered by the S155 ruling (2026-11-26): the bare mention predates the tier"
