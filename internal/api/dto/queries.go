@@ -645,8 +645,8 @@ type PlanChangeView struct {
 // requirements.md requires of every row whose route can return rows from more
 // than one cluster. R8.2's `/insights/tags` takes only ListQuery, whose
 // namespace and cluster are optional filters, so an unfiltered call spans the
-// fleet; the stored row it projects (dimension_rollup) is keyed (kind,
-// namespace, cluster, dim_hash, bucket_kind, bucket), so one tag seen in two
+// fleet; the stored row it projects (dimension_rollup) is keyed (kind, namespace,
+// cluster, pod, dim_hash, bucket_kind, bucket), so one tag seen in two
 // clusters is two rows and the wire named only the tag. The ruling's own cost
 // case is this route's single-field cursor identity: two clusters, one cursor
 // key, and paging drops a row.

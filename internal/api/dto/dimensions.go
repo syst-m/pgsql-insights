@@ -64,8 +64,8 @@ package dto
 // rows from more than one cluster: this route takes only R8.4's ListQuery,
 // whose namespace and cluster are optional filters, so an unfiltered call spans
 // the fleet. The stored row it projects (dimension_rollup) is keyed
-// (kind, namespace, cluster, dim_hash, bucket_kind, bucket), so there is
-// exactly one cluster to name and the wire was not saying it.
+// (kind, namespace, cluster, pod, dim_hash, bucket_kind, bucket), so there
+// is exactly one cluster to name and the wire was not saying it.
 type DatabaseView struct {
 	// Database is datname — R3.7's "by database".
 	Database string `json:"database"`
@@ -109,9 +109,9 @@ type DatabaseView struct {
 // requirements.md requires of every row whose route can return rows from more
 // than one cluster — which this one can, because R8.4's ListQuery takes
 // namespace and cluster as optional filters only. The stored row it projects
-// (dimension_rollup) is keyed (kind, namespace, cluster, dim_hash, bucket_kind,
-// bucket), so the row has exactly one cluster to name and the wire was not
-// saying it; the ruling's own cost case is that route's single-field cursor
+// (dimension_rollup) is keyed (kind, namespace, cluster, pod, dim_hash,
+// bucket_kind, bucket), so the row has exactly one cluster to name and the
+// wire was not saying it; the ruling's own cost case is that single-field cursor
 // identity, which collapses two same-named users in two clusters onto one cursor
 // key.
 type UserView struct {
@@ -162,9 +162,9 @@ type UserView struct {
 // requirements.md requires of every row whose route can return rows from more
 // than one cluster. This route's ListQuery filters are optional, so an
 // unfiltered call spans the fleet, and the stored row it projects
-// (dimension_rollup) is keyed (kind, namespace, cluster, dim_hash, bucket_kind,
-// bucket): one client address seen through two clusters is two rows, and before
-// this pair the wire could not tell them apart.
+// (dimension_rollup) is keyed (kind, namespace, cluster, pod, dim_hash,
+// bucket_kind, bucket): one client address seen through two clusters is two
+// rows, and before this pair the wire could not tell them apart.
 type ClientAddressView struct {
 	// ClientAddress is client_addr — R3.7's "by client address", sourced per
 	// R6.4's (b) and R3.13's recording flag.
