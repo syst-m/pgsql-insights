@@ -50,6 +50,13 @@ func TestParseAttributionMode(t *testing.T) {
 // pg_stat_activity.client_addr carries for a pooled backend, and the test
 // session's raw address is exactly that, so "unchanged" and "changed" are
 // distinguishable rather than both being some other string.
+//
+// The cloudsql rows expect the literal "local", not the LocalClientAddress
+// constant (S456): a case whose expected value is the same constant the
+// branch returns compares the constant against itself, and flipping the
+// constant's value then leaves this package green. The expected value has to
+// be a string this package does not define, or the test cannot fail on the one
+// thing it exists to pin.
 func TestApplyClientAttribution(t *testing.T) {
 	const poolerAddr = "10.42.1.21"
 	clients := []Client{
@@ -70,9 +77,9 @@ func TestApplyClientAttribution(t *testing.T) {
 		{"pgbouncer, matched row has no addr", AttributionPgbouncer, poolerAddr, clients[1:2], poolerAddr, false},
 		{"pgbouncer, unmatched", AttributionPgbouncer, poolerAddr, clients[2:], poolerAddr, false},
 		{"pgbouncer, no clients at all", AttributionPgbouncer, poolerAddr, nil, poolerAddr, false},
-		{"cloudsql, replaces the pooler address", AttributionCloudSQL, poolerAddr, clients, LocalClientAddress, true},
-		{"cloudsql, replaces even with no match", AttributionCloudSQL, poolerAddr, nil, LocalClientAddress, true},
-		{"cloudsql, a non-pooler address still renders local", AttributionCloudSQL, "10.1.2.3", clients, LocalClientAddress, true},
+		{"cloudsql, replaces the pooler address", AttributionCloudSQL, poolerAddr, clients, "local", true},
+		{"cloudsql, replaces even with no match", AttributionCloudSQL, poolerAddr, nil, "local", true},
+		{"cloudsql, a non-pooler address still renders local", AttributionCloudSQL, "10.1.2.3", clients, "local", true},
 		{"off, unchanged", AttributionOff, poolerAddr, clients, poolerAddr, false},
 	}
 	for _, tc := range cases {
