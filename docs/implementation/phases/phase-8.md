@@ -2,15 +2,15 @@
 
 ## Status
 
-🔄 In progress (A1). The phase stays 🔄 on one row: R6.4, whose flag **landed at `fd83c78`** and whose
-lettered half **(b) is structurally blocked** — the R3.7 rollup write path it would feed,
-`PutDimensionRollups`, has no production caller anywhere (`A3's S455`), so half the requirement's
-evidence is unobservable in the binary. The deviation is recorded as `§5-D22` in
-[deviations.md](../deviations.md) — this file's Status used to say no phase-8 row existed; `§5-D22` is
-one. The entry at the bottom of this file is R14.2's artifact, **A3's at `22a73ed`**, with a
-**second pass at `6bea6dc`** appended after it, and a **third pass at `bc3c2b7`** after that — the
-R6.4 re-measurement, whose section is at the foot of this file and does not rewrite either earlier
-pass, because each certifies a tree it actually saw.
+**✅ done with deviations** (A1), turned by the fourth pass at `0d6d472`. Ten of the eleven ids are
+`validated`; the eleventh, R6.4, is `in-progress` on half (b), which is not work any slot can pick up —
+it waits on a **source** carrying a client address with R3.2's load columns, which `pg_stat_statements`
+cannot be (`A3's S461`, ruled). That is a deviation rather than an open phase, so the phase is ⚠️ and
+the deviation is `§5-D22` in [deviations.md](../deviations.md), which stays `open` on the source while
+this file's status moves. The flag landed at `fd83c78`, half (a) has run end to end since `7d8a8e6`
+attached the statement sink, and the entry below is R14.2's artifact at `22a73ed` with a second pass
+at `6bea6dc`, a third at `bc3c2b7` and the fourth — the producer's close and this ruling — at
+`0d6d472`; none rewrites another, because each certifies a tree it actually saw.
 
 ## Owners
 
@@ -39,7 +39,7 @@ because a bare one inherits the first path on its line and gets graded against `
 | R6.1 | Discover Poolers and render their pool state from S5 (`cnpg_pgbouncer_pools_*`: `cl_active`, `cl_waiting`, `sv_active`, `sv_idle`, …) and the S5 lists (`cnpg_pgbouncer_lists_*`) | `requirements.md:140`, `internal/collector/pooler.go:46`, `internal/collector/pooler.go:150`, `76ef76f:internal/api/server.go:585`, `internal/api/dto/clusters.go:363` | **validated** — the S5 half of the `S5 + S6` schedule row: `internal/collector/pooler.go:46`'s `CollectorPooler` at the interval `internal/collector/pooler.go:56` states (60 s), sourced `SourcePoolerMetrics` at `internal/collector/pooler.go:150`, with the two R8.2 pooler routes registered at `76ef76f:internal/api/server.go:585-586`. The projection's own scope comment at `internal/collector/pooler.go:221-222` enumerates the 16 `pools_*` and 12 `lists_*` families this row names, and `internal/collector/pooler_test.go` is the fixture the projection is measured against. |
 | R6.2 | Render pool utilisation: clients waiting vs. servers active per (database, user), the client/server ratio, and pool saturation (`cl_waiting` sustained > 0) as the headline number | `requirements.md:141`, `internal/api/promql_catalogue.go:417`, `internal/api/promql_catalogue.go:456`, `internal/api/promql_catalogue.go:483` | **validated** — all three renderings the row names exist, in the form the ruling adjudicated them into. The metric is `internal/api/promql_catalogue.go:489`; the ratio is a derived catalogue entry at `internal/api/promql_catalogue.go:529` (the `cache_hit_ratio` pattern the ruling mandates, with the coordinator's 2026-11-25 `clamp_min` denominator so an idle pool yields a number rather than NaN); saturation — the row's headline — is the entry at `internal/api/promql_catalogue.go:557`, whose `Query` at `internal/api/promql_catalogue.go:567` is the ruled `min_over_time(pgsi_pgbouncer_pools_cl_waiting[5m]) > 0` verbatim. All four numbers moved in this commit and every one of them was wrong by 60 to 80 lines at `22a73ed` — `internal/api/promql_catalogue.go:417` was a `stats_avg_xact_count` description, `internal/api/promql_catalogue.go:456` was `Description: pb.desc,` inside the stats loop, `internal/api/promql_catalogue.go:483` was the comment line `// of the table above.`, and `internal/api/promql_catalogue.go:492` was the `sv_active` description; see `A3's S445`. Not a DTO field, which the ruling rules and `internal/api/poolers.go:25-26` states in the file's own words. |
 | R6.3 | Render throughput from `cnpg_pgbouncer_stats_*` (`total_query_count`, `total_xact_count`, `total_received`, `total_sent`, `total_wait_time`, the `avg_*` variants), with the `stats_reset` counter-reset handling from R3.3 | `requirements.md:142`, `internal/collector/pooler.go:222`, `internal/collector/pooler.go:271-281` | **validated** — the 20 `stats_*` families are collected by the same projection as R6.1's (`internal/collector/pooler.go:222` names them, and the comment counts 48 of the registry's 51 pgbouncer families as requirement-named) and exported through the naming table. The row's R3.3 cross-reference is carried as a filed gap rather than as a mechanism: `internal/collector/pooler.go:271-281` leaves `Sample.StatsReset` zero because no `cnpg_pgbouncer_*reset*` family exists in the exporter registry, so S5 has no epoch to report, and R3.3 (`requirements.md:94`) scopes `stats_reset` to `pg_stat_statements_info` — a PostgreSQL view, not a pgbouncer metric. |
-| R6.4 | Attribution fix, scoped: attribution applies to (a) the R4.1 active-session list, via `SHOW CLIENTS` (S6) mapping each server backend to its real client address, and (b) the R3.7 by-client-address rollup; `--pooler-attribution=off\|cloudsql\|pgbouncer` | `requirements.md:143`, `internal/collector/pooler_clients.go:31`, `internal/collector/pooler_clients.go:72-74`, `internal/collector/pooler_clients.go:389`, `internal/api/client_addresses.go:19`, `cmd/pgsi/config.go:132` | **in-progress** — downgraded from `implemented` at `22a73ed` (`A3's S443`); re-measured at `bc3c2b7` and the re-measurement is the third pass (`A3's S455`). **What exists now, measured at `bc3c2b7`.** (1) The config surface landed at `fd83c78`: `cmd/pgsi/config.go:230` registers `--pooler-attribution` against R6.4, `cmd/pgsi/main.go:521` parses it with `collector.DefaultAttributionMode`, and the value set is closed in `internal/collector/attribution.go` — `serve --pooler-attribution=bogus` exits **2** naming all three spellings (measured on a binary built at this rev; the rc=2 the cell used to cite was `flag provided but not defined`, a different measurement that is now spent). `config dump` prints the row. (2) Half (a) is wired: `cmd/pgsi/activity_source.go:339`'s `attributeSessions` rewrites the session set **before** the projection, so the scorecard, the chains and the table serve one attributed set; the S6 rows come through `LatestClients` at `internal/collector/pooler_clients.go:335`, which serves the cached round when fresh and re-reads inline when stale, a failed round keeping last-good per R2.2. The four mode tests are `cmd/pgsi/activity_source_test.go:1089` (pgbouncer rewrites), `cmd/pgsi/activity_source_test.go:1112` (cloudsql renders `local`), `cmd/pgsi/activity_source_test.go:1133` (off leaves the address alone) and `cmd/pgsi/activity_source_test.go:1157` (no pooler collector serves unattributed). (3) The S6 producer's two load-bearing fields — `Addr` at `internal/collector/pooler_clients.go:131` and `Link` at `internal/collector/pooler_clients.go:163` — are unchanged, and the collector is registered at `cmd/pgsi/main.go:1637`. **What does not exist, and why the cell stays downgraded.** Half (b) — the R3.7 by-client-address rollup — has no way to be fed: the rollup reads `dimension_rollup` through `internal/store`, and the store's only write path into that table, `PutDimensionRollups` at `internal/store/rollups.go:371`, has **no production caller at any commit**; every call site in the tree is a test file. A wiring for (b) would be code no running process executes, which is the author-writes-its-own-certification defect in a new costume. So the requirement stays `in-progress` on half (b), the block is recorded as `§5-D22`, and the ruling that turns the cell only when (b) is fed is in `requirements.md:143`. The previous cell's two open items both closed; the one it could not have known is this. |
+| R6.4 | Attribution fix, scoped: attribution applies to (a) the R4.1 active-session list, via `SHOW CLIENTS` (S6) mapping each server backend to its real client address, and (b) the R3.7 by-client-address rollup; `--pooler-attribution=off\|cloudsql\|pgbouncer` | `requirements.md:143`, `internal/collector/pooler_clients.go:31`, `internal/collector/pooler_clients.go:72-74`, `internal/collector/pooler_clients.go:389`, `internal/api/client_addresses.go:19`, `cmd/pgsi/config.go:132` | **in-progress** — downgraded from `implemented` at `22a73ed` (`A3's S443`), re-measured at `bc3c2b7` (`A3's S455`), and **closed on its producer by the fourth pass at `0d6d472`**, which is the pass that turns the phase. **Half (a), wired and running end to end.** `cmd/pgsi/config.go:230` registers `--pooler-attribution` against R6.4; `serve --auth=none --pooler-attribution=bogus` exits **2** naming all three spellings — re-measured at `0d6d472` on a binary built from this tree, with the auth failure cleared so the rc is the flag's and not a missing token file's; `attributeSessions` is called at `cmd/pgsi/activity_source.go:286` and rewrites the session set **before** the projection, so the scorecard, the chains and the table serve one attributed set; and the four mode tests are `cmd/pgsi/activity_source_test.go:1089` (pgbouncer rewrites), `cmd/pgsi/activity_source_test.go:1112` (cloudsql renders `local`), `cmd/pgsi/activity_source_test.go:1133` (off leaves the address alone) and `cmd/pgsi/activity_source_test.go:1157` (no pooler collector serves unattributed). **Half (b)'s blocker is gone, and what replaces it is not.** The third pass measured `PutDimensionRollups` as having no production caller at any commit; three landings closed that. `734c855` built the producer over R3.7's cell (5)'s `(namespace, cluster, bucket)` batch unit, `3301123` added the `SnapshotSink` seam and `PutSnapshots`, and `7d8a8e6` attached it with `attachStatementSink` at `cmd/pgsi/main.go:1184`, called from `cmd/pgsi/main.go:965` — the first non-test caller the statement-to-store pipeline has ever had (`A3's S462`, closed). `dimension_rollup` is now written every round, its PK carries `pod` (`A3's S459`, closed) and it ages out with `query_rollup` (`§5-D28`, closed). **What half (b) waits on is a source, not a producer.** `pg_stat_statements` carries no client address, no application name and no session axis, so the producer writes `database` and `user` and R3.7's cell (1) rules the two sourceless dimensions recorded rather than filled with zeros (`A3's S461`, ruled): a client-address tab rendering 0 ms would assert a measurement the store does not have. No store-side wiring can produce that source, so wiring (b) would be a code path no running process executes — the author-writes-its-own-certification defect the downgrade exists to prevent. The requirement stays `in-progress` on it, the block stays recorded as `§5-D22`, and the ruling that the *phase* turns anyway is at the foot of this file. |
 | R6.5 | Surface pooler config (`poolMode`, `default_pool_size`, `max_client_conn`, `min_pool_size`, `type`) alongside the utilisation so a mis-sized pool is visible next to its symptom | `requirements.md:144`, `internal/api/poolers.go:28`, `internal/api/dto/clusters.go:363`, `76ef76f:internal/api/server.go:585` | **validated** — `PoolerView.PoolMode`, `.Parameters` and `.Type` at `internal/api/dto/clusters.go:363` are the row's five fields; `internal/api/poolers.go:28` is the sentence that says this file is where R6.5 lands and that R6.1–R6.3 arrive through the metrics surface instead (`internal/api/poolers.go:25-26`), and both R8.2 pooler routes are registered at `76ef76f:internal/api/server.go:585-586`. |
 | R7.2 | Table and index bloat: per-table dead-tuple ratio from `pg_stat_user_tables` plus size from `pg_total_relation_size`; unused-index detection from `pg_stat_user_indexes.idx_scan = 0` with size | `requirements.md:151`, `internal/collector/bloat.go:57`, `internal/collector/bloat.go:67`, `internal/collector/bloat.go:258`, `internal/collector/bloat.go:18` | **validated** — the row's second ruling names four values and all four are in the file: name `bloat` (`internal/collector/bloat.go:57`), interval 5 min (`internal/collector/bloat.go:67`), cost class `standard` (`internal/collector/bloat.go:258`, whose comment at `internal/collector/bloat.go:254` cites the ruling for it), and the two families the §3.3 row at `internal/collector/bloat.go:18` names (`table_*` and `index_*`). The first ruling's marking clause — "a phase that collects these metrics early neither closes this row nor is deviating from it, so no phase table may mark R7.2 implemented before Phase 8 runs" — is satisfied by this phase running (`IMPLEMENTATION.md:72`), which is why the cell is written now. The `RecommendationView` half of the row rides with R7.1 (Post-0.1), per the same ruling. |
 | R7.4 | Autovacuum insight: last/next vacuum and analyze per table, tables over the autovacuum threshold, and tables never analyzed; marked CNPG-derived (dashboard gap #13, not a Cloud SQL recommender) | `requirements.md:153`, `internal/collector/bloat.go:43`, `internal/collector/bloat.go:112`, `internal/collector/bloat.go:149`, `internal/collector/bloat.go:380-381` | **validated** — the ruling's first answer was "No new collector. R7.4 extends `internal/collector/bloat.go`", and `internal/collector/bloat.go:43` carries that quote as the reason there is no `autovacuum.go`. The three SQL queries the row's asks reduce to are named at `internal/collector/bloat.go:54-55`; `internal/collector/bloat.go:112` and `internal/collector/bloat.go:149` are two of them, and the four timestamp columns are handled at `internal/collector/bloat.go:380-381`. |
@@ -404,3 +404,96 @@ turn: `bea1a3f`'s entry said the phase turns on the flag alone, and that sentenc
 true — the flag landed, the half the flag serves did not. What turns it is one producer landing for
 the rollup write path and half (b) being wired onto it.
 that stopped being owed.
+### Fourth pass — `0d6d472`, the producer's close and the phase's turn
+
+**Why a fourth pass, and why it is appended rather than folded.** The third pass graded one row on the
+tree and concluded: "What turns it is one producer landing for the rollup write path and half (b)
+being wired onto it." The producer landed three times between that sentence and this one — `734c855`
+at the store layer, `3301123` at the seam, `7d8a8e6` at the attachment — and the sentence did not
+move. That is `A3's S469`, filed against this file rather than against a slot, because a review that
+files stale closings in other people's ledgers owes the same measurement applied to its own. The
+pass is appended for the reason the second and third give: each certifies a tree it actually saw, and
+a merged entry would be one review claiming to have run at four.
+
+**Author, and what was run.** A3, at `0d6d472`, on a clean detached worktree with each rc taken from
+the one command (`out=$(... 2>&1); rc=$?`) rather than through a pipe.
+
+- `go build ./...` **rc=0**, `go vet ./...` **rc=0**, `go test ./...` **rc=0** with **15** packages
+  `ok` and none skipped-failing, `gofmt -l` over every tracked `.go` file **empty**. `make lint`
+  **rc=0** — which includes `as-built-check`, the tier `A3's S453` found red at `22a73ed`, at
+  `457606a` and at `6bea6dc` and recorded as green in this handoff. `bash
+  scripts/check-parity-matrix.sh` **rc=0**, `5051 resolved, 0 wrong, 0 unresolvable`.
+- The R6.4 flag, re-measured on a binary built from this tree rather than taken from the landing
+  message: `go build -o /tmp/pgsi-p8 ./cmd/pgsi`, then `serve --pooler-attribution=bogus` exits 2 —
+  but on `auth configuration`, reading `/etc/pgsi/auth/token`, which is a *different* failure and
+  proves nothing about the flag. With `--auth=none` the same command exits **2** naming all three
+  spellings, `collector: --pooler-attribution "bogus" is not one of "off", "cloudsql" or "pgbouncer"
+  (R6.4's value set)`. The first measurement is the one this pass adds: an rc=2 that arrives for the
+  wrong reason is an rc=2 that would pass a regression the flag introduced.
+- The pgbouncer family counts, re-counted from `internal/collector/cnpgmetrics/registry.go` rather
+  than read off the comment the cells quote: **51** `cnpg_pgbouncer_*` entries, of which **16**
+  `pools_*`, **12** `lists_*`, **20** `stats_*` and the exporter's own three
+  (`collection_duration_seconds`, `collections_total`, `last_collection_error`). Same 51/16/12/20/3
+  the first entry measured, so R6.1's and R6.3's cells are right at a rev nine landings later.
+- The producer, end to end and by instrument rather than by report. `attachStatementSink`
+  (`cmd/pgsi/main.go:1184`) is called from `cmd/pgsi/main.go:965`, inside `runServe`, after the
+  registry exists and before the scheduler is built — so the collector the scheduler holds is the
+  collector the sink is attached to, which is the property an inline block at that call site could
+  not have been tested for. `TestAttachStatementSinkWiresTheRoundIntoTheStore`
+  (`cmd/pgsi/main_test.go:656`) runs **two** `Collect` rounds, and the two-round shape is the
+  strongest instrument in this round: the rollup is a delta table, R3.3's first rule writes no rollup
+  row on a first round, so a single round proves nothing landed and a test that ran one would pass
+  against a store that never received a row. The test then reads the delta back through
+  `st.Databases` and asserts 150 calls and 1500 ms — 250 minus the baseline's 100 — which is a
+  number only a store that both received the rows *and* differenced them correctly can produce.
+  `TestAttachStatementSinkGates` covers the two honest "no" answers: the memory profile, where
+  `bundle.store` is nil, and the nil-opener registry, where `newRegistry`'s gate registers no SQL
+  collectors and `reg.Get(collector.CollectorStatement)` misses.
+- The three closures `A3's S458`, `A3's S459` and `A3's S460`, each verified at the rev that closed
+  it and each against the measurement the finding filed rather than against the landing's own words:
+  the retention DELETE on `query_rollup`'s cutoff plus the eviction day step, pinned by two tests;
+  the PK gaining `pod`, pinned by the two-pod batch that used to read back as 90 ms and now stores
+  two rows and answers 100 ms; and the `(namespace, cluster, bucket)` batch unit, pinned by the
+  collapse test that returns three rows named after three databases under the per-Snapshot call
+  shape and one `AggregatedDatabase` row under the write unit.
+- One correction the pass made to its own prior row, filed as `A3's S470` beside it. Measuring
+  `A3's S467`'s numbers rather than transcribing them found the method lines ten lines wrong in the
+  row that filed them and **six** stale cites into `internal/store/rollups.go` across the three route
+  handlers — every cite into the store side of the R8.2 rollup routes is off by nineteen lines, not
+  the one the handoff named. The file grew and none of the six moved, and the tier grades the citing
+  line rather than the target's content, so all six are green.
+
+**What the pass did not re-open.** The nine rows the first entry graded `validated` and R5.9's second
+pass graded at `6bea6dc` are not re-graded here. Nothing in the four landings above touches the
+pgbouncer collector, the catalogue entries, `internal/collector/bloat.go`, the R7.5 metric pair, the
+R7.6 DTO shape, the events watch or the S4 reader, and a fourth pass that re-certified them would be
+certifying them a fourth time on the same instruments. The family counts above are re-measured
+because they are the one number in those rows that a landing could silently have changed, and they
+have not.
+
+**The ruling: the phase turns ⚠️, and the reasoning is the part worth keeping.** R6.4 stays
+`in-progress` on half (b) and the phase is not ✅ — but it is no longer 🔄 either, and the difference
+between those two cells is the whole question this pass was asked to rule on. 🔄 means the phase's
+work is not done. ⚠️ means the work is done and the divergence is recorded. What R6.4(b) waits on is
+a source that carries a client address together with R3.2's load columns, and no work in this
+repository produces one: `pg_stat_statements` has no address, no application name and no session
+axis, `pg_stat_activity` has the address and none of the load columns, and joining them on
+`query_id` would attribute a whole minute's delta to whichever session holds the statement at the
+sample instant — the mis-attribution R6.4 exists to remove, arrived at from the store's side and
+ruled out in R3.7's cell (1) (`A3's S461`). The producer that would feed the route landed, the mode
+that would render the key landed, the PK that makes a multi-pod minute correct landed, the retention
+rule that keeps the table bounded landed, and the pipeline that runs all of it every round landed.
+What is left is a PostgreSQL view that does not exist.
+
+That is `docs/implementation/deviations.md`'s definition of a deviation and not of an in-progress
+phase, and it is the same shape Phase 5 and Phase 6a closed in: work complete, the gap recorded, the
+follow-up named with the condition that would clear it. `§5-D22` carries it and stays `open` on the
+source — the row says plainly that the precondition it filed was wrong, which is the difference
+between a deviation ledger and a wish list. The three mirrors move with the primary, which is the
+rule this file's own §2 in the handoff learned the hard way: `docs/implementation/README.md`,
+`IMPLEMENTATION.md` §3 and `docs/HANDOFF.md` §2 all read ⚠️ after this commit, and the fourth pass
+would not be a close if any of them still read 🔄.
+
+**What does not turn.** Phase 7 stays 🔄 on R5.5 and R5.10, which have no producer and no carrier
+respectively. Phase 6b stays 🔄 on A6's half. Neither is touched by this pass and neither is a Phase
+8 question.
