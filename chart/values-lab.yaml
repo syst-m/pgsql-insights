@@ -21,6 +21,12 @@ profile: lab
 # values; only the level is overridden.
 config:
   logLevel: debug
+  # R11.6's lab profile is the in-memory store by name, and this profile has no
+  # PVC (persistence.enabled=false, R13.6), so sqlite has nowhere to write. The
+  # binary's own default is already memory, but the chart renders --store from
+  # this key, so the profile states it rather than inheriting values.yaml's
+  # sqlite by silence.
+  store: memory
 
 # --- No persistence (overrides persistence.enabled: true) --------------------
 # R13.6 — the lab install must work on a cluster with no StorageClass. The binary

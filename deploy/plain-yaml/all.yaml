@@ -35,6 +35,12 @@ data:
     # R13.7 — the config-layer half of the level. cmd/pgsi/config.go:151 maps the
     # flag `log-level` to this key, so the flag and the file carry one value.
     logLevel: "info"
+    # R11.6 — the config-layer half of the store profile. The binary takes flags
+    # only (Phase 0's contract; the file is frozen ahead of a Phase 2 reader), so
+    # today this key is documentation: the --store flag templates/deployment.yaml
+    # renders from the same value is the one that acts. One key, one value, so
+    # the flag and the file cannot disagree when the file starts being read.
+    store: "sqlite"
 ---
 # Source: pgsi/templates/pvc.yaml
 # R11.15 — the storage access-mode contract: ReadWriteOnce for --role=serve.
@@ -188,7 +194,7 @@ metadata:
   annotations:
     # R11.8: a ConfigMap change must roll the pod, since Phase 0's binary reads
     # its configuration at start.
-    checksum/config: 423b8e55367e52426378a4667ae3ab120dba28826b40bee5be1f5baab7735857
+    checksum/config: 0a009eed72665c90489734356120313f34bf92a56df96af59110483d82dd7d4a
 spec:
   replicas: 1
   revisionHistoryLimit: 3
@@ -210,7 +216,7 @@ spec:
         app.kubernetes.io/version: "0.1.4"
         app.kubernetes.io/part-of: pgsql-insights
       annotations:
-        checksum/config: 423b8e55367e52426378a4667ae3ab120dba28826b40bee5be1f5baab7735857
+        checksum/config: 0a009eed72665c90489734356120313f34bf92a56df96af59110483d82dd7d4a
     spec:
       serviceAccountName: pgsi
       # R12.7: pod-level securityContext (runAsNonRoot/runAsUser/seccompProfile/fsGroup).
@@ -273,6 +279,22 @@ spec:
             - --auth-metrics=none
             # R8.9: empty means no CORS headers at all, which is correct for the
             # same-origin deployment R8.6 describes (the SPA is served here).
+            # R11.6 store profile (requirements.md:236's two named profiles are
+            # "PVC-backed store" and "in-memory store"; the flag is
+            # cmd/pgsi/main.go:536's --store, default "memory"). The binary's own
+            # default is the memory profile — a collector.MemSink with no
+            # *store.Store at all (cmd/pgsi/main.go's openSink), so nothing
+            # survives a restart and the history pages start empty after every
+            # roll. A Helm-managed Deployment is a declared configuration, so the
+            # chart renders the flag from its own value instead of leaving it to
+            # the binary: values.yaml defaults to sqlite, the store on the
+            # persistence PVC (same RWO single-replica contract as R11.15), and
+            # the lab profile flips it back to memory deliberately — R13.6's
+            # lab install has no PVC, so it takes the memory profile by name.
+            # The reference install had --store=sqlite hand-patched onto the
+            # Deployment and lost it to the next `helm upgrade`; this is the
+            # value that stops that.
+            - --store="sqlite"
           ports:
             - name: http
               containerPort: 8080

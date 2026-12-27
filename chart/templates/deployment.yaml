@@ -118,6 +118,22 @@ spec:
             {{- with .Values.auth.corsMaxAge }}
             - --cors-max-age={{ . }}
             {{- end }}
+            # R11.6 store profile (requirements.md:236's two named profiles are
+            # "PVC-backed store" and "in-memory store"; the flag is
+            # cmd/pgsi/main.go:536's --store, default "memory"). The binary's own
+            # default is the memory profile — a collector.MemSink with no
+            # *store.Store at all (cmd/pgsi/main.go's openSink), so nothing
+            # survives a restart and the history pages start empty after every
+            # roll. A Helm-managed Deployment is a declared configuration, so the
+            # chart renders the flag from its own value instead of leaving it to
+            # the binary: values.yaml defaults to sqlite, the store on the
+            # persistence PVC (same RWO single-replica contract as R11.15), and
+            # the lab profile flips it back to memory deliberately — R13.6's
+            # lab install has no PVC, so it takes the memory profile by name.
+            # The reference install had --store=sqlite hand-patched onto the
+            # Deployment and lost it to the next `helm upgrade`; this is the
+            # value that stops that.
+            - --store={{ .Values.config.store | default "memory" | quote }}
             {{- range .Values.extraArgs }}
             - {{ . | quote }}
             {{- end }}

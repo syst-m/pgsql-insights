@@ -59,9 +59,9 @@ test:
 	go test ./... -count=1
 
 ## web: build the SPA bundle into web/dist for go:embed (R10.1, R11.4).
-# `npm run build` is `tsc --noEmit && vite build`, so this target typechecks too.
+# `npm run build` is `tsc --noEmit && vite build`, so this target typechecks too. VITE_PGSI_FIXTURE=0 pins the bundle to the live API — web/dist is committed and go:embed ships it, so this target *is* the production build; the source default in web/src/api/client.ts stays the fixture for dev and R16.7's visual suite, which is why the flip is a build-time env and not a code change (D7; web-fixture-note at the EOF of this file).
 web:
-	@cd web && npm ci --no-audit --no-fund && npm run build
+	@cd web && npm ci --no-audit --no-fund && VITE_PGSI_FIXTURE=0 npm run build
 
 ## typecheck-web: tsc --noEmit over web/src + vite.config.ts (R16.7)
 typecheck-web:
@@ -461,3 +461,29 @@ dist-check: web
 ##   render-check: render
 	@test -z "$$(git status --porcelain -- deploy/plain-yaml)" || \
 		{ echo "FAIL: deploy/plain-yaml is stale or untracked — run 'make render' and commit (R11.13)"; exit 1; }
+
+## web-fixture-note: the reasoning behind the VITE_PGSI_FIXTURE=0 pin at the `web:`
+## target, kept at the EOF so the insertion moves no cited line above it — the
+## standing rule the `dist-check:` block above states for this file (appends here,
+## never mid-file, because a mid-file insertion retargets every `Makefile:N` cite
+## in the tree; see S305's retarget arithmetic).
+#
+# web/dist is committed (R10.1) and go:embed ships it, so web/dist *is* the
+# production bundle. The `web:` target is the only build in the tree — the
+# Dockerfile embeds the committed dist and runs no node, and CI grades freshness
+# through this same target — so it is the production build wherever it runs, and
+# it must build live. The source default in web/src/api/client.ts stays the
+# fixture on purpose: R16.7's visual suite and `npm run dev` want the fixture,
+# and the switch exists so flipping the shipped mode is a build-time env, not a
+# code change (web/src/api/client.ts:43-45, docs/implementation/deviations.md D7).
+# With the variable unset the built bundle resolved to `source: "fixture"` and
+# shipped fabricated demo data as a working fleet — the deployed UI did that for
+# weeks before 2026-12-27, when the switch was found to be set in nothing: not
+# the Makefile, web/package.json, web/vite.config.ts, .github/workflows, chart/
+# or deploy/. `VITE_PGSI_API_BASE` stays unset on purpose: it resolves to
+# apiBase "", and relative fetches are correct because the pgsi pod serves both
+# `/` and /api on one origin (R10.1) — the rendered Service is the only ingress
+# in all three profiles. The proof the pin works is execution, not grep: the
+# shipped bundle was loaded in jsdom with a fetch spy, and the pre-pin bundle
+# rendered the fabricated fleet (zero fetches) while the pinned one made exactly
+# one request, GET /api/v1/clusters, and rendered no fabricated cluster.

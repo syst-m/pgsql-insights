@@ -23,6 +23,16 @@ auth:
   tokenSecret: pgsi-api-token
   tokenKey: token
 
+# --- Store profile: sqlite, kept explicit (overrides config.store: sqlite) ----
+# R11.6's production profile is "PVC-backed store" by name, and this profile is
+# the one R11.15's RWO single-replica contract exists for, so sqlite writes
+# where the data belongs — the persistence PVC below. The value is inherited
+# from values.yaml, which now defaults to it; repeated here the way every other
+# deliberate delta is, so the profile is auditable on its own without opening
+# values.yaml.
+config:
+  store: sqlite
+
 # --- Tighter limits (overrides resources) ------------------------------------
 # The 50m/96Mi default is a lab-sized floor; a server with a real store needs more.
 resources:

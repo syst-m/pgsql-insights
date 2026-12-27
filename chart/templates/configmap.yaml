@@ -20,6 +20,12 @@ data:
     # R13.7 — the config-layer half of the level. cmd/pgsi/config.go:151 maps the
     # flag `log-level` to this key, so the flag and the file carry one value.
     logLevel: {{ .Values.config.logLevel | quote }}
+    # R11.6 — the config-layer half of the store profile. The binary takes flags
+    # only (Phase 0's contract; the file is frozen ahead of a Phase 2 reader), so
+    # today this key is documentation: the --store flag templates/deployment.yaml
+    # renders from the same value is the one that acts. One key, one value, so
+    # the flag and the file cannot disagree when the file starts being read.
+    store: {{ .Values.config.store | default "memory" | quote }}
     {{- with .Values.config.extra }}
     {{ toYaml . | nindent 4 }}
     {{- end }}

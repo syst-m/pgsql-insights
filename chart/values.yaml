@@ -76,8 +76,16 @@ config:
   # with the config key `logLevel`, so the two layers cannot disagree). `debug` is
   # R13.7's second clause: the level at which a collector dumps the SQL it executed.
   logLevel: info
+  # R11.6 store profile — rendered as --store by templates/deployment.yaml.
+  # `sqlite` opens the store file on the persistence PVC (persistence.mountPath,
+  # the binary's default path cmd/pgsi/main.go's defaultStoreFile), so the history
+  # the store pages serve survives a restart; the binary's own default is `memory`
+  # (a ring buffer with no store behind it, empty after every roll), and the lab
+  # profile overrides this back to memory because R13.6's lab install has no PVC.
+  # This value was a hand-edit on the live Deployment until 2026-12-27, where the
+  # next `helm upgrade` would have silently reverted it.
+  store: sqlite
   # Phase 2+ keys, rendered into the ConfigMap so the contract exists early:
-  #   store: sqlite            # sqlite | memory (R11.6 lab profile uses memory)
   #   pollInterval: 60s        # R2.1
   #   singleNamespace: ""      # R1.1 — the one-namespace form of --namespaces
   #   logSource: off           # R5.10
