@@ -328,7 +328,7 @@ reported as a build's.
   unparseable time — and each must answer an empty round **and no error**, which is
   the distinction the rule turns on: a collector that omitted the event and reported
   failure would be the R8.7 shape in collector form. The two guards are at
-  `internal/collector/instance_status.go:262` and `internal/collector/instance_status.go:268`,
+  `internal/collector/instance_status.go:273` and `internal/collector/instance_status.go:279`,
   in the order the fields appear, and `parseEventTime`'s blank-and-RFC3339 test is what
   makes `-infinity` an omission rather than a stamp.
 - The target half, which the collector's own test cannot reach. `cmd/pgsi/targets.go:180-188`
@@ -350,7 +350,7 @@ reported as a build's.
   under the cluster target and the S4 half under each pod's. The reasons do not collide
   either: `LastFailedWAL` against inventory's `BackupSucceeded`/`BackupFailed`.
 - The cost class and the budget, both counted rather than read off a comment.
-  `Cost: CostCheap` at `internal/collector/instance_status.go:199` is right under the
+  `Cost: CostCheap` at `internal/collector/instance_status.go:210` is right under the
   definition `requirements.md`'s R2.1 cell rules and `internal/collector/collector.go:240-241`
   states, which names S4 inside cheap's set; and the two budget loops skip the new
   collector by source id like the other three non-wire ones, so the measured figure
@@ -359,7 +359,7 @@ reported as a build's.
 
 **What the pass found in A1's code, and reported rather than edited.** Two things, both
 minor, both in A1's pathspec, and neither blocking the row. `A3's S451`: the docblock at
-`internal/collector/instance_status.go:166` says `-infinity` is "the value a Go zero time
+`internal/collector/instance_status.go:177` says `-infinity` is "the value a Go zero time
 marshals to", and it is not — `json.Marshal(time.Time{})` is `"0001-01-01T00:00:00Z"` and
 `time.Parse(time.RFC3339, "-infinity")` fails — so the wire value is PostgreSQL's
 `neginfinity` and not a Go zero. No behaviour turns on it, because `parseEventTime`

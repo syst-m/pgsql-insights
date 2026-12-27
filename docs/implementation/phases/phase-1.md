@@ -58,7 +58,7 @@ R1.1–R1.9, R1.9b, R1.10, R1.11, R8.1, R8.7, R12.1–R12.3, R13.7, R13.8, R16.8
 - **Build, vet, lint (R11.11)** — `go build ./...` and `go vet ./...` clean; `make lint` runs the
   CI-pinned golangci-lint v1.64.8 against `.golangci.yml` (the install §5-D4 asked for, closing it)
   and exits 0 with zero findings repo-wide. The eight findings the first draft listed in A2's and
-  A4's files landed in `134206e`; two of A1's nine fixes (`kube/client.go:54` revive,
+  A4's files landed in `134206e`; two of A1's nine fixes (`kube/client.go:55` revive,
   `discovery/discovery.go:582` errcheck on `AddEventHandler`) were visible only in the full output,
   not the tail — the second fixed by making `registerHandlers` a `*Discoverer` method that logs at
   Warn, because an informer that never delivers events leaves a fleet that silently stops updating.
@@ -107,7 +107,7 @@ R1.1–R1.9, R1.9b, R1.10, R1.11, R8.1, R8.7, R12.1–R12.3, R13.7, R13.8, R16.8
   monitoring-TLS flag to `false`), DI4 (minor, `discovery.go:722` re-stamps the version cache from
   the DTO and the re-stamp lies), DI5 (minor, `build.go:400-423` returns the first prefix match so
   the metrics sidecar can win), DI6 (major, two call sites drop the `nestedStringMapE` error),
-  KB1 (major, `kube/client.go:183-188` reads the kubeconfig's CA fields and then never uses them),
+  KB1 (major, `12d2cc4:internal/kube/client.go:184-189` reads the kubeconfig's CA fields and then never uses them -- **closed by `9fa6cce`**, which deletes the `tlsCfg` block and verifies by default instead. The cite is rev-pinned for that reason: there is no live line for the finding to name any more, and the same numbers written without a rev now land inside `trustRoots`' docblock, which passes the offset check and asserts nothing about the defect. The range is corrected by one line too -- the filed range began on a comment rather than on the block),
   and VA1–VA5 against the entry itself (VA1 blocking: the commit carrying the entry did not compile;
   VA2: the test table's `internal/api` row read `50 | 126`, matching no tree; VA3: the coverage
   number; VA4: the lint queue; VA5: `truncated ⟺ len(data) < total` was not R8.4's invariant).
