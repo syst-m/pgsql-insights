@@ -97,7 +97,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } 
 
 import { fetchEvents, type ClientConfig, type EventsParams } from "../api/client";
 import { EVENT_NOUN, partialBanner } from "../api/envelope";
-import { FIXTURE_EVENTS } from "../api/fixtures";
 import type { Envelope, EventView } from "../api/types";
 import { buildPath, type PageProps } from "../routes";
 import { TIME_RANGES, type TimeRange, type UrlState } from "../state/urlState";
@@ -105,6 +104,7 @@ import type { Phase } from "../state/useFleet";
 import { formatNumber, formatTimestamp } from "../lib/format";
 import { ShortcutHelp, useKeyboardShortcuts } from "../components/KeyboardShortcuts";
 import {
+  RefreshErrorBanner,
   StatePanel,
   copyFor,
   type FetchPhase,
@@ -290,17 +290,22 @@ export function EventsTimelinePage(props: EventsTimelinePageProps): ReactElement
   const params = useMemo(() => eventsParamsFrom(state), [state]);
   const { state: data, refresh } = useEventsFetch(props.cfg, params);
 
-  // The prop wins over the fetched payload so R16.7's suite renders a named
-  // fixture without a fetch; before the first response lands, the contract
-  // fixture is what is on screen. Plain consts, above the early return.
-  const resp: Envelope<EventView> = props.fixtureOverride ?? data.events ?? FIXTURE_EVENTS;
+  // Three states, and they are distinguishable on screen (2026-12-27): the
+  // caller's pin (`fixtureOverride`, the R16.7 suite's seam), the hook's
+  // payload — `null` until the fetch lands, *or failed*, and the two are told
+  // apart by `phase` and `error` — and nothing. The page used to render
+  // `?? FIXTURE_EVENTS` for both null cases, which made a failed fetch and an
+  // in-flight fetch both look like live data; `Fleet.tsx:47-49` is the shape
+  // this follows. Plain consts, above the early return.
+  const resp: Envelope<EventView> | null =
+    props.fixtureOverride ?? (props.cfg.source === "fixture" ? data.events : null);
   const phase: FetchPhase = props.fixtureOverride !== undefined ? "ready" : data.phase;
 
   // R10.25's keyboard layer. One row per event, so the row track is the event
   // list; `Enter` has nothing to open — an event has no detail route — so the
   // hook no-ops it, as it does on Poolers and the rollup pages.
   const kb = useKeyboardShortcuts({
-    rows: eventsForRender(resp).map((row) => `${row.class}@${row.at}`),
+    rows: (resp === null ? [] : eventsForRender(resp)).map((row) => `${row.class}@${row.at}`),
     timeRanges: TIME_RANGES,
     timeRange: state.range,
     onTimeRangeChange: (range) => props.onPatch({ range }),
@@ -319,7 +324,13 @@ export function EventsTimelinePage(props: EventsTimelinePageProps): ReactElement
 
   // R10.22's composed wording: the page that served 2 of 7 events has to say so,
   // and the noun that counts the rows is `EVENT_NOUN`.
-  const bannerCopy = copyFor(panel, { meta: resp.meta, data: resp.data }, EVENTS_COPY, EVENT_NOUN);
+  const bannerCopy =
+    panel === "partial" && resp !== null
+      ? copyFor(panel, { meta: resp.meta, data: resp.data }, EVENTS_COPY, EVENT_NOUN)
+      : copyFor(panel, undefined, EVENTS_COPY, EVENT_NOUN);
+  // R10.22's hold-previous arm: a *refresh* that failed keeps the last good
+  // frame and says so in a banner.
+  const refreshFailed = phase === "error" && resp !== null;
 
   if (panel !== "ready") {
     // `unavailable`, `empty`, `loading` and `error` each replace the content
@@ -341,12 +352,14 @@ export function EventsTimelinePage(props: EventsTimelinePageProps): ReactElement
     }
   }
 
-  const counts = countsByClass(resp);
-  const rows = eventsForRender(resp);
+  const counts = resp === null ? new Map<string, number>() : countsByClass(resp);
+  const rows = resp === null ? [] : eventsForRender(resp);
 
   return (
     <div className="page" data-page="events">
       <PageHeader state={state} resp={resp} onPatch={props.onPatch} />
+
+      {refreshFailed && data.error !== null && <RefreshErrorBanner error={data.error} />}
 
       {bannerCopy !== null && (
         <div className="banner" role="status">
@@ -433,7 +446,10 @@ function PageHeader({
   onPatch,
 }: {
   state: UrlState;
-  resp: Envelope<EventView>;
+  /** Nullable: the frame before the first response has no stamp, and the header
+   *  says so rather than stamping a fixture's date on a page that has fetched
+   *  nothing (the 2026-12-27 defect, in its smallest form). */
+  resp: Envelope<EventView> | null;
   onPatch: (p: Partial<UrlState>) => void;
 }): ReactElement {
   return (
@@ -456,11 +472,15 @@ function PageHeader({
         </p>
         {/* The exact nav label, which `web/src/routes.ts:334`'s `title` is. */}
         <h1 className="page-title">Events Timeline</h1>
-        <p className="page-meta" title={`${resp.meta.generatedAt} UTC`}>
-          {/* R10.21: the payload's own `meta.generatedAt`, in the local zone,
-              labelled, with the absolute UTC on hover. */}
-          Data as of {formatTimestamp(resp.meta.generatedAt)}
-        </p>
+        {resp === null ? (
+          <p className="page-meta">No payload has been fetched for this cluster yet.</p>
+        ) : (
+          <p className="page-meta" title={`${resp.meta.generatedAt} UTC`}>
+            {/* R10.21: the payload's own `meta.generatedAt`, in the local zone,
+                labelled, with the absolute UTC on hover. */}
+            Data as of {formatTimestamp(resp.meta.generatedAt)}
+          </p>
+        )}
       </div>
       <div className="page-actions">
         <label className="field">

@@ -338,23 +338,22 @@ describe("TagsPage — R10.12's named states", () => {
     expect(container.querySelector('[data-testid="tags-table"]')).toBeNull();
   });
 
-  it("renders the contract fixture while the first fetch is in flight", () => {
-    // `?delay=` exists (`client.ts:136-139`) so R16.7 can hold a page in its
-    // pre-response frame. With no `fixtureOverride` and a slow client, the
-    // payload on screen is `props.fixtureOverride ?? data.tags ?? FIXTURE_TAGS`
-    // (`web/src/pages/Tags.tsx:199`), so the frame is the contract fixture and
-    // `deriveTagsPanelState`'s `tags === null → "loading"` arm is unreachable
-    // from the page — the same shape `web/src/pages/ActiveQueries.tsx:160` has, and why
-    // `ActiveQueries.test.tsx` has no loading case either. Asserting the
-    // fallback is the honest version of "the loading state": a page never blanks
-    // while a fetch is in flight, and the arm that would blank it is the one the
-    // `?? FIXTURE_TAGS` fallback keeps shut.
+  it("shows the loading panel while the first fetch is in flight, not the fixture", () => {
+    // The 2026-12-27 fix: `?delay=` exists (`client.ts:136-139`) so R16.7 can
+    // hold a page in its pre-response frame, and that frame is now R10.12's
+    // loading panel — `deriveTagsPanelState`'s `tags === null → "loading"` arm
+    // is reachable from the page again. The old version rendered
+    // `?? FIXTURE_TAGS` here, so an in-flight fetch drew the fixture's three
+    // rows under a stamp that read as live data.
     const { container } = renderPage({
       fixtureOverride: undefined,
       cfg: { ...CFG, delayMs: 60_000 },
     });
-    expect(container.querySelector('[data-testid="tags-table"]')).not.toBeNull();
-    expect(container.querySelectorAll("tbody tr[data-tag-hash]")).toHaveLength(3);
+    expect(container.querySelector('.state-panel[data-state="loading"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="tags-table"]')).toBeNull();
+    expect(container.querySelector("p.page-meta")?.textContent).toContain(
+      "No payload has been fetched",
+    );
   });
 
   it("renders the R10.27 screen when the extension is absent", () => {
@@ -631,7 +630,7 @@ describe("useTagsFetch — the R10.22 envelope (S96/S97)", () => {
 
   it("holds the rows and flags refreshing when the same subject refetches", async () => {
     // The other half of the key. The caller memoises `params` with
-    // `useMemo(..., [state])` (`web/src/pages/Tags.tsx:188`), so patching any *other* URL
+    // `useMemo(..., [state])` (`web/src/pages/Tags.tsx:194`), so patching any *other* URL
     // param hands over a new object for the same cluster; that must refetch
     // without blanking the table.
     const held = holdFetch();

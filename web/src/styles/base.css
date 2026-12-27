@@ -1931,7 +1931,7 @@ kbd {
 
 /* --- R10.11 pooler page: the per-pooler frame and its two columns ---------- */
 
-/* The per-pooler frame (`web/src/pages/Poolers.tsx:396`'s `<section>`). It draws
+/* The per-pooler frame (`web/src/pages/Poolers.tsx:409`'s `<section>`). It draws
    its own shell rather than carrying `card` as a second class because the
    requirement's subject is one block *per pooler* and the block needs a name of
    its own — `data-pooler` is what the test selects on, and a class is the only
@@ -1980,7 +1980,7 @@ kbd {
   min-width: 0;
 }
 
-/* The configuration panel (`web/src/pages/Poolers.tsx:473`). `rl-grid` (`:477`)
+/* The configuration panel (`web/src/pages/Poolers.tsx:486`). `rl-grid` (`:490`)
    draws the label/value pairs inside it; this is the frame around them, `card`'s
    shell again for the reason `.pooler-card` gives. The padding is 12px against the
    card's 16px because the panel is a two-column grid whose rows are 4px apart —

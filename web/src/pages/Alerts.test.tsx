@@ -276,7 +276,7 @@ describe("deriveAlertState / alertViewFor", () => {
   });
 
   it("is unavailable when there is no answer, and inactive when the answer is empty", () => {
-    // The two absences are different values in `sampleOf` (`Alerts.tsx:311`)
+    // The two absences are different values in `sampleOf` (`Alerts.tsx:312`)
     // because they mean different things: `promqlResult: null` is "not an
     // answer", `result: []` is "the query ran and matched nothing". Collapsing
     // them is how an unavailable rule ends up looking like an inactive one.
@@ -341,7 +341,7 @@ describe("ALERT_RULES", () => {
   });
 
   it("uses only the two severities the chart's groups use", () => {
-    // `AlertSeverity` (`Alerts.tsx:92`) is a two-member union because
+    // `AlertSeverity` (`Alerts.tsx:93`) is a two-member union because
     // `chart/templates/prometheusrule.yaml` publishes two groups and no third
     // severity; a rule that carried `info` would render a cell the type forbids.
     const severities = new Set(ALERT_RULES.map((r) => r.severity));
@@ -416,7 +416,17 @@ describe("AlertsPage — R10.12's named states", () => {
     // (`../api/fixtures.ts:632-636`), so mounting it exercises R10.22's partial
     // state and not only the easy `ready` one — the state the charter records as
     // having been missed once, for being tested only in its easy form.
-    const { container } = renderPage();
+    //
+    // 2026-12-27: mounted with the pin, not the hook. The old test mounted the
+    // page and relied on the synchronous `?? FIXTURE_ALERTS` fallback; the page
+    // no longer has that fallback, and the hook's own render of the fixture is
+    // a *different* payload — `useAlertsFetch` judges the fixture's samples
+    // against `new Date()`, and with a 2026 clock every 2025-anchored sample
+    // is older than its rule's `for`, so all sixteen rows read `firing` and no
+    // banner renders. That is a pre-existing clock-skew in the hook, not
+    // something this change introduced, and the pin is the honest way to render
+    // *the fixture's* rows (which is what this test is about).
+    const { container } = renderPage({ fixtureOverride: FIXTURE_ALERTS });
     const banner = container.querySelector(".banner");
     expect(banner).not.toBeNull();
     expect(banner?.getAttribute("role")).toBe("status");
@@ -433,8 +443,10 @@ describe("AlertsPage — R10.12's named states", () => {
     // (`Alerts.tsx:451-456` says so). So the page calls `copyFor` without a
     // `source`, and the string that renders is the table's own — not a composed
     // "N alerts served" sentence that would be this page inventing a count the
-    // route never returned.
-    const { container } = renderPage();
+    // route never returned. Mounted with the pin for the reason the test above
+    // gives: the fixture's rows are the fixture's, judged at the fixture's
+    // instant, not re-judged against the wall clock by the hook.
+    const { container } = renderPage({ fixtureOverride: FIXTURE_ALERTS });
     const body = container.querySelector(".banner span")?.textContent ?? "";
     expect(body).toBe(ALERTS_COPY.partial.body);
     expect(body).not.toMatch(/served|more pages available/);
@@ -452,33 +464,34 @@ describe("AlertsPage — R10.12's named states", () => {
     expect(container.querySelector('[data-testid="alerts-table"]')).toBeNull();
   });
 
-  it("renders the fixture rows under the partial banner while the fetch is in flight", () => {
-    // `resp` is `props.fixtureOverride ?? data.alerts ?? FIXTURE_ALERTS`
-    // (`Alerts.tsx:458`), so with no override and a client that has not answered,
-    // the payload on screen is the derived fixture — and a fixture with an
-    // unanswered rule renders the partial banner over it. The page never blanks
-    // mid-fetch, which is the R10.22 rule in its plainest form.
+  it("shows the loading panel while the first fetch is in flight, not the fixture", () => {
+    // The 2026-12-27 fix: `resp` is the pin or the hook's payload — `null`
+    // until the sixteen legs land — and the pre-response frame is R10.12's
+    // loading panel. The page used to render `?? FIXTURE_ALERTS` here, so an
+    // in-flight fetch drew the fixture's sixteen rows under the partial banner
+    // as if they were this cluster's answers.
     const { container } = renderPage({ cfg: { ...CFG, delayMs: 60_000 }, fixtureOverride: undefined });
-    expect(container.querySelector('[data-testid="alerts-table"]')).not.toBeNull();
-    expect(container.querySelector(".banner")?.textContent).toContain(ALERTS_COPY.partial.title);
+    expect(container.querySelector('.state-panel[data-state="loading"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="alerts-table"]')).toBeNull();
   });
 
-  it("keeps the rows and adds the banner when the fetch fails", async () => {
-    // `deriveAlertsPanelState`'s `phase === "error"` arm returns `"error"` only
-    // when the payload is `null`, and the `?? FIXTURE_ALERTS` fallback above means
-    // it never is — so a failed fetch renders the fixture rows under the partial
-    // copy. A page that replaced the table with an error screen on a failed
-    // *refresh* is the R10.22 bug this covers.
+  it("shows the error panel when the first fetch fails on the http arm", async () => {
+    // The other half of the same fix: a failed *first* fetch has no payload to
+    // hold, so `deriveAlertsPanelState`'s `phase === "error"` arm reaches the
+    // screen — with the hook's message in it — instead of the fixture under the
+    // partial copy. The R10.22 hold-previous case (a failed *refresh* over a
+    // good frame) is covered by the hook block below, which is where the hold
+    // pair lives and where the page's `RefreshErrorBanner` reads from.
     globalThis.fetch = () => Promise.reject(new Error("GET /api/v1/metrics/query: 500"));
     try {
       const { container } = renderPage({ cfg: HTTP, fixtureOverride: undefined });
-      const banner = await waitFor(() => {
-        const found = container.querySelector(".banner");
+      const panel = await waitFor(() => {
+        const found = container.querySelector('.state-panel[data-state="error"]');
         expect(found).not.toBeNull();
         return found!;
       });
-      expect(banner.textContent).toContain(ALERTS_COPY.partial.title);
-      expect(container.querySelectorAll("tr[data-alert-row]")).toHaveLength(ALERT_RULES.length);
+      expect(panel.textContent).toContain(ALERTS_COPY.error.title);
+      expect(container.querySelectorAll("tr[data-alert-row]")).toHaveLength(0);
     } finally {
       globalThis.fetch = realFetch;
     }
@@ -522,7 +535,7 @@ describe("AlertsPage — the header", () => {
 
   it("has no time-range control", () => {
     // R10.15's five presets apply to a query over a window, and an alert rule's
-    // answer is its current value (`web/src/pages/Alerts.tsx:654-655`): the rule's own `for:`
+    // answer is its current value (`web/src/pages/Alerts.tsx:665-666`): the rule's own `for:`
     // is the window, and it is inside the rule. So this page has no `.page-actions`
     // block at all — the same choice Active Queries and Wait Events make, and the
     // reason this asserts its absence rather than its contents.

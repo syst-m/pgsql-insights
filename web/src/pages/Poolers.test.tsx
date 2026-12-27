@@ -354,7 +354,7 @@ describe("PoolerConfigPanel", () => {
       expect(dd.getAttribute("class"), `${label} is not marked num`).toBeNull();
     }
     // The one always-present row keeps its `num` class even though a namespace is
-    // not a number: `FragmentRow` (`Poolers.tsx:489`) keys the class off the
+    // not a number: `FragmentRow` (`Poolers.tsx:502`) keys the class off the
     // *value*, not off the field's type, so `num` means "there is something here"
     // and the em-dash arm above is the complete statement of the rule.
     expect(rows.find(([label]) => label === "Namespace")![1].getAttribute("class")).toBe("num");
@@ -480,25 +480,30 @@ describe("PoolersPage — R10.12's named states", () => {
     expect(container.querySelector("section[data-pooler]")).not.toBeNull();
   });
 
-  it("renders the contract fixture while the first fetch is in flight", () => {
-    // `props.fixtureOverride ?? data.poolers ?? FIXTURE_POOLERS`: with no
-    // override and a slow client the payload on screen is the contract fixture,
-    // so the page never blanks mid-fetch.
+  it("shows the loading panel while the first fetch is in flight, not the fixture", () => {
+    // The 2026-12-27 fix: `resp` is the pin or the hook's payload — `null`
+    // until it lands — and the pre-response frame is R10.12's loading panel.
+    // The page used to render `?? FIXTURE_POOLERS` here, so an in-flight fetch
+    // drew the fixture's pooler section under a stamp that read as live data.
     const { container } = renderPage({
       fixtureOverride: undefined,
       metricsOverride: undefined,
       cfg: { ...CFG, delayMs: 60_000 },
     });
-    expect(container.querySelector("section[data-pooler]")).not.toBeNull();
+    expect(container.querySelector('.state-panel[data-state="loading"]')).not.toBeNull();
+    expect(container.querySelector("section[data-pooler]")).toBeNull();
+    expect(container.querySelector("p.page-meta")?.textContent).toContain(
+      "No payload has been fetched",
+    );
   });
 
-  it("shows the fixture under the partial copy when the first fetch fails", async () => {
-    // `derivePoolersPanelState`'s `phase === "error"` arm returns `"error"` only
-    // when the payload is `null`, and the page's `?? FIXTURE_POOLERS` fallback
-    // means it never is — so a failed fetch renders the fixture rows under the
-    // partial copy. The banner is the assertion, not the error panel: a page
-    // that replaced the table with an error screen on a failed *refresh* is the
-    // R10.22 bug this covers.
+  it("shows the error panel when the first fetch fails on the http arm", async () => {
+    // The other half of the same fix: a failed *first* fetch has no payload to
+    // hold, so `derivePoolersPanelState`'s `phase === "error"` arm reaches the
+    // screen — with the hook's message in it — instead of the fixture under the
+    // partial copy. The R10.22 hold-previous case (a failed *refresh* over a
+    // good frame) is covered by the hook block below, which is where the hold
+    // pair lives and where the page's `RefreshErrorBanner` reads from.
     globalThis.fetch = () => Promise.reject(new Error("GET /api/v1/poolers/ai-api-gateway/rev-proxy-pg: 500"));
     try {
       const { container } = renderPage({
@@ -506,13 +511,13 @@ describe("PoolersPage — R10.12's named states", () => {
         metricsOverride: undefined,
         cfg: HTTP,
       });
-      const banner = await waitFor(() => {
-        const found = container.querySelector(".banner");
+      const panel = await waitFor(() => {
+        const found = container.querySelector('.state-panel[data-state="error"]');
         expect(found).not.toBeNull();
         return found!;
       });
-      expect(banner.textContent).toContain("Partial results");
-      expect(container.querySelectorAll("section[data-pooler]")).toHaveLength(1);
+      expect(panel.textContent).toContain("Could not load the poolers");
+      expect(container.querySelectorAll("section[data-pooler]")).toHaveLength(0);
     } finally {
       globalThis.fetch = realFetch;
     }

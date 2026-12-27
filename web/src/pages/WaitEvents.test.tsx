@@ -393,12 +393,20 @@ describe("WaitEventsPage — G12's wait-event-types section (R4.3's Enterprise-P
     expect(DEFAULTS["wait-event-types"]).toEqual(WAIT_EVENT_TYPE_COLUMNS.map((c) => c.key));
   });
 
-  it("renders the cells the fixture carries, each against the formatter it names", () => {
+  it("renders the cells the fixture carries, each against the formatter it names", async () => {
     // Compared against the formatter applied to the same field, so the test
     // pins which formatter each column uses and leaves the formatter's own
     // output to `lib/format.test.ts` — the routing assertion
     // `loadCellFor`'s block makes for the load nine.
+    // The types table now renders what its *hook* fetched, not a
+    // page-level fixture fallback (2026-12-27): under `CFG`'s fixture
+    // source the hook's fixture arm is the legitimate data for this mode,
+    // so the rows arrive on a microtask and the test waits for them — the
+    // same wait the stubbed test below makes.
     const { container } = renderPage();
+    await waitFor(() =>
+      expect(screen.getByText("4 wait event types")).toBeInTheDocument(),
+    );
     const rows = [
       ...container.querySelectorAll('[data-testid="wait-event-types-table"] tbody tr'),
     ];

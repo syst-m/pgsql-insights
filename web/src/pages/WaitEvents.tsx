@@ -50,7 +50,6 @@ import {
   type WaitEventTypesParams,
   type WaitEventsParams,
 } from "../api/client";
-import { FIXTURE_WAIT_EVENT_TYPES, FIXTURE_WAIT_EVENTS } from "../api/fixtures";
 import { SESSION_NOUN, WAIT_EVENT_TYPE_NOUN } from "../api/envelope";
 import type {
   Envelope,
@@ -73,6 +72,7 @@ import { ColumnMenu, type ColumnDef, useColumnVisibility } from "../components/C
 import { ShortcutHelp, useKeyboardShortcuts } from "../components/KeyboardShortcuts";
 import { RollupTable, clusterPairFrom, windowFrom } from "../components/RollupTable";
 import {
+  RefreshErrorBanner,
   copyFor,
   deriveWaitEventsPanelState,
   StatePanel,
@@ -195,7 +195,13 @@ export function WaitEventsPage(props: WaitEventsPageProps): ReactElement {
   // a valid one renders more hooks than the render before it and throws.
   const params = useMemo(() => clusterPairFrom(props.state), [props.state]);
   const { state: data, refresh } = useWaitEventsFetch(props.cfg, params, POLL_MS);
-  const resp: WaitEventsResponse = props.fixtureOverride ?? data.waitEvents ?? FIXTURE_WAIT_EVENTS;
+  // Three states, distinguishable on screen (2026-12-27): the caller's pin
+  // (`fixtureOverride`), the hook's payload — `null` until the fetch lands,
+  // *or failed*, told apart by `phase` and `error` — and nothing. The page used
+  // to render `?? FIXTURE_WAIT_EVENTS` for both null cases, which made a failed
+  // fetch and an in-flight fetch both look like live data.
+  const resp: WaitEventsResponse | null =
+    props.fixtureOverride ?? (props.cfg.source === "fixture" ? data.waitEvents : null);
   const phase: FetchPhase = props.fixtureOverride !== undefined ? "ready" : data.phase;
   const columns = useColumnVisibility({
     viewId: "wait-events",
@@ -205,7 +211,9 @@ export function WaitEventsPage(props: WaitEventsPageProps): ReactElement {
 
   // One grouping, computed once, feeding both the bars and the drill — so the
   // number on a bar and the rows under it cannot come from different passes.
-  const buckets = useMemo(() => waitBuckets(resp), [resp]);
+  // `resp` is null until the first response lands, and no buckets is the honest
+  // answer for a frame that has no payload to group.
+  const buckets = useMemo(() => (resp === null ? [] : waitBuckets(resp)), [resp]);
 
   // Nothing selected yet: the largest bucket is open. A drill that starts closed
   // shows an empty half-page on first paint, and the bucket the chart just drew a
@@ -233,10 +241,15 @@ export function WaitEventsPage(props: WaitEventsPageProps): ReactElement {
   // `load` calls `setState`.
   const typesParams = useMemo(() => waitEventTypesParamsFrom(props.state), [props.state]);
   const { state: typesData } = useWaitEventTypesFetch(props.cfg, typesParams);
-  // The same pre-first-response contract every page uses: the contract fixture
-  // underneath until the first good frame lands, then the fetched payload —
-  // which the fixture arm of `fetchWaitEventTypes` serves as the same bytes.
-  const typeRows = typesData.waitTypes?.data ?? FIXTURE_WAIT_EVENT_TYPES.data;
+  // The same three-state rule as the page payload above, applied to G12's
+  // section: the fetched rows once they land (the fixture arm of
+  // `fetchWaitEventTypes` serves the contract's own bytes, so a fixture-mode
+  // render still shows them), and nothing before. The old
+  // `?? FIXTURE_WAIT_EVENT_TYPES.data` filled the pre-response and failed
+  // frames with the fixture's rows, which read as live data (the 2026-12-27
+  // defect). There is no `fixtureOverride` for this section — `PageProps`
+  // carries one payload — so the two arms are the hook's and the empty.
+  const typeRows: readonly WaitEventTypeView[] = typesData.waitTypes?.data ?? [];
 
   if (params === null) {
     return (
@@ -252,12 +265,18 @@ export function WaitEventsPage(props: WaitEventsPageProps): ReactElement {
     waitEvents: resp,
     error: data.error ?? undefined,
   });
-  const bannerCopy = copyFor(
-    panel,
-    { meta: resp.meta, data: resp.sessions },
-    WAIT_EVENTS_COPY,
-    SESSION_NOUN,
-  );
+  const bannerCopy =
+    panel === "partial" && resp !== null
+      ? copyFor(
+          panel,
+          { meta: resp.meta, data: resp.sessions },
+          WAIT_EVENTS_COPY,
+          SESSION_NOUN,
+        )
+      : copyFor(panel, undefined, WAIT_EVENTS_COPY, SESSION_NOUN);
+  // R10.22's hold-previous arm: a *refresh* that failed keeps the last good
+  // frame and says so in a banner.
+  const refreshFailed = phase === "error" && resp !== null;
 
   if (panel === "loading" || panel === "empty" || panel === "error") {
     return (
@@ -276,6 +295,8 @@ export function WaitEventsPage(props: WaitEventsPageProps): ReactElement {
   return (
     <div className="page" data-page="wait-events">
       <PageHeader state={state} resp={resp} />
+
+      {refreshFailed && data.error !== null && <RefreshErrorBanner error={data.error} />}
 
       {bannerCopy !== null && (
         <div className="banner" role="status">
@@ -328,7 +349,10 @@ function PageHeader({
   resp,
 }: {
   state: PageProps["state"];
-  resp: WaitEventsResponse;
+  /** Nullable: the frame before the first response has no stamp, and the header
+   *  says so rather than stamping a fixture's date on a page that has fetched
+   *  nothing (the 2026-12-27 defect, in its smallest form). */
+  resp: WaitEventsResponse | null;
 }): ReactElement {
   return (
     <header className="page-head">
@@ -349,13 +373,23 @@ function PageHeader({
           <span>Wait Events</span>
         </p>
         <h1 className="page-title">Wait Events</h1>
-        <p className="page-meta" title={`${resp.meta.generatedAt} UTC`}>
-          Data as of {formatTimestamp(resp.meta.generatedAt)}
-          <span className="refresh-indicator" data-poll-ms={POLL_MS}>
-            {" · refreshes every "}
-            {Math.round(POLL_MS / 1000)} s
-          </span>
-        </p>
+        {resp === null ? (
+          <p className="page-meta">
+            No payload has been fetched for this cluster yet.
+            <span className="refresh-indicator" data-poll-ms={POLL_MS}>
+              {" · refreshes every "}
+              {Math.round(POLL_MS / 1000)} s
+            </span>
+          </p>
+        ) : (
+          <p className="page-meta" title={`${resp.meta.generatedAt} UTC`}>
+            Data as of {formatTimestamp(resp.meta.generatedAt)}
+            <span className="refresh-indicator" data-poll-ms={POLL_MS}>
+              {" · refreshes every "}
+              {Math.round(POLL_MS / 1000)} s
+            </span>
+          </p>
+        )}
       </div>
     </header>
   );

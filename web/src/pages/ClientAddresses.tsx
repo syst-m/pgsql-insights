@@ -63,7 +63,6 @@ import {
   type ClientConfig,
 } from "../api/client";
 import { CLIENT_ADDRESS_NOUN } from "../api/envelope";
-import { FIXTURE_CLIENT_ADDRESSES } from "../api/fixtures";
 import type { ClientAddressView, Envelope } from "../api/types";
 import { buildPath, type PageProps } from "../routes";
 import { TIME_RANGES, type TimeRange, type UrlState } from "../state/urlState";
@@ -74,6 +73,7 @@ import { ShortcutHelp, useKeyboardShortcuts } from "../components/KeyboardShortc
 import { ExtensionNotInstalled } from "../components/ExtensionNotInstalled";
 import {
   CLIENT_ADDRESSES_COPY,
+  RefreshErrorBanner,
   StatePanel,
   copyFor,
   deriveClientAddressesPanelState,
@@ -117,18 +117,22 @@ export function ClientAddressesPage(props: ClientAddressesPageProps): ReactEleme
   const params = useMemo(() => clientAddressesParamsFrom(state), [state]);
   const { state: data, refresh } = useClientAddressesFetch(props.cfg, params);
 
-  // The prop wins over the fetched payload so R16.7's suite renders a named
-  // fixture without a fetch; before the first response lands, the contract
-  // fixture is what is on screen. Plain consts, above the early return.
-  const resp: Envelope<ClientAddressView> =
-    props.fixtureOverride ?? data.clientAddresses ?? FIXTURE_CLIENT_ADDRESSES;
+  // Three states, and they are distinguishable on screen (2026-12-27): the
+  // caller's pin (`fixtureOverride`, the R16.7 suite's seam), the hook's
+  // payload — `null` until the fetch lands, *or failed*, and the two are told
+  // apart by `phase` and `error` — and nothing. The page used to render
+  // `?? FIXTURE_CLIENT_ADDRESSES` for both null cases, which made a failed
+  // fetch and an in-flight fetch both look like live data; `Fleet.tsx:47-49`
+  // is the shape this follows. Plain consts, above the early return.
+  const resp: Envelope<ClientAddressView> | null =
+    props.fixtureOverride ?? (props.cfg.source === "fixture" ? data.clientAddresses : null);
   const phase: FetchPhase = props.fixtureOverride !== undefined ? "ready" : data.phase;
 
   // R10.25's keyboard layer. One row per client address, so the row track is the
   // payload itself. `Enter` has nothing to open — an address rollup has no detail
   // route — so the hook no-ops it.
   const kb = useKeyboardShortcuts({
-    rows: resp.data.map((r) => r.clientAddress),
+    rows: (resp?.data ?? []).map((r) => r.clientAddress),
     timeRanges: TIME_RANGES,
     timeRange: state.range,
     onTimeRangeChange: (range) => props.onPatch({ range }),
@@ -146,12 +150,18 @@ export function ClientAddressesPage(props: ClientAddressesPageProps): ReactEleme
   });
   // R10.22's composed wording: the rollup that served 2 of the 3 addresses has
   // to name the third, which is what `copyFor`'s `source` argument does.
-  const bannerCopy = copyFor(
-    panel,
-    { meta: resp.meta, data: resp.data },
-    CLIENT_ADDRESSES_COPY,
-    CLIENT_ADDRESS_NOUN,
-  );
+  const bannerCopy =
+    panel === "partial" && resp !== null
+      ? copyFor(
+          panel,
+          { meta: resp.meta, data: resp.data },
+          CLIENT_ADDRESSES_COPY,
+          CLIENT_ADDRESS_NOUN,
+        )
+      : copyFor(panel, undefined, CLIENT_ADDRESSES_COPY, CLIENT_ADDRESS_NOUN);
+  // R10.22's hold-previous arm: a *refresh* that failed keeps the last good
+  // frame and says so in a banner.
+  const refreshFailed = phase === "error" && resp !== null;
 
   // R10.27's first-class screen, then R10.12's named states, then the table —
   // the order `Tags.tsx:250-276` uses and the reason it gives there.
@@ -182,6 +192,8 @@ export function ClientAddressesPage(props: ClientAddressesPageProps): ReactEleme
     <div className="page" data-page="client-addresses">
       <PageHeader state={state} resp={resp} onPatch={props.onPatch} />
 
+      {refreshFailed && data.error !== null && <RefreshErrorBanner error={data.error} />}
+
       {bannerCopy !== null && (
         <div className="banner" role="status">
           <strong>{bannerCopy.title}</strong>
@@ -193,7 +205,7 @@ export function ClientAddressesPage(props: ClientAddressesPageProps): ReactEleme
         subject="client-addresses"
         title="Client Addresses"
         noun={CLIENT_ADDRESS_NOUN}
-        rows={resp.data}
+        rows={resp === null ? [] : resp.data}
         allColumns={CLIENT_ADDRESS_COLUMNS}
         cellFor={cell}
         rowKey={(row) => row.clientAddress}
@@ -220,7 +232,10 @@ function PageHeader({
   onPatch,
 }: {
   state: UrlState;
-  resp: Envelope<ClientAddressView>;
+  /** Nullable: the frame before the first response has no stamp, and the header
+   *  says so rather than stamping a fixture's date on a page that has fetched
+   *  nothing (the 2026-12-27 defect, in its smallest form). */
+  resp: Envelope<ClientAddressView> | null;
   onPatch: (p: Partial<UrlState>) => void;
 }): ReactElement {
   return (
@@ -244,11 +259,15 @@ function PageHeader({
         {/* The exact nav label, which `routes.ts:275`'s `title` is and
             `routes.test.tsx:51-68`'s `R10_3_TITLES` asserts. */}
         <h1 className="page-title">Client Addresses</h1>
-        <p className="page-meta" title={`${resp.meta.generatedAt} UTC`}>
-          {/* R10.21: the payload's own `meta.generatedAt`, in the local zone,
-              labelled, with the absolute UTC on hover. */}
-          Data as of {formatTimestamp(resp.meta.generatedAt)}
-        </p>
+        {resp === null ? (
+          <p className="page-meta">No payload has been fetched for this cluster yet.</p>
+        ) : (
+          <p className="page-meta" title={`${resp.meta.generatedAt} UTC`}>
+            {/* R10.21: the payload's own `meta.generatedAt`, in the local zone,
+                labelled, with the absolute UTC on hover. */}
+            Data as of {formatTimestamp(resp.meta.generatedAt)}
+          </p>
+        )}
       </div>
       <div className="page-actions">
         <label className="field">

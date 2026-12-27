@@ -77,6 +77,7 @@ import type { Phase } from "../state/useFleet";
 import { clusterPairFrom } from "../components/RollupTable";
 import { AlertStateChip, type AlertState } from "../components/StatusGlyph";
 import {
+  RefreshErrorBanner,
   StatePanel,
   copyFor,
   type FetchPhase,
@@ -455,16 +456,21 @@ export function AlertsPage(props: AlertsPageProps): ReactElement {
   const cluster = useMemo(() => clusterPairFrom(state), [state]);
   const { state: data, refresh } = useAlertsFetch(props.cfg, cluster);
 
-  // The prop wins over the fetched payload so R16.7's suite renders a named
-  // fixture without a fetch; before the first response lands, the derived fixture
-  // is what is on screen. Plain consts, above the early return.
-  const resp: AlertsResponse = props.fixtureOverride ?? data.alerts ?? FIXTURE_ALERTS;
+  // Three states, and they are distinguishable on screen (2026-12-27): the
+  // caller's pin (`fixtureOverride`, the R16.7 suite's seam), the hook's
+  // payload — `null` until the fetch lands, *or failed*, and the two are told
+  // apart by `phase` and `error` — and nothing. The page used to render
+  // `?? FIXTURE_ALERTS` for both null cases, which made a failed fetch and an
+  // in-flight fetch both look like live data; `Fleet.tsx:47-49` is the shape
+  // this follows. Plain consts, above the early return.
+  const resp: AlertsResponse | null =
+    props.fixtureOverride ?? (props.cfg.source === "fixture" ? data.alerts : null);
   const phase: FetchPhase = props.fixtureOverride !== undefined ? "ready" : data.phase;
 
   // R10.25's keyboard layer: the row track is the rule list. `Enter` has nothing
   // to open — an alert row has no detail route — and there is no time range to
   // cycle, so only `rows` is passed.
-  const kb = useKeyboardShortcuts({ rows: resp.alerts.map((alert) => alert.rule) });
+  const kb = useKeyboardShortcuts({ rows: (resp?.alerts ?? []).map((alert) => alert.rule) });
 
   // Every hook is above this line; `clusterPairFrom` can return `null` and the
   // early return has to come after them.
@@ -481,6 +487,9 @@ export function AlertsPage(props: AlertsPageProps): ReactElement {
   // every state but `partial`, and for `partial` without a source the fixed copy
   // is what renders).
   const bannerCopy = copyFor(panel, undefined, ALERTS_COPY, ALERT_NOUN);
+  // R10.22's hold-previous arm: a *refresh* that failed keeps the last good
+  // frame and says so in a banner.
+  const refreshFailed = phase === "error" && resp !== null;
 
   if (panel === "unavailable") {
     return (
@@ -509,6 +518,8 @@ export function AlertsPage(props: AlertsPageProps): ReactElement {
     <div className="page" data-page="alerts">
       <PageHeader state={state} />
 
+      {refreshFailed && data.error !== null && <RefreshErrorBanner error={data.error} />}
+
       {bannerCopy !== null && (
         <div className="banner" role="status">
           <strong>{bannerCopy.title}</strong>
@@ -516,7 +527,7 @@ export function AlertsPage(props: AlertsPageProps): ReactElement {
         </div>
       )}
 
-      <AlertTable alerts={resp.alerts} cursor={kb.cursor} />
+      <AlertTable alerts={resp === null ? [] : resp.alerts} cursor={kb.cursor} />
 
       {kb.helpOpen && <ShortcutHelp onClose={() => kb.setHelpOpen(false)} />}
     </div>

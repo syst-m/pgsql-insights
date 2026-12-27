@@ -64,7 +64,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } 
 
 import { fetchDatabases, type ClientConfig, type DatabasesParams } from "../api/client";
 import { DATABASE_NOUN } from "../api/envelope";
-import { FIXTURE_DATABASES } from "../api/fixtures";
 import type { DatabaseView, Envelope } from "../api/types";
 import { buildPath, type PageProps } from "../routes";
 import { TIME_RANGES, type TimeRange, type UrlState } from "../state/urlState";
@@ -75,6 +74,7 @@ import { ShortcutHelp, useKeyboardShortcuts } from "../components/KeyboardShortc
 import { ExtensionNotInstalled } from "../components/ExtensionNotInstalled";
 import {
   DATABASES_COPY,
+  RefreshErrorBanner,
   StatePanel,
   copyFor,
   deriveDatabasesPanelState,
@@ -107,7 +107,7 @@ export type DatabasesPageProps = PageProps<Envelope<DatabaseView>> & {
    *  computed from the query store, which is what `pg_stat_statements` feeds, so
    *  an empty set is ambiguous in the same way the tags page's is; the envelope
    *  does not carry the answer, so it is a prop here exactly as it is one on
-   *  `Queries.tsx:57` and `Tags.tsx:177`, with the same default of *unknown*. */
+   *  `Queries.tsx:57` and `Tags.tsx:183`, with the same default of *unknown*. */
   extensionInstalled?: boolean;
 };
 
@@ -122,19 +122,23 @@ export function DatabasesPage(props: DatabasesPageProps): ReactElement {
   const params = useMemo(() => databasesParamsFrom(state), [state]);
   const { state: data, refresh } = useDatabasesFetch(props.cfg, params);
 
-  // The prop still wins over the fetched payload, so the visual suite renders a
-  // named fixture without a fetch; before the first response lands the contract
-  // fixture is what is on screen, as on every other page. Plain consts, not
-  // hooks, and above the early return with everything else that is not one —
-  // the rule `ActiveQueries.tsx:164-169` states.
-  const resp: Envelope<DatabaseView> = props.fixtureOverride ?? data.databases ?? FIXTURE_DATABASES;
+  // Three states, and they are distinguishable on screen (2026-12-27): the
+  // caller's pin (`fixtureOverride`, the R16.7 suite's seam), the hook's
+  // payload — `null` until the fetch lands, *or failed*, and the two are told
+  // apart by `phase` and `error` — and nothing. The page used to render
+  // `?? FIXTURE_DATABASES` for both null cases, which made a failed fetch and
+  // an in-flight fetch both look like live data; `Fleet.tsx:47-49` is the shape
+  // this follows. Plain consts, not hooks, and above the early return with
+  // everything else that is not one — the rule `ActiveQueries.tsx:164-169` states.
+  const resp: Envelope<DatabaseView> | null =
+    props.fixtureOverride ?? (props.cfg.source === "fixture" ? data.databases : null);
   const phase: FetchPhase = props.fixtureOverride !== undefined ? "ready" : data.phase;
 
   // R10.25's keyboard layer. The rollup has one row per database, so the row
   // track is the payload itself. `Enter` has nothing to open — a rollup row is
   // an aggregate with no detail route — so the hook no-ops it.
   const kb = useKeyboardShortcuts({
-    rows: resp.data.map((r) => r.database),
+    rows: (resp?.data ?? []).map((r) => r.database),
     timeRanges: TIME_RANGES,
     timeRange: state.range,
     onTimeRangeChange: (range) => props.onPatch({ range }),
@@ -154,7 +158,13 @@ export function DatabasesPage(props: DatabasesPageProps): ReactElement {
   // R10.22's wording is composed from the payload rather than written here: the
   // rollup that served 5 of the 6 databases has to name the sixth, which is what
   // `copyFor`'s `source` argument does and a fixed sentence cannot.
-  const bannerCopy = copyFor(panel, { meta: resp.meta, data: resp.data }, DATABASES_COPY, DATABASE_NOUN);
+  const bannerCopy =
+    panel === "partial" && resp !== null
+      ? copyFor(panel, { meta: resp.meta, data: resp.data }, DATABASES_COPY, DATABASE_NOUN)
+      : copyFor(panel, undefined, DATABASES_COPY, DATABASE_NOUN);
+  // R10.22's hold-previous arm: a *refresh* that failed keeps the last good
+  // frame and says so in a banner.
+  const refreshFailed = phase === "error" && resp !== null;
 
   // R10.27's first-class screen, then R10.12's named states, then the table —
   // the same order `Tags.tsx:250-276` uses, and for the same stated reason: the
@@ -187,6 +197,8 @@ export function DatabasesPage(props: DatabasesPageProps): ReactElement {
     <div className="page" data-page="databases">
       <PageHeader state={state} resp={resp} onPatch={props.onPatch} />
 
+      {refreshFailed && data.error !== null && <RefreshErrorBanner error={data.error} />}
+
       {bannerCopy !== null && (
         <div className="banner" role="status">
           <strong>{bannerCopy.title}</strong>
@@ -198,7 +210,7 @@ export function DatabasesPage(props: DatabasesPageProps): ReactElement {
         subject="databases"
         title="Databases"
         noun={DATABASE_NOUN}
-        rows={resp.data}
+        rows={resp === null ? [] : resp.data}
         allColumns={DATABASE_COLUMNS}
         cellFor={cell}
         rowKey={(row) => row.database}
@@ -226,7 +238,10 @@ function PageHeader({
   onPatch,
 }: {
   state: UrlState;
-  resp: Envelope<DatabaseView>;
+  /** Nullable: the frame before the first response has no stamp, and the header
+   *  says so rather than stamping a fixture's date on a page that has fetched
+   *  nothing (the 2026-12-27 defect, in its smallest form). */
+  resp: Envelope<DatabaseView> | null;
   onPatch: (p: Partial<UrlState>) => void;
 }): ReactElement {
   return (
@@ -250,11 +265,15 @@ function PageHeader({
         {/* The exact nav label, which `routes.ts:242`'s `title` is and
             `routes.test.tsx:51-68`'s `R10_3_TITLES` asserts. */}
         <h1 className="page-title">Databases</h1>
-        <p className="page-meta" title={`${resp.meta.generatedAt} UTC`}>
-          {/* R10.21: the stamp is the payload's own `meta.generatedAt`, rendered
-              in the local zone and labelled, with the absolute UTC on hover. */}
-          Data as of {formatTimestamp(resp.meta.generatedAt)}
-        </p>
+        {resp === null ? (
+          <p className="page-meta">No payload has been fetched for this cluster yet.</p>
+        ) : (
+          <p className="page-meta" title={`${resp.meta.generatedAt} UTC`}>
+            {/* R10.21: the stamp is the payload's own `meta.generatedAt`, rendered
+                in the local zone and labelled, with the absolute UTC on hover. */}
+            Data as of {formatTimestamp(resp.meta.generatedAt)}
+          </p>
+        )}
       </div>
       <div className="page-actions">
         <label className="field">
@@ -298,7 +317,7 @@ export function cell(row: DatabaseView, key: string): ReactElement | string {
 /** URL state → the params `fetchDatabases` takes.
  *
  *  `null` when the URL names no cluster or a malformed pair — the rule
- *  `clusterPairFrom` carries and the reason `Tags.tsx:565-574` gives for it:
+ *  `clusterPairFrom` carries and the reason `Tags.tsx:590-599` gives for it:
  *  this route is `scope: "cluster"` (`routes.ts:241`) and `DatabasesParams`
  *  takes a pair, so there is no fleet-wide form of this page to fall back to.
  *
@@ -342,7 +361,7 @@ export interface UseDatabases {
 
 /** The subject a `DatabasesParams` names: the cluster pair, and nothing else.
  *
- *  `tagsKey` (`Tags.tsx:646`) in another vocabulary — the pair, not the window —
+ *  `tagsKey` (`Tags.tsx:671`) in another vocabulary — the pair, not the window —
  *  because the window is a query parameter and the subject is the cluster:
  *  changing the range refetches the same cluster, and the rows that belong to
  *  that cluster are the ones worth holding while the new frame is in flight.

@@ -22,7 +22,7 @@
  * only `ready` would show the crash loop as a healthy pod.
  */
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { ClusterDetailPage, seriesForCluster, type ClusterDetailPageProps } from "./ClusterDetail";
@@ -383,17 +383,30 @@ describe("ClusterDetail query-series wiring", () => {
     expect(seriesForCluster(REV_PROXY, FIXTURE_QUERY_SERIES.data)).toEqual([]);
   });
 
-  it("plots the fixture's buckets for the cluster that has them", () => {
+  it("plots the batch's buckets for the cluster that has them", async () => {
     // The plotted half of the R10.5 split; the empty half is the Overview test
-    // above. The fixture's two open-webui fingerprints share 09:11 and one of
+    // above. The batch's two open-webui fingerprints share 09:11 and one of
     // them owns 09:12, so the two buckets come from the fold, not from a
     // literal here.
-    const { container } = renderDetail("open-webui/open-webui-pg");
+    //
+    // 2026-12-27: the batch is handed over as a prop and the page waits for it.
+    // The old version rendered `?? FIXTURE_QUERY_SERIES.data` synchronously, so
+    // a test could omit the prop and watch the fixture plot; the page no longer
+    // does that (a failed fetch used to plot the fixture's series as if it were
+    // live data), and the prop is the seam the hook fills — this test drives
+    // the same seam the page's own fetcher fills.
+    const mixed = [
+      batch("open-webui", "open-webui-pg", "b".repeat(64)),
+      batch("open-webui", "open-webui-pg", "d".repeat(64)),
+    ];
+    const { container } = renderDetail("open-webui/open-webui-pg", {}, { querySeries: mixed });
+    await waitFor(() =>
+      expect(container.querySelector("section.card[aria-labelledby='qla-title'] svg")).not.toBeNull(),
+    );
     const card = container.querySelector("section.card[aria-labelledby='qla-title']");
     expect(card?.querySelector("p.chart-empty")).toBeNull();
-    expect(card?.querySelector("svg")).not.toBeNull();
     // R10.19's legend drops the `· n/a` the moment the IO band has a value. The
-    // fixture's io values are real, so this is the pair's other side — the
+    // batch's io values are real, so this is the pair's other side — the
     // Overview test asserts the `n/a`, this one asserts its absence.
     const legend = card?.querySelector(".qla-legend")?.textContent ?? "";
     expect(legend).toContain("IO time");

@@ -58,7 +58,7 @@
 import { useMemo } from "react";
 
 import type { FleetRow, PoolerView, QuerySeries, ServiceView } from "../api/types";
-import { FIXTURE_CLUSTERS, FIXTURE_QUERY_SERIES } from "../api/fixtures";
+import { FIXTURE_CLUSTERS } from "../api/fixtures";
 import type { ClusterTab, UrlState } from "../state/urlState";
 import { listParamsFrom, useQueries } from "../state/useQueries";
 import { seriesParamsFor, useQuerySeries } from "../state/useQuerySeries";
@@ -139,7 +139,14 @@ export function ClusterDetailPage(props: ClusterDetailPageProps) {
       cluster={cluster}
       state={props.state}
       onPatch={props.onPatch}
-      querySeries={props.querySeries ?? series.series?.data ?? FIXTURE_QUERY_SERIES.data}
+      /* Three states, and they are distinguishable on screen (2026-12-27): the
+         caller's batch, the hook's — `null` until the fetch lands, *or failed*,
+         told apart by `phase` and `error` — and nothing. The old
+         `?? FIXTURE_QUERY_SERIES.data` filled both nulls with the fixture's
+         series, which made a failed fetch and an in-flight fetch both plot
+         invented data; the empty array is the honest frame, and `QueryLoadArea`
+         already renders R10.13's sentence for it. */
+      querySeries={props.querySeries ?? series.series?.data ?? []}
     />
   );
 }

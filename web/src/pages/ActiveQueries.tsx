@@ -69,7 +69,6 @@ import { useCallback, useMemo, useState, type ReactElement } from "react";
 
 import { terminateSession } from "../api/client";
 import { SESSION_NOUN } from "../api/envelope";
-import { FIXTURE_ACTIVE_QUERIES } from "../api/fixtures";
 import type {
   ActiveQueriesResponse,
   BlockingChainView,
@@ -83,6 +82,7 @@ import { ShortcutHelp, useKeyboardShortcuts } from "../components/KeyboardShortc
 import { DensityToggle, ROW_HEIGHT, useVirtualWindow, type Density } from "../components/VirtualList";
 import {
   ACTIVE_COPY,
+  RefreshErrorBanner,
   StatePanel,
   copyFor,
   deriveActivePanelState,
@@ -150,14 +150,19 @@ export function ActiveQueriesPage(props: ActiveQueriesPageProps): ReactElement {
   const { state, onPatch } = props;
 
   // `Fleet.tsx:47-49` verbatim in shape, for the reason every page repeats it:
-  // the page calls the hook, the prop still wins, and the contract fixture is
-  // what is on screen before the first response lands. `params` is memoised
-  // because `useActiveQueries.ts` puts it in `load`'s dep list — a fresh object
-  // every render is a refetch every render, and since `load` calls `setState`
-  // that is a render loop, not merely an extra request.
+  // the page calls the hook, the prop still wins, and *nothing* is on screen
+  // before the first response lands. The page used to render
+  // `?? FIXTURE_ACTIVE_QUERIES` when `data.active` was null, which made a
+  // failed fetch and an in-flight fetch both look like live data (the
+  // 2026-12-27 defect); the three states — pin, payload, nothing — are now
+  // distinguishable, `phase` and `error` telling the two null cases apart.
+  // `params` is memoised because `useActiveQueries.ts` puts it in `load`'s dep
+  // list — a fresh object every render is a refetch every render, and since
+  // `load` calls `setState` that is a render loop, not merely an extra request.
   const params = useMemo(() => activeParamsFrom(state), [state]);
   const { state: data, refresh } = useActiveQueries(props.cfg, params, POLL_MS);
-  const resp: ActiveQueriesResponse = props.fixtureOverride ?? data.active ?? FIXTURE_ACTIVE_QUERIES;
+  const resp: ActiveQueriesResponse | null =
+    props.fixtureOverride ?? (props.cfg.source === "fixture" ? data.active : null);
   const phase: FetchPhase = props.fixtureOverride !== undefined ? "ready" : data.phase;
   const columns = useColumnVisibility({ viewId: "active-queries", columns: ACTIVE_COLUMNS });
 
@@ -205,7 +210,7 @@ export function ActiveQueriesPage(props: ActiveQueriesPageProps): ReactElement {
     [onPatch],
   );
   const win = useVirtualWindow({
-    count: resp.data.length,
+    count: resp?.data.length ?? 0,
     rowHeight: ROW_HEIGHT[density],
     viewportHeight: VIEWPORT_HEIGHT,
     scrollTop,
@@ -221,9 +226,9 @@ export function ActiveQueriesPage(props: ActiveQueriesPageProps): ReactElement {
   // is running now". `Esc` closes the row's R4.5 confirmation, which is this
   // page's only overlay.
   const kb = useKeyboardShortcuts({
-    rows: resp.data.map((r) => String(r.pid)),
+    rows: (resp?.data ?? []).map((r) => String(r.pid)),
     onOpen: (rowId) => {
-      const row = resp.data.find((r) => String(r.pid) === rowId);
+      const row = (resp?.data ?? []).find((r) => String(r.pid) === rowId);
       if (row?.fingerprint !== undefined) openFingerprint(row.fingerprint);
     },
     onClose: () => setConfirmPid(null),
@@ -241,7 +246,13 @@ export function ActiveQueriesPage(props: ActiveQueriesPageProps): ReactElement {
   // R10.22's wording is composed from the payload rather than written here: the
   // read that served 47 of 51 sessions has to name the four, which is what
   // `copyFor`'s `source` argument does and a fixed sentence cannot.
-  const bannerCopy = copyFor(panel, { meta: resp.meta, data: resp.data }, ACTIVE_COPY, SESSION_NOUN);
+  const bannerCopy =
+    panel === "partial" && resp !== null
+      ? copyFor(panel, { meta: resp.meta, data: resp.data }, ACTIVE_COPY, SESSION_NOUN)
+      : copyFor(panel, undefined, ACTIVE_COPY, SESSION_NOUN);
+  // R10.22's hold-previous arm: a *refresh* that failed keeps the last good
+  // frame and says so in a banner.
+  const refreshFailed = phase === "error" && resp !== null;
 
   /** R4.5's action, fired. Both arms of `terminateSession` are called the same
    *  way: the fixture arm resolves with its own payload after `delay(cfg)`, the
@@ -289,6 +300,8 @@ export function ActiveQueriesPage(props: ActiveQueriesPageProps): ReactElement {
     <div className="page" data-page="active">
       <PageHeader state={state} resp={resp} />
 
+      {refreshFailed && data.error !== null && <RefreshErrorBanner error={data.error} />}
+
       <Scorecard resp={resp} />
 
       {bannerCopy !== null && (
@@ -309,7 +322,7 @@ export function ActiveQueriesPage(props: ActiveQueriesPageProps): ReactElement {
         <div className="card-head">
           <h2 className="card-title">Active queries</h2>
           <div className="card-actions">
-            <span className="card-meta num">{resp.data.length} sessions</span>
+            <span className="card-meta num">{resp === null ? 0 : resp.data.length} sessions</span>
             <DensityToggle density={density} onChange={setDensity} />
             <ColumnMenu columns={ACTIVE_COLUMNS} visible={columns.visible} onChange={columns.setVisible} />
           </div>
@@ -350,13 +363,13 @@ export function ActiveQueriesPage(props: ActiveQueriesPageProps): ReactElement {
                   <td colSpan={columns.visible.length + 1} style={{ height: win.padTop, padding: 0 }} />
                 </tr>
               )}
-              {resp.data.slice(win.start, win.end).map((row) => (
+              {(resp?.data ?? []).slice(win.start, win.end).map((row) => (
                 <SessionRow
                   key={row.pid}
                   row={row}
                   cursor={kb.cursor === String(row.pid)}
                   columns={columns.visible}
-                  chain={chainFor(resp.blockingChains, row.pid)}
+                  chain={chainFor(resp?.blockingChains ?? [], row.pid)}
                   confirming={confirmPid === row.pid}
                   terminating={pendingPid === row.pid}
                   onConfirm={() => setConfirmPid(row.pid)}
@@ -391,7 +404,7 @@ export function ActiveQueriesPage(props: ActiveQueriesPageProps): ReactElement {
  *  (`client.ts:663`'s two required params), because `pg_stat_activity`
  *  answers "what is running now" — a window is R10.15's question about the
  *  query store, not this route's. */
-function PageHeader({ state, resp }: { state: PageProps["state"]; resp: ActiveQueriesResponse }) {
+function PageHeader({ state, resp }: { state: PageProps["state"]; resp: ActiveQueriesResponse | null }) {
   return (
     <header className="page-head">
       <div>
@@ -411,16 +424,27 @@ function PageHeader({ state, resp }: { state: PageProps["state"]; resp: ActiveQu
           <span>Active Queries</span>
         </p>
         <h1 className="page-title">Active Queries</h1>
-        <p className="page-meta" title={`${resp.meta.generatedAt} UTC`}>
-          {/* R10.21: the stamp is the payload's own `meta.generatedAt`, rendered
-              in the local zone and labelled, with the absolute UTC on hover. */}
-          Data as of {formatTimestamp(resp.meta.generatedAt)}
-          {/* R10.8's indicator, from the same constant the hook polls at. */}
-          <span className="refresh-indicator" data-poll-ms={POLL_MS}>
-            {" · refreshes every "}
-            {Math.round(POLL_MS / 1000)} s
-          </span>
-        </p>
+        {resp === null ? (
+          <p className="page-meta">
+            No payload has been fetched for this cluster yet.
+            {/* R10.8's indicator, from the same constant the hook polls at. */}
+            <span className="refresh-indicator" data-poll-ms={POLL_MS}>
+              {" · refreshes every "}
+              {Math.round(POLL_MS / 1000)} s
+            </span>
+          </p>
+        ) : (
+          <p className="page-meta" title={`${resp.meta.generatedAt} UTC`}>
+            {/* R10.21: the stamp is the payload's own `meta.generatedAt`, rendered
+                in the local zone and labelled, with the absolute UTC on hover. */}
+            Data as of {formatTimestamp(resp.meta.generatedAt)}
+            {/* R10.8's indicator, from the same constant the hook polls at. */}
+            <span className="refresh-indicator" data-poll-ms={POLL_MS}>
+              {" · refreshes every "}
+              {Math.round(POLL_MS / 1000)} s
+            </span>
+          </p>
+        )}
       </div>
     </header>
   );
@@ -442,7 +466,20 @@ function PageHeader({ state, resp }: { state: PageProps["state"]; resp: ActiveQu
  *  transaction* are different problems, and the fixture's third row — idle in
  *  transaction, holding a transaction open for 964 s while its last query took
  *  4.2 s — is the case where collapsing them loses the finding entirely. */
-function Scorecard({ resp }: { resp: ActiveQueriesResponse }) {
+function Scorecard({ resp }: { resp: ActiveQueriesResponse | null }) {
+  if (resp === null) {
+    // The frame before the first response: the card exists (R4.1's layout is
+    // stable across loads) but carries no numbers, because inventing zeros is
+    // the 2026-12-27 defect wearing a scorecard.
+    return (
+      <section className="card" data-testid="scorecard">
+        <div className="card-head">
+          <h2 className="card-title">Session summary</h2>
+        </div>
+        <p className="card-note">No payload has been fetched for this cluster yet.</p>
+      </section>
+    );
+  }
   const { scorecard } = resp;
   const states = Object.entries(scorecard.byState).sort((a, b) => b[1] - a[1]);
 

@@ -276,25 +276,25 @@ describe("ClientAddressesPage — R10.12's named states", () => {
     expect(container.querySelector('[data-testid="client-addresses-table"]')).toBeNull();
   });
 
-  it("renders the contract fixture while the first fetch is in flight", () => {
-    // `props.fixtureOverride ?? data.clientAddresses ?? FIXTURE_CLIENT_ADDRESSES`:
-    // with no override and a slow client the payload on screen is the contract
-    // fixture, so the page never blanks mid-fetch.
+  it("shows the loading panel while the first fetch is in flight, not the fixture", () => {
+    // The 2026-12-27 fix: the pre-response frame is R10.12's loading panel.
+    // The page used to render `?? FIXTURE_CLIENT_ADDRESSES` here, so an
+    // in-flight fetch drew the fixture's three rows under a stamp that read as
+    // live data.
     const { container } = renderPage({
       fixtureOverride: undefined,
       cfg: { ...CFG, delayMs: 60_000 },
     });
-    expect(container.querySelector('[data-testid="client-addresses-table"]')).not.toBeNull();
-    expect(container.querySelectorAll("tbody tr[data-rollup-row]")).toHaveLength(3);
+    expect(container.querySelector('.state-panel[data-state="loading"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="client-addresses-table"]')).toBeNull();
+    expect(container.querySelector("p.page-meta")?.textContent).toContain(
+      "No payload has been fetched",
+    );
   });
 
-  it("shows the fixture under the partial copy when the first fetch fails", async () => {
-    // `deriveClientAddressesPanelState:451`'s `phase === "error"` arm returns
-    // `"error"` only when the payload is `null`, and the page's
-    // `?? FIXTURE_CLIENT_ADDRESSES` fallback means it never is — so a failed
-    // fetch renders the fixture rows under the partial copy. Same shape as
-    // `Databases.test.tsx`'s equivalent test, and the reason it asserts the
-    // banner rather than an error panel.
+  it("shows the error panel when the first fetch fails on the http arm", async () => {
+    // The other half of the same fix: a failed first fetch has no payload to
+    // hold, so the error panel is now reachable — with the hook's message in it.
     const real = globalThis.fetch;
     globalThis.fetch = () =>
       Promise.reject(new Error("GET /api/v1/insights/client-addresses: 500"));
@@ -303,13 +303,14 @@ describe("ClientAddressesPage — R10.12's named states", () => {
         fixtureOverride: undefined,
         cfg: { source: "http", apiBase: "", fixture: "fleet", delayMs: 0 },
       });
-      const banner = await waitFor(() => {
-        const found = container.querySelector(".banner");
+      const panel = await waitFor(() => {
+        const found = container.querySelector('.state-panel[data-state="error"]');
         expect(found).not.toBeNull();
         return found!;
       });
-      expect(banner.textContent).toContain("Partial results");
-      expect(container.querySelectorAll("tbody tr[data-rollup-row]")).toHaveLength(3);
+      expect(panel.textContent).toContain("Could not load the client addresses");
+      expect(panel.textContent).toContain("GET /api/v1/insights/client-addresses: 500");
+      expect(container.querySelector('[data-testid="client-addresses-table"]')).toBeNull();
     } finally {
       globalThis.fetch = real;
     }

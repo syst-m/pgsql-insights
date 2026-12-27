@@ -76,7 +76,6 @@
 import { useCallback, useMemo, useState } from "react";
 
 import { QUERY_NOUN } from "../api/envelope";
-import { FIXTURE_QUERIES } from "../api/fixtures";
 import type { QueryResponse, QuerySeries, QuerySeriesEnvelope, QueryView } from "../api/types";
 import { buildPath, type PageProps } from "../routes";
 import { TIME_RANGES, rangeSeconds, type SortDir, type SortKey, type TimeRange, type UrlState } from "../state/urlState";
@@ -106,6 +105,7 @@ import {
 import { DensityToggle, type Density } from "../components/VirtualList";
 import {
   QUERY_COPY,
+  RefreshErrorBanner,
   StatePanel,
   copyFor,
   deriveQueryPanelState,
@@ -343,21 +343,29 @@ export function seriesByFingerprint(
 export function QueriesPage(props: QueriesPageProps) {
   const { state, onPatch } = props;
 
-  // The swap the previous comment on these lines documented for three rounds,
-  // and it is `Fleet.tsx:47-49` verbatim in shape: the page calls the hook, the
-  // prop still wins, and the contract fixture is what's on screen before the
-  // first response lands. `listParams` is memoised because
-  // `useQueries.ts:22-28` makes params identity load identity — "a caller that
-  // builds a fresh object every render refetches every render", and since `load`
-  // calls `setState` that is a render loop rather than merely an extra request.
+  // Three states, and they are distinguishable on screen (2026-12-27): the
+  // caller's pin (`fixtureOverride`, the R16.7 suite's seam), the hook's
+  // payload — `null` until the fetch lands, *or failed*, and the two are told
+  // apart by `phase` and `error` — and nothing. The page used to render
+  // `?? FIXTURE_QUERIES` for both null cases, which is how a broken collector
+  // read as live data for five weeks: `testdata/api/*.json`'s invented clusters
+  // rendered under a "Data as of" stamp indistinguishable from a real answer.
+  // `Fleet.tsx:47-49` is the shape this follows. `listParams` is memoised
+  // because `useQueries.ts:22-28` makes params identity load identity — "a
+  // caller that builds a fresh object every render refetches every render",
+  // and since `load` calls `setState` that is a render loop rather than merely
+  // an extra request.
   const listParams = useMemo(() => listParamsFrom(state), [state]);
   const { state: data, refresh } = useQueries(props.cfg, listParams);
-  const resp: QueryResponse =
-    props.fixtureOverride ?? data.queries ?? FIXTURE_QUERIES;
+  const resp: QueryResponse | null =
+    props.fixtureOverride ?? (props.cfg.source === "fixture" ? data.queries : null);
   // The phase the comment above this one insisted on having as a parameter
   // instead of an implicit: with a prop the page is showing a named fixture, so
   // it is `ready` whatever the fetch is doing; without one it is the hook's.
   const phase: FetchPhase = props.fixtureOverride !== undefined ? "ready" : data.phase;
+  // R10.22's hold-previous arm: a *refresh* that failed keeps the last good
+  // frame and says so in a banner.
+  const refreshFailed = phase === "error" && resp !== null;
 
   const patch = useCallback(
     (p: QueryUrlPatch) => onPatch(p as Partial<UrlState>),
@@ -368,12 +376,16 @@ export function QueriesPage(props: QueriesPageProps) {
   // order — the same precedence `resp` itself uses two lines above, and for the
   // same reason: a named fixture has to be able to say something the live
   // response does not. `state` joins the deps because the derived half reads it.
+  // `resp` is nullable now, and `resolveExtensionInstalled` takes a payload:
+  // with no payload the presence fact is unknown, which is the prop's own
+  // default reading.
   const panel = useMemo(
     () =>
       deriveQueryPanelState({
         phase,
         queries: resp,
-        extensionInstalled: props.extensionInstalled ?? resolveExtensionInstalled(resp, state),
+        extensionInstalled:
+          props.extensionInstalled ?? (resp === null ? undefined : resolveExtensionInstalled(resp, state)),
       }),
     [phase, resp, props.extensionInstalled, state],
   );
@@ -383,8 +395,11 @@ export function QueriesPage(props: QueriesPageProps) {
     () => ({ q: state.q, database: currentDatabase(state) }),
     [state],
   );
-  const rows = useMemo(() => filterQueries(resp.queries, filters), [resp.queries, filters]);
-  const databases = useMemo(() => databaseOptions(resp.queries), [resp.queries]);
+  const rows = useMemo(
+    () => filterQueries(resp?.queries ?? [], filters),
+    [resp?.queries, filters],
+  );
+  const databases = useMemo(() => databaseOptions(resp?.queries ?? []), [resp?.queries]);
 
   // R8.11's batch for the sparkline column: every fingerprint in the served
   // payload, in one call (`client.ts:501-502`'s batch-of-N). It is fed from
@@ -396,8 +411,8 @@ export function QueriesPage(props: QueriesPageProps) {
   // rows; its error is not this page's error state (the rows' own is, via
   // `panel`), and the column degrades to `—`.
   const seriesParams = useMemo(
-    () => seriesParamsFor(resp.queries.map((row) => row.fingerprint), state),
-    [resp.queries, state],
+    () => seriesParamsFor((resp?.queries ?? []).map((row) => row.fingerprint), state),
+    [resp?.queries, state],
   );
   const { state: seriesData } = useQuerySeries(props.cfg, seriesParams);
   const series = useMemo(
@@ -419,9 +434,9 @@ export function QueriesPage(props: QueriesPageProps) {
   // frame. `rangeSeconds` is the preset's duration in the API's unit rather
   // than a sixth copy of the map `Tags.tsx` and `useQueries.ts` each kept.
   const tableWindow = useMemo<TimeWindow>(() => {
-    const end = epochSeconds(resp.meta.generatedAt) ?? 0;
+    const end = (resp === null ? undefined : epochSeconds(resp.meta.generatedAt)) ?? 0;
     return { start: end - rangeSeconds(state.range), end };
-  }, [resp.meta.generatedAt, state.range]);
+  }, [resp?.meta.generatedAt, state.range]);
 
   // The visible columns in the table's own declared order — the order
   // `QUERY_COLUMNS` gives and not the order the menu happens to persist.
@@ -489,7 +504,7 @@ export function QueriesPage(props: QueriesPageProps) {
         {panel === "unavailable" ? (
           <ExtensionNotInstalled cluster={state.cluster} onEnable={NO_ACTION} />
         ) : (
-          <StatePanel state={panel} copy={QUERY_COPY} onAction={refresh} />
+          <StatePanel state={panel} copy={QUERY_COPY} error={data.error ?? undefined} onAction={refresh} />
         )}
       </div>
     );
@@ -498,11 +513,16 @@ export function QueriesPage(props: QueriesPageProps) {
   // The banner half: `partial` only, and from the response rather than from
   // `rows` — a filter is a view over the served set, not a smaller response
   // (the same distinction `Fleet.tsx:68` draws).
-  const bannerCopy = copyFor(panel, { meta: resp.meta, data: resp.queries }, QUERY_COPY, QUERY_NOUN);
+  const bannerCopy =
+    panel === "partial" && resp !== null
+      ? copyFor(panel, { meta: resp.meta, data: resp.queries }, QUERY_COPY, QUERY_NOUN)
+      : copyFor(panel, undefined, QUERY_COPY, QUERY_NOUN);
 
   return (
     <div className="page" data-page="queries">
       <PageHeader state={state} resp={resp} patch={patch} />
+
+      {refreshFailed && data.error !== null && <RefreshErrorBanner error={data.error} />}
 
       {bannerCopy !== null && (
         <div className="banner" role="status">
@@ -561,13 +581,18 @@ function PageHeader({
   patch,
 }: {
   state: UrlState;
-  resp: QueryResponse;
+  /** Nullable: the frame before the first response has no stamp, and the header
+   *  says so rather than stamping a fixture's date on a page that has fetched
+   *  nothing (the 2026-12-27 defect, in its smallest form). */
+  resp: QueryResponse | null;
   patch: (p: QueryUrlPatch) => void;
 }) {
   // `first` was read here before `routeCluster` existed; the helper now derives
   // the same string from the same row, and leaving the local behind is a
-  // `noUnusedLocals` error rather than a judgement call.
-  const cluster = routeCluster(resp, state);
+  // `noUnusedLocals` error rather than a judgement call. With no payload the
+  // rows name no cluster, so the breadcrumb rests on the URL alone.
+  const cluster =
+    resp === null ? (state.cluster ?? "") : routeCluster(resp, state);
 
   return (
     <header className="page-head">
@@ -588,11 +613,15 @@ function PageHeader({
           <span>Queries</span>
         </p>
         <h1 className="page-title">Queries</h1>
-        <p className="page-meta" title={`${resp.meta.generatedAt} UTC`}>
-          {/* R10.21: local zone, zone labelled, absolute UTC on hover. The stamp
-              is the payload's own `meta.generatedAt`, not one the page made up. */}
-          Data as of {formatTimestamp(resp.meta.generatedAt)}
-        </p>
+        {resp === null ? (
+          <p className="page-meta">No payload has been fetched for this cluster yet.</p>
+        ) : (
+          <p className="page-meta" title={`${resp.meta.generatedAt} UTC`}>
+            {/* R10.21: local zone, zone labelled, absolute UTC on hover. The stamp
+                is the payload's own `meta.generatedAt`, not one the page made up. */}
+            Data as of {formatTimestamp(resp.meta.generatedAt)}
+          </p>
+        )}
       </div>
       <div className="page-actions">
         <label className="field">

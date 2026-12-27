@@ -168,7 +168,7 @@ const IMPLEMENTED: ReadonlyArray<{ page: Page; location: string; fixture: unknow
   },
   // R10.3's tags page, mounted by the `component:` flip that followed
   // `0c8f53e`. Its props are `PageProps<Envelope<TagView>>` plus an optional
-  // `extensionInstalled` (`Tags.tsx:177`), whose own docblock documents the
+  // `extensionInstalled` (`Tags.tsx:183`), whose own docblock documents the
   // default as *unknown*, so the entry carries the envelope and leaves the
   // prop unset — the shape every other cluster-scoped entry here uses.
   {

@@ -65,7 +65,6 @@
 
 import { useMemo, useState, type ReactElement } from "react";
 
-import { FIXTURE_QUERY_DETAIL } from "../api/fixtures";
 import type { QueryDetailView, QuerySeries, QuerySeriesPoint } from "../api/types";
 import { buildPath, type PageProps } from "../routes";
 import type { UrlState } from "../state/urlState";
@@ -92,6 +91,39 @@ import {
 import { LatencyHistogram } from "../components/LatencyHistogram";
 import { PlanList } from "../components/PlanList";
 import { RecommendationList } from "../components/RecommendationList";
+import { StatePanel, type FetchPhase, type PanelCopy, type PanelState } from "../components/StatePanel";
+
+/** The pre-response and failed frames' copy, in `StatePanel`'s table shape.
+ *  The page's payload is one fingerprint's detail, so the two states the frame
+ *  can be in are named for it — "Could not load the queries" (the list page's
+ *  wording) would be about a page the reader is not on. The three keys the
+ *  frame can never reach carry the same sentence as `loading`, so the record
+ *  type-checks against `StatePanel`'s without the page inventing states it
+ *  cannot render; the `StatePanel` call below only ever passes `loading` or
+ *  `error`. */
+const QUERY_DETAIL_COPY: Record<Exclude<PanelState, "ready">, PanelCopy> = {
+  loading: {
+    title: "Loading query detail",
+    body: "Reading GET /api/v1/insights/queries/{fingerprint} for the fingerprint this URL names.",
+  },
+  empty: {
+    title: "Loading query detail",
+    body: "Reading GET /api/v1/insights/queries/{fingerprint} for the fingerprint this URL names.",
+  },
+  partial: {
+    title: "Loading query detail",
+    body: "Reading GET /api/v1/insights/queries/{fingerprint} for the fingerprint this URL names.",
+  },
+  unavailable: {
+    title: "Loading query detail",
+    body: "Reading GET /api/v1/insights/queries/{fingerprint} for the fingerprint this URL names.",
+  },
+  error: {
+    title: "Could not load the query detail",
+    body: "GET /api/v1/insights/queries/{fingerprint} did not answer for this fingerprint.",
+    action: "Retry",
+  },
+};
 
 /** Everything the R10.7 route is addressed by, in one shape.
  *
@@ -182,11 +214,14 @@ export function QueryDetailPage(props: QueryDetailPageProps): ReactElement {
   // `?db=`/`?user=`, which `client.ts:430`'s `QueryDetailParams` accepts
   // structurally and the route documents. Importing the hook's version would
   // shadow this exported one and drop the two optionals A3 ruled on.
-  const { state: detail } = useQueryDetail(props.cfg, params);
-  // The payload is the prop when a caller has one, the fetched detail once the
-  // hook has one, the fixture otherwise — `Fleet.tsx:47-49`'s three lines, in the
-  // order the other pages use.
-  const view: QueryDetailView = props.fixtureOverride ?? detail.detail ?? FIXTURE_QUERY_DETAIL;
+  const { state: detail, refresh } = useQueryDetail(props.cfg, params);
+  // Three states, distinguishable on screen (2026-12-27): the caller's pin
+  // (`fixtureOverride`), the hook's payload — `null` until the fetch lands,
+  // *or failed*, told apart by `phase` and `error` — and nothing. The page used
+  // to render `?? FIXTURE_QUERY_DETAIL` for both null cases, so a failed fetch
+  // and an in-flight fetch both drew a header around the fixture's SQL.
+  const view: QueryDetailView | null =
+    props.fixtureOverride ?? (props.cfg.source === "fixture" ? detail.detail : null);
 
   // R8.11's batch of one, for the load chart. Memoised under the same rule as the
   // params above: the fingerprint array is the fetch params' first argument, so
@@ -202,7 +237,7 @@ export function QueryDetailPage(props: QueryDetailPageProps): ReactElement {
   // the envelope — the two differ as soon as the URL and the payload disagree.
   const series =
     props.series ??
-    seriesData.series?.data.find((entry) => entry.fingerprint === view.fingerprint);
+    seriesData.series?.data.find((entry) => entry.fingerprint === (view?.fingerprint ?? params?.fingerprint));
 
   // ── R5.6's load window ────────────────────────────────────────────────────
   //
@@ -242,6 +277,49 @@ export function QueryDetailPage(props: QueryDetailPageProps): ReactElement {
   // null params and never fetches (`useQueryDetail.ts:123-127`), so the page says
   // so instead of drawing a header around the fixture.
   if (params === null) return <NoSuchQuery {...props} />;
+
+  // The frame before the first response, and the frame after a failed one: the
+  // breadcrumb and the fingerprint the URL names are known — the URL is the
+  // request's own key — and everything below them is R10.12's loading or error
+  // panel. There is no fixture header to draw around any more: the page used to
+  // render `FIXTURE_QUERY_DETAIL`'s SQL under this URL's breadcrumb, which is
+  // the 2026-12-27 defect in its most literal form (a page titled with a query
+  // that was never fetched).
+  if (view === null) {
+    const phase: FetchPhase = props.fixtureOverride !== undefined ? "ready" : detail.phase;
+    return (
+      <div className="page" data-page="query-detail" data-fingerprint={params.fingerprint}>
+        <header className="page-head">
+          <div>
+            <p className="breadcrumb">
+              <a className="cluster-link" href="/">
+                Fleet
+              </a>
+              <span aria-hidden> / </span>
+              <a className="cluster-link" href={buildPath("cluster", state.cluster ?? "", null)}>
+                {state.cluster ?? ""}
+              </a>
+              <span aria-hidden> / </span>
+              <a className="cluster-link" href={buildPath("queries", state.cluster ?? "", null)}>
+                Queries
+              </a>
+              <span aria-hidden> / </span>
+              <span>Query Detail</span>
+            </p>
+            <h1 className="page-title mono" title={params.fingerprint}>
+              {params.fingerprint}
+            </h1>
+          </div>
+        </header>
+        <StatePanel
+          state={phase === "error" ? "error" : "loading"}
+          error={detail.error ?? undefined}
+          onAction={refresh}
+          copy={QUERY_DETAIL_COPY}
+        />
+      </div>
+    );
+  }
 
   // R10.24's trail is literally "Fleet → Cluster → Query Detail". The Queries
   // list sits between the cluster and the detail — it is the page that links here

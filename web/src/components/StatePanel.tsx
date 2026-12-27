@@ -971,6 +971,30 @@ export interface StatePanelProps {
   copy?: Record<Exclude<PanelState, "ready">, PanelCopy>;
 }
 
+/** R10.22's refresh-failure banner: the frame on screen is the last good one,
+ *  and the fetch that just failed says so beside it.
+ *
+ *  The companion to `StatePanel`'s error arm, for the half of the rule a
+ *  first-load error panel cannot carry: a *refresh* that fails must not blank a
+ *  page that still has a good frame, but silently keeping the stale frame is
+ *  how a broken collector reads as live data (2026-12-27: the UI served
+ *  `testdata/api/*.json` bytes for weeks while the UI's own error state was
+ *  unreachable). The page decides between the two with the R10.22 pair the
+ *  hooks already expose — `phase === "error" && <last good payload>` is this
+ *  banner; `phase === "error"` with no payload is `StatePanel`'s error arm.
+ *
+ *  `role="alert"` and a `data-testid`, because this is the one banner whose
+ *  absence is a bug a reader cannot see: it is additive over the content, so a
+ *  screenshot diff would not catch it and only a test asserts it. */
+export function RefreshErrorBanner({ error }: { error: string }) {
+  return (
+    <div className="banner critical" role="alert" data-testid="refresh-error">
+      <strong>Refresh failed — showing the last good data</strong>
+      <span>{error}</span>
+    </div>
+  );
+}
+
 /** The full-panel variant (empty / loading / error). Partial and unavailable
  *  render as a banner over real content instead — see FleetPage. */
 export function StatePanel({ state, error, onAction, copy: copyTable }: StatePanelProps) {

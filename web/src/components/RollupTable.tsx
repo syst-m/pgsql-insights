@@ -67,7 +67,7 @@ import { ColumnMenu, useColumnVisibility, type ColumnDef } from "./ColumnMenu";
 import { DensityToggle, ROW_HEIGHT, useVirtualWindow, type Density } from "./VirtualList";
 
 /** Height of the table's scroll viewport, in px. The same number
- *  `pages/Tags.tsx:125` and `components/QueryTable.tsx:326` use, for the reason
+ *  `pages/Tags.tsx:132` and `components/QueryTable.tsx:326` use, for the reason
  *  `components/VirtualList.tsx:162-165` gives: a ResizeObserver's first frame is
  *  0, and the app's windowed tables all window against one height rather than
  *  against a measurement that has not happened yet. */

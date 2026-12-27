@@ -248,17 +248,19 @@ describe("DatabasesPage — R10.12's named states", () => {
     expect(container.querySelector('[data-testid="databases-table"]')).toBeNull();
   });
 
-  it("renders the contract fixture while the first fetch is in flight", () => {
-    // `props.fixtureOverride ?? data.databases ?? FIXTURE_DATABASES`
-    // (`Databases.tsx:130`): with no override and a slow client the payload on
-    // screen is the contract fixture, so the page never blanks mid-fetch. The
-    // assertion is the fixture's own row count.
+  it("shows the loading panel while the first fetch is in flight, not the fixture", () => {
+    // The 2026-12-27 fix: the pre-response frame is R10.12's loading panel.
+    // The page used to render `?? FIXTURE_DATABASES` here, so an in-flight
+    // fetch drew the fixture's six rows under a stamp that read as live data.
     const { container } = renderPage({
       fixtureOverride: undefined,
       cfg: { ...CFG, delayMs: 60_000 },
     });
-    expect(container.querySelector('[data-testid="databases-table"]')).not.toBeNull();
-    expect(container.querySelectorAll("tbody tr[data-rollup-row]")).toHaveLength(6);
+    expect(container.querySelector('.state-panel[data-state="loading"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="databases-table"]')).toBeNull();
+    expect(container.querySelector("p.page-meta")?.textContent).toContain(
+      "No payload has been fetched",
+    );
   });
 
   it("renders the R10.27 screen when the extension is absent", () => {
@@ -332,22 +334,12 @@ describe("DatabasesPage — R10.12's named states", () => {
     expect(container.querySelector('[data-testid="databases-table"]')).not.toBeNull();
   });
 
-  it("shows the contract fixture under the partial copy when the first fetch fails", async () => {
-    // The consequence of `props.fixtureOverride ?? data.databases ??
-    // FIXTURE_DATABASES` (`Databases.tsx:130`) read together with
-    // `deriveDatabasesPanelState:369`'s `phase === "error"` arm, which returns
-    // `"error"` only when the payload is `null`: the fallback makes the payload
-    // never `null`, so a page with no override cannot render the error panel at
-    // all — a failed fetch renders the fixture rows under the partial copy.
-    //
-    // That is the same shape `Tags.tsx:250-276` ships and the reason
-    // `Tags.test.tsx` has no error-state render test: the state exists in the
-    // union and in `DATABASES_COPY.error`, and the render path to it is closed by
-    // the fallback. Asserting the reachable behaviour (fixture + partial banner)
-    // is the honest version of this test; asserting `.state-panel[data-state="error"]`
-    // here would assert a state the page cannot produce. The error *copy* is
-    // still exercised, by the hook's R10.22 test in the fetch block below, which
-    // is where `phase: "error"` is actually produced.
+  it("shows the error panel when the first fetch fails on the http arm", async () => {
+    // The other half of the 2026-12-27 fix. The old test asserted the fixture
+    // under the partial copy — the reachable behaviour *of the fallback*, which
+    // closed the render path to the error panel. The fallback is gone: a failed
+    // first fetch has no payload to hold, so `deriveDatabasesPanelState`'s
+    // `phase === "error"` arm reaches the screen, carrying the hook's message.
     const real = globalThis.fetch;
     globalThis.fetch = () =>
       Promise.reject(new Error("GET /api/v1/insights/databases: 500 internal"));
@@ -356,16 +348,14 @@ describe("DatabasesPage — R10.12's named states", () => {
         fixtureOverride: undefined,
         cfg: { source: "http", apiBase: "", fixture: "fleet", delayMs: 0 },
       });
-      const banner = await waitFor(() => {
-        const found = container.querySelector(".banner");
+      const panel = await waitFor(() => {
+        const found = container.querySelector('.state-panel[data-state="error"]');
         expect(found).not.toBeNull();
         return found!;
       });
-      expect(banner.textContent).toContain("Partial results");
-      // The rows are still on screen — the page never blanks on a failed refetch.
-      expect(container.querySelector('[data-testid="databases-table"]')).not.toBeNull();
-      expect(container.querySelectorAll("tbody tr[data-rollup-row]")).toHaveLength(6);
-      expect(container.querySelector('.state-panel[data-state="error"]')).toBeNull();
+      expect(panel.textContent).toContain("Could not load the databases");
+      expect(panel.textContent).toContain("GET /api/v1/insights/databases: 500 internal");
+      expect(container.querySelector('[data-testid="databases-table"]')).toBeNull();
     } finally {
       globalThis.fetch = real;
     }

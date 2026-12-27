@@ -49,6 +49,8 @@ import {
 } from "./Users";
 
 const CFG: ClientConfig = { source: "fixture", apiBase: "", fixture: "fleet", delayMs: 0 };
+/** The http arm, for the failure and hold-rule tests in the states block. */
+const HTTP: ClientConfig = { source: "http", apiBase: "", fixture: "fleet", delayMs: 0 };
 const CLUSTER_ID = "open-webui/open-webui-pg";
 
 /** The unstubbed fetch, so the http-arm suite below can put it back. */
@@ -238,24 +240,30 @@ describe("UsersPage — R10.12's named states", () => {
     expect(container.querySelector('[data-testid="users-table"]')).toBeNull();
   });
 
-  it("renders the contract fixture while the first fetch is in flight", () => {
-    // `props.fixtureOverride ?? data.users ?? FIXTURE_USERS` (`Users.tsx:104`):
-    // with no override and a slow client the payload on screen is the contract
-    // fixture, so the page never blanks mid-fetch.
+  it("shows the loading panel while the first fetch is in flight, not the fixture", () => {
+    // The 2026-12-27 fix: `resp` is the pin or the hook's payload — `null`
+    // until it lands — and the pre-response frame is R10.12's loading panel.
+    // The page used to render `?? FIXTURE_USERS` here, so an in-flight fetch
+    // drew the fixture's five rows under a stamp that read as live data.
     const { container } = renderPage({
       fixtureOverride: undefined,
       cfg: { ...CFG, delayMs: 60_000 },
     });
-    expect(container.querySelector('[data-testid="users-table"]')).not.toBeNull();
-    expect(container.querySelectorAll("tbody tr[data-rollup-row]")).toHaveLength(5);
+    expect(container.querySelector('.state-panel[data-state="loading"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="users-table"]')).toBeNull();
+    // The header carries no stamp either: a page that has fetched nothing does
+    // not print the fixture's `generatedAt` as "Data as of".
+    expect(container.querySelector("p.page-meta")?.textContent).toContain(
+      "No payload has been fetched",
+    );
   });
 
-  it("shows the fixture under the partial copy when the first fetch fails", async () => {
-    // `deriveUsersPanelState:404`'s `phase === "error"` arm returns `"error"`
-    // only when the payload is `null`, and the page's `?? FIXTURE_USERS`
-    // fallback means it never is — so a failed fetch renders the fixture rows
-    // under the partial copy. Same shape as `Databases.test.tsx`'s equivalent
-    // test, and the reason it asserts the banner rather than an error panel.
+  it("shows the error panel when the first fetch fails on the http arm", async () => {
+    // The other half of the same fix: a failed fetch used to render the
+    // fixture's rows under the partial copy, indistinguishable from real data.
+    // With no payload to hold, `deriveUsersPanelState`'s `error` arm now
+    // reaches the screen — the panel is the assertion, and the error message
+    // the hook carried is in it.
     const real = globalThis.fetch;
     globalThis.fetch = () => Promise.reject(new Error("GET /api/v1/insights/users: 500"));
     try {
@@ -263,15 +271,63 @@ describe("UsersPage — R10.12's named states", () => {
         fixtureOverride: undefined,
         cfg: { source: "http", apiBase: "", fixture: "fleet", delayMs: 0 },
       });
-      const banner = await waitFor(() => {
-        const found = container.querySelector(".banner");
+      const panel = await waitFor(() => {
+        const found = container.querySelector('.state-panel[data-state="error"]');
         expect(found).not.toBeNull();
         return found!;
       });
-      expect(banner.textContent).toContain("Partial results");
-      expect(container.querySelectorAll("tbody tr[data-rollup-row]")).toHaveLength(5);
+      expect(panel.textContent).toContain("Could not load the users");
+      expect(panel.textContent).toContain("GET /api/v1/insights/users: 500");
+      expect(container.querySelector('[data-testid="users-table"]')).toBeNull();
     } finally {
       globalThis.fetch = real;
+    }
+  });
+
+  it("keeps the last good frame and reports the message when a refresh fails (R10.22)", async () => {
+    // The hold rule, at the layer that owns it. A page-level version needs the
+    // hook's `refresh()` — the page does not expose it — and the poll's second
+    // request cannot be aimed at a held frame from outside; the hook is where
+    // `phase: held === null ? "error" : "ready"` lives, and the page's
+    // `RefreshErrorBanner` reads exactly this pair (`phase === "error"` with a
+    // non-null payload).
+    const open: ((res: Response) => void)[] = [];
+    globalThis.fetch = () =>
+      new Promise<Response>((resolve) => {
+        open.push(resolve);
+      });
+    const resolve = (n: number, body: unknown, ok = true, status = 200) => {
+      const text = JSON.stringify(body);
+      open[n]!(
+        {
+          ok,
+          status,
+          statusText: ok ? "OK" : "Internal Server Error",
+          text: async () => text,
+          json: async () => JSON.parse(text) as unknown,
+        } as unknown as Response,
+      );
+    };
+    const PARAMS = usersParamsFrom(URL_STATE)!;
+    try {
+      const { result } = renderHook(() => useUsersFetch(HTTP, PARAMS));
+      await act(async () => {
+        resolve(0, FIXTURE_USERS);
+      });
+      expect(result.current.state.phase).toBe("ready");
+      expect(result.current.state.users).toEqual(FIXTURE_USERS);
+
+      act(() => result.current.refresh());
+      await act(async () => {
+        resolve(1, {}, false, 500);
+      });
+      // The held frame, the error message, and `phase: "ready"` — the pair the
+      // page renders as rows + `RefreshErrorBanner`, never an error screen.
+      expect(result.current.state.phase).toBe("ready");
+      expect(result.current.state.users).toEqual(FIXTURE_USERS);
+      expect(result.current.state.error).toBe("GET → 500 Internal Server Error");
+    } finally {
+      globalThis.fetch = realFetch;
     }
   });
 

@@ -395,24 +395,75 @@ describe("EventsTimelinePage — R10.22's banner", () => {
     expect(container.querySelector(".event-list")).not.toBeNull();
   });
 
-  it("shows the contract fixture while the first fetch is in flight", () => {
+  it("shows the loading panel while the first fetch is in flight, not the fixture", () => {
+    // The 2026-12-27 fix: the pre-response frame is R10.12's loading panel.
+    // The page used to render `?? FIXTURE_EVENTS` here, so an in-flight fetch
+    // drew the fixture's five rows under a stamp that read as live data.
     const { container } = renderPage({ fixtureOverride: undefined, cfg: { ...CFG, delayMs: 60_000 } });
-    expect(container.querySelectorAll(".event-row")).toHaveLength(FIXTURE_EVENTS.data.length);
+    expect(container.querySelector('.state-panel[data-state="loading"]')).not.toBeNull();
+    expect(container.querySelectorAll(".event-row")).toHaveLength(0);
+    expect(container.querySelector("p.page-meta")?.textContent).toContain(
+      "No payload has been fetched",
+    );
   });
 
-  it("keeps the rows under the banner when a refresh fails", async () => {
-    // R10.22's hold-previous rule: a failed *refresh* renders the last good
-    // payload plus the banner, never an error screen that blanks the list.
+  it("shows the error panel when the first fetch fails on the http arm", async () => {
+    // The other half of the same fix: a failed *first* fetch has no payload to
+    // hold, so the error panel is reachable — with the hook's message in it.
     globalThis.fetch = () => Promise.reject(new Error("GET /api/v1/events: 500"));
     try {
       const { container } = renderPage({ fixtureOverride: undefined, cfg: HTTP });
-      const banner = await waitFor(() => {
-        const found = container.querySelector(".banner");
+      const panel = await waitFor(() => {
+        const found = container.querySelector('.state-panel[data-state="error"]');
         expect(found).not.toBeNull();
         return found!;
       });
-      expect(banner.textContent).toContain("Partial results");
-      expect(container.querySelectorAll(".event-row")).toHaveLength(FIXTURE_EVENTS.data.length);
+      expect(panel.textContent).toContain("Events unavailable");
+      expect(container.querySelectorAll(".event-row")).toHaveLength(0);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it("keeps the last good frame and reports the message when a refresh fails (R10.22)", async () => {
+    // R10.22's hold-previous rule, at the layer that owns it: the hook holds the
+    // last good payload and reports the message, and the page renders that pair
+    // as rows + `RefreshErrorBanner` — never an error screen that blanks the
+    // list. (A page-level version needs the hook's `refresh()`, which the page
+    // does not expose; the hook is where the hold pair lives.)
+    const open: ((res: Response) => void)[] = [];
+    globalThis.fetch = () =>
+      new Promise<Response>((resolve) => {
+        open.push(resolve);
+      });
+    const resolve = (n: number, body: unknown, ok = true, status = 200) => {
+      const text = JSON.stringify(body);
+      open[n]!(
+        {
+          ok,
+          status,
+          statusText: ok ? "OK" : "Internal Server Error",
+          text: async () => text,
+          json: async () => JSON.parse(text) as unknown,
+        } as unknown as Response,
+      );
+    };
+    const PARAMS = eventsParamsFrom({ ...DEFAULT_STATE, page: "events", cluster: CLUSTER_ID })!;
+    try {
+      const { result } = renderHook(() => useEventsFetch(HTTP, PARAMS));
+      await act(async () => {
+        resolve(0, FIXTURE_EVENTS);
+      });
+      expect(result.current.state.phase).toBe("ready");
+      expect(result.current.state.events).toEqual(FIXTURE_EVENTS);
+
+      act(() => result.current.refresh());
+      await act(async () => {
+        resolve(1, {}, false, 500);
+      });
+      expect(result.current.state.phase).toBe("ready");
+      expect(result.current.state.events).toEqual(FIXTURE_EVENTS);
+      expect(result.current.state.error).toBe("GET → 500 Internal Server Error");
     } finally {
       globalThis.fetch = realFetch;
     }

@@ -27,7 +27,7 @@
  * own props is what `AnyPageComponent`'s doc says the page's test should do.
  */
 
-import { fireEvent, render, within } from "@testing-library/react";
+import { fireEvent, render, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import apiQueriesJson from "../../../testdata/api/queries.json";
@@ -290,14 +290,34 @@ describe("QueriesPage", () => {
     ]);
   });
 
-  it("falls back to the fixture when no payload is passed", () => {
-    // The `fixtureOverride ?? data.queries ?? FIXTURE_QUERIES` line, exercised
-    // by omitting the prop — which is the shape `routes.ts` mounts it with.
+  it("shows the loading panel — not the fixture — when no payload has landed", () => {
+    // The 2026-12-27 fix, in its smallest form: the page used to render
+    // `?? FIXTURE_QUERIES` when `data.queries` was null, which covered *both*
+    // "the fetch is in flight" and "the fetch failed" — a broken collector read
+    // as live data for five weeks. The frame before the first response is now
+    // R10.12's loading panel, and the fixture's rows are on screen only when
+    // `fixtureOverride` pins them (which is what `routes.test.tsx` and R16.7
+    // do) or when the fixture source answers.
     const { container } = render(
       <QueriesPage state={URL_STATE} onPatch={vi.fn()} cfg={CFG} />,
     );
-    expect(container.querySelectorAll("table.data tbody tr:not(.virtual-spacer)")).toHaveLength(
-      rows.length,
+    // The fixture arm resolves on a timer (`delayMs: 0` → one macrotask), so
+    // the synchronous first render is the pre-response frame: the loading
+    // panel and no table.
+    expect(container.querySelector('.state-panel[data-state="loading"]')).not.toBeNull();
+    expect(container.querySelector("table.data")).toBeNull();
+  });
+
+  it("renders the fixture's rows when the fixture source answers", async () => {
+    // The same page after the fixture arm's `delay(0)` resolves: the hook holds
+    // `FIXTURE_QUERIES` and the table is the fixture's.
+    const { container } = render(
+      <QueriesPage state={URL_STATE} onPatch={vi.fn()} cfg={CFG} />,
+    );
+    await waitFor(() =>
+      expect(
+        container.querySelectorAll("table.data tbody tr:not(.virtual-spacer)"),
+      ).toHaveLength(rows.length),
     );
   });
 });

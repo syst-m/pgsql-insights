@@ -43,7 +43,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } 
 
 import { fetchUsers, type ClientConfig, type UsersParams } from "../api/client";
 import { USER_NOUN } from "../api/envelope";
-import { FIXTURE_USERS } from "../api/fixtures";
 import type { Envelope, UserView } from "../api/types";
 import { buildPath, type PageProps } from "../routes";
 import { TIME_RANGES, type TimeRange, type UrlState } from "../state/urlState";
@@ -53,6 +52,7 @@ import type { ColumnDef } from "../components/ColumnMenu";
 import { ShortcutHelp, useKeyboardShortcuts } from "../components/KeyboardShortcuts";
 import { ExtensionNotInstalled } from "../components/ExtensionNotInstalled";
 import {
+  RefreshErrorBanner,
   StatePanel,
   USERS_COPY,
   copyFor,
@@ -98,17 +98,22 @@ export function UsersPage(props: UsersPageProps): ReactElement {
   const params = useMemo(() => usersParamsFrom(state), [state]);
   const { state: data, refresh } = useUsersFetch(props.cfg, params);
 
-  // The prop wins over the fetched payload so R16.7's suite renders a named
-  // fixture without a fetch; before the first response lands, the contract
-  // fixture is what is on screen. Plain consts, above the early return.
-  const resp: Envelope<UserView> = props.fixtureOverride ?? data.users ?? FIXTURE_USERS;
+  // Three states, and they are distinguishable on screen (2026-12-27): the
+  // caller's pin (`fixtureOverride`, the R16.7 suite's seam), the hook's
+  // payload — `null` until the fetch lands, *or failed*, and the two are told
+  // apart by `phase` and `error` — and nothing. The page used to render
+  // `?? FIXTURE_USERS` for both null cases, which made a failed fetch and an
+  // in-flight fetch both look like live data; `Fleet.tsx:47-49` is the shape
+  // this follows. Plain consts, above the early return.
+  const resp: Envelope<UserView> | null =
+    props.fixtureOverride ?? (props.cfg.source === "fixture" ? data.users : null);
   const phase: FetchPhase = props.fixtureOverride !== undefined ? "ready" : data.phase;
 
   // R10.25's keyboard layer. One row per user, so the row track is the payload
   // itself. `Enter` has nothing to open: a rollup row is an aggregate with no
   // detail route, and the hook no-ops it.
   const kb = useKeyboardShortcuts({
-    rows: resp.data.map((r) => r.userName),
+    rows: (resp?.data ?? []).map((r) => r.userName),
     timeRanges: TIME_RANGES,
     timeRange: state.range,
     onTimeRangeChange: (range) => props.onPatch({ range }),
@@ -126,7 +131,14 @@ export function UsersPage(props: UsersPageProps): ReactElement {
   });
   // R10.22's composed wording: the rollup that served 4 of the 5 roles has to
   // name the fifth, which is what `copyFor`'s `source` argument does.
-  const bannerCopy = copyFor(panel, { meta: resp.meta, data: resp.data }, USERS_COPY, USER_NOUN);
+  const bannerCopy =
+    panel === "partial" && resp !== null
+      ? copyFor(panel, { meta: resp.meta, data: resp.data }, USERS_COPY, USER_NOUN)
+      : copyFor(panel, undefined, USERS_COPY, USER_NOUN);
+  // R10.22's hold-previous arm: a *refresh* that failed keeps the last good
+  // frame and says so in a banner — the same pair every page's hook already
+  // computes (`phase: held === null ? "error" : "ready"`).
+  const refreshFailed = phase === "error" && resp !== null;
 
   // R10.27's first-class screen, then R10.12's named states, then the table —
   // the order `Tags.tsx:250-276` uses and the reason it gives there.
@@ -152,6 +164,8 @@ export function UsersPage(props: UsersPageProps): ReactElement {
     <div className="page" data-page="users">
       <PageHeader state={state} resp={resp} onPatch={props.onPatch} />
 
+      {refreshFailed && data.error !== null && <RefreshErrorBanner error={data.error} />}
+
       {bannerCopy !== null && (
         <div className="banner" role="status">
           <strong>{bannerCopy.title}</strong>
@@ -163,7 +177,7 @@ export function UsersPage(props: UsersPageProps): ReactElement {
         subject="users"
         title="Users"
         noun={USER_NOUN}
-        rows={resp.data}
+        rows={resp === null ? [] : resp.data}
         allColumns={USER_COLUMNS}
         cellFor={cell}
         rowKey={(row) => row.userName}
@@ -190,7 +204,10 @@ function PageHeader({
   onPatch,
 }: {
   state: UrlState;
-  resp: Envelope<UserView>;
+  /** Nullable: the frame before the first response has no stamp, and the
+   *  header says so rather than stamping a fixture's date on a page that has
+   *  fetched nothing (the 2026-12-27 defect, in its smallest form). */
+  resp: Envelope<UserView> | null;
   onPatch: (p: Partial<UrlState>) => void;
 }): ReactElement {
   return (
@@ -214,11 +231,15 @@ function PageHeader({
         {/* The exact nav label, which `routes.ts:253`'s `title` is and
             `routes.test.tsx:51-68`'s `R10_3_TITLES` asserts. */}
         <h1 className="page-title">Users</h1>
-        <p className="page-meta" title={`${resp.meta.generatedAt} UTC`}>
-          {/* R10.21: the payload's own `meta.generatedAt`, in the local zone,
-              labelled, with the absolute UTC on hover. */}
-          Data as of {formatTimestamp(resp.meta.generatedAt)}
-        </p>
+        {resp === null ? (
+          <p className="page-meta">No payload has been fetched for this cluster yet.</p>
+        ) : (
+          <p className="page-meta" title={`${resp.meta.generatedAt} UTC`}>
+            {/* R10.21: the payload's own `meta.generatedAt`, in the local zone,
+                labelled, with the absolute UTC on hover. */}
+            Data as of {formatTimestamp(resp.meta.generatedAt)}
+          </p>
+        )}
       </div>
       <div className="page-actions">
         <label className="field">

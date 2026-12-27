@@ -95,7 +95,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 
-import { FIXTURE_CLUSTERS, FIXTURE_GENERATED_AT, FIXTURE_SYSTEM, FIXTURE_SYSTEM_METRIC } from "../api/fixtures";
+import {
+  FIXTURE_CLUSTERS,
+  FIXTURE_GENERATED_AT,
+  FIXTURE_SYSTEM,
+  FIXTURE_SYSTEM_METRIC,
+} from "../api/fixtures";
 import { fetchSystemSeries, type ClientConfig, type FetchOptions } from "../api/client";
 import type { Envelope, FleetRow, SystemGroupView, SystemMetricSeries } from "../api/types";
 import { buildPath, type PageProps } from "../routes";
@@ -841,7 +846,7 @@ export function SystemInsightsPage(props: SystemInsightsPageProps): ReactElement
 
   const panel = deriveSystemPanelState({ phase, system });
   // R10.22's composed body for `partial` comes from `copyFor` with the payload as
-  // its source — the same call `web/src/pages/Tags.tsx:248` makes for its own
+  // its source — the same call `web/src/pages/Tags.tsx:260` makes for its own
   // table — so the page never re-types a sentence `StatePanel` already owns.
   const bannerCopy = copyFor(
     panel,
@@ -1195,6 +1200,16 @@ function GroupChart({
     defaultChartWindow(FIXTURE_GENERATED_AT),
   );
   const series = useSystemSeries(cfg, cluster, group, window_, SYSTEM_REFRESH_MS, live);
+  // The seed chain, one arm per state: the readings' own stamp, then — for a
+  // *pinned* render only, the R16.7 suite's — the series fixture's own stamp,
+  // then the aggregate's, then the page constant. The pin gates the
+  // fixture-stamp arm because a pinned render never fetches (`live === false`
+  // disables the hook), so the readings it plots are the fixture's own and the
+  // window must be the window they live in — the two captures carry days
+  // apart, and a window seeded from the aggregate's clips the series' points
+  // away. An unpinned render never takes this arm (2026-12-27): there, a
+  // missing series stamp falls through to the aggregate's and the page
+  // constant, seeds that are window positions and not data.
   const seed = defaultChartWindow(
     series.meta ??
       (live ? system?.meta.generatedAt : FIXTURE_SYSTEM_METRIC.meta.generatedAt) ??
@@ -1210,14 +1225,18 @@ function GroupChart({
     if (!userZoom) setWindow(seed);
   }, [seed.start, seed.end, userZoom]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The readings, with the page's own pre-first-response contract: the
-  // contract fixture underneath until the first good frame lands — the same
-  // sentence `WaitEvents.tsx`'s G12 section states for its types fetch. A
-  // group with no aggregate row gets the empty set instead of the fixture:
-  // no row answers the group, so nothing is plotted and nothing is exported,
-  // and R10.13's sentence carries the frame.
+  // The readings, three states (2026-12-27): the hook's rows once the fetch has
+  // answered, the empty set while it has not — *including when it failed*, which
+  // the old `?? FIXTURE_SYSTEM_METRIC.data` plotted as if it had — and, for a
+  // group with no aggregate row, the empty set as before. The one fixture arm
+  // that remains is gated on the pin: a pinned render has a disabled hook and no
+  // fetch to answer, so the series fixture *is* the pin's data and the old
+  // fallback plotted it correctly there. Unpinned, this is the defect the
+  // 2026-12-27 incident traced: `series.rows` was null and the fixture was
+  // plotted as if it had answered. The chart's own R10.13 sentence carries the
+  // frame, and `series.phase` tells the two null cases apart for the note below.
   const seriesRows: SystemMetricSeries[] =
-    series.rows ?? (hasSeries ? FIXTURE_SYSTEM_METRIC.data : []);
+    series.rows ?? (!live && hasSeries ? FIXTURE_SYSTEM_METRIC.data : []);
   const lines = useMemo(
     () => systemLines(seriesRows, group, active, cluster),
     [seriesRows, group, active, cluster],

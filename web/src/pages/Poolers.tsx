@@ -77,7 +77,6 @@ import {
   type PoolersParams,
 } from "../api/client";
 import { POOLER_NOUN } from "../api/envelope";
-import { FIXTURE_POOLERS } from "../api/fixtures";
 import type {
   Envelope,
   PoolerView,
@@ -98,6 +97,7 @@ import {
 import { ShortcutHelp, useKeyboardShortcuts } from "../components/KeyboardShortcuts";
 import {
   POOLER_COPY,
+  RefreshErrorBanner,
   StatePanel,
   copyFor,
   derivePoolersPanelState,
@@ -298,10 +298,15 @@ export function PoolersPage(props: PoolersPageProps): ReactElement {
   const params = useMemo(() => poolersParamsFrom(state), [state]);
   const { state: data, refresh } = usePoolersFetch(props.cfg, params);
 
-  // The prop wins over the fetched payload so R16.7's suite renders a named
-  // fixture without a fetch; before the first response lands, the contract
-  // fixture is what is on screen. Plain consts, above the early return.
-  const resp: Envelope<PoolerView> = props.fixtureOverride ?? data.poolers ?? FIXTURE_POOLERS;
+  // Three states, and they are distinguishable on screen (2026-12-27): the
+  // caller's pin (`fixtureOverride`, the R16.7 suite's seam), the hook's
+  // payload — `null` until the fetch lands, *or failed*, and the two are told
+  // apart by `phase` and `error` — and nothing. The page used to render
+  // `?? FIXTURE_POOLERS` for both null cases, which made a failed fetch and an
+  // in-flight fetch both look like live data; `Fleet.tsx:47-49` is the shape
+  // this follows. Plain consts, above the early return.
+  const resp: Envelope<PoolerView> | null =
+    props.fixtureOverride ?? (props.cfg.source === "fixture" ? data.poolers : null);
   const phase: FetchPhase = props.fixtureOverride !== undefined ? "ready" : data.phase;
   const metrics: PromQLQueryResponse | null = props.metricsOverride ?? data.metrics;
 
@@ -309,7 +314,7 @@ export function PoolersPage(props: PoolersPageProps): ReactElement {
   // list. `Enter` has nothing to open — a pooler has no detail route — so the
   // hook no-ops it, as it does on the rollup pages.
   const kb = useKeyboardShortcuts({
-    rows: resp.data.map((pooler) => pooler.name),
+    rows: (resp?.data ?? []).map((pooler) => pooler.name),
     timeRanges: TIME_RANGES,
     timeRange: state.range,
     onTimeRangeChange: (range) => props.onPatch({ range }),
@@ -327,7 +332,13 @@ export function PoolersPage(props: PoolersPageProps): ReactElement {
   // R10.22's composed wording: the page that served 2 of the 3 poolers has to
   // name the third, which is what `copyFor`'s `source` argument does — and here
   // the noun is the one `envelope.ts`'s `POOLER_NOUN` exists to supply.
-  const bannerCopy = copyFor(panel, { meta: resp.meta, data: resp.data }, POOLER_COPY, POOLER_NOUN);
+  const bannerCopy =
+    panel === "partial" && resp !== null
+      ? copyFor(panel, { meta: resp.meta, data: resp.data }, POOLER_COPY, POOLER_NOUN)
+      : copyFor(panel, undefined, POOLER_COPY, POOLER_NOUN);
+  // R10.22's hold-previous arm: a *refresh* that failed keeps the last good
+  // frame and says so in a banner.
+  const refreshFailed = phase === "error" && resp !== null;
 
   // R10.11's charts need a metrics source; without one there is nothing to put
   // the config panel beside, so the panel's own screen replaces the content
@@ -359,6 +370,8 @@ export function PoolersPage(props: PoolersPageProps): ReactElement {
     <div className="page" data-page="poolers">
       <PageHeader state={state} resp={resp} onPatch={props.onPatch} />
 
+      {refreshFailed && data.error !== null && <RefreshErrorBanner error={data.error} />}
+
       {bannerCopy !== null && (
         <div className="banner" role="status">
           <strong>{bannerCopy.title}</strong>
@@ -368,7 +381,7 @@ export function PoolersPage(props: PoolersPageProps): ReactElement {
 
       {/* R10.11's layout, one block per pooler: the charts and R6.5's panel
           side by side, so "beside them" is the layout and not a caption. */}
-      {resp.data.map((pooler) => (
+      {(resp?.data ?? []).map((pooler) => (
         <PoolerSection
           key={`${pooler.namespace}/${pooler.cluster ?? ""}/${pooler.name}`}
           pooler={pooler}
@@ -509,7 +522,10 @@ function PageHeader({
   onPatch,
 }: {
   state: UrlState;
-  resp: Envelope<PoolerView>;
+  /** Nullable: the frame before the first response has no stamp, and the header
+   *  says so rather than stamping a fixture's date on a page that has fetched
+   *  nothing (the 2026-12-27 defect, in its smallest form). */
+  resp: Envelope<PoolerView> | null;
   onPatch: (p: Partial<UrlState>) => void;
 }): ReactElement {
   return (
@@ -532,11 +548,15 @@ function PageHeader({
         </p>
         {/* The exact nav label, which `web/src/routes.ts:312`'s `title` is. */}
         <h1 className="page-title">Poolers</h1>
-        <p className="page-meta" title={`${resp.meta.generatedAt} UTC`}>
-          {/* R10.21: the payload's own `meta.generatedAt`, in the local zone,
-              labelled, with the absolute UTC on hover. */}
-          Data as of {formatTimestamp(resp.meta.generatedAt)}
-        </p>
+        {resp === null ? (
+          <p className="page-meta">No payload has been fetched for this cluster yet.</p>
+        ) : (
+          <p className="page-meta" title={`${resp.meta.generatedAt} UTC`}>
+            {/* R10.21: the payload's own `meta.generatedAt`, in the local zone,
+                labelled, with the absolute UTC on hover. */}
+            Data as of {formatTimestamp(resp.meta.generatedAt)}
+          </p>
+        )}
       </div>
       <div className="page-actions">
         <label className="field">

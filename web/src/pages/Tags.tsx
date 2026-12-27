@@ -105,7 +105,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } 
 
 import { fetchTags, type ClientConfig, type TagsParams } from "../api/client";
 import { TAG_NOUN } from "../api/envelope";
-import { FIXTURE_TAGS } from "../api/fixtures";
 import type { Envelope, TagView } from "../api/types";
 import { buildPath, type PageProps } from "../routes";
 import { TIME_RANGES, type TimeRange, type UrlState } from "../state/urlState";
@@ -115,7 +114,14 @@ import { ColumnMenu, type ColumnDef, useColumnVisibility } from "../components/C
 import { ShortcutHelp, useKeyboardShortcuts } from "../components/KeyboardShortcuts";
 import { ExtensionNotInstalled } from "../components/ExtensionNotInstalled";
 import { DensityToggle, ROW_HEIGHT, useVirtualWindow, type Density } from "../components/VirtualList";
-import { StatePanel, TAGS_COPY, copyFor, deriveTagsPanelState, type FetchPhase } from "../components/StatePanel";
+import {
+  RefreshErrorBanner,
+  StatePanel,
+  TAGS_COPY,
+  copyFor,
+  deriveTagsPanelState,
+  type FetchPhase,
+} from "../components/StatePanel";
 
 /** Height of the table's scroll viewport, in px. A number rather than a
  *  measurement, for the reason `web/src/components/VirtualList.tsx:162-165`
@@ -188,15 +194,19 @@ export function TagsPage(props: TagsPageProps): ReactElement {
   const params = useMemo(() => tagsParamsFrom(state), [state]);
   const { state: data, refresh } = useTagsFetch(props.cfg, params);
 
-  // The prop still wins over the fetched payload, so the visual suite renders a
-  // named fixture without a fetch; before the first response lands the contract
-  // fixture is what is on screen, as on every other page. These two are plain
-  // consts, not hooks, but they moved up with `useColumnVisibility` for the
-  // reason `web/src/pages/ActiveQueries.tsx:164-169` gives for its own file: the
-  // comment below claims every hook sits above the early return, and `columns`
-  // did not — a render that turned a malformed URL into a valid one rendered
-  // more hooks than the render before it and threw.
-  const resp: Envelope<TagView> = props.fixtureOverride ?? data.tags ?? FIXTURE_TAGS;
+  // Three states, and they are distinguishable on screen (2026-12-27): the
+  // caller's pin (`fixtureOverride`, the R16.7 suite's seam), the hook's
+  // payload — `null` until the fetch lands, *or failed*, and the two are told
+  // apart by `phase` and `error` — and nothing. The page used to render
+  // `?? FIXTURE_TAGS` for both null cases, which made a failed fetch and an
+  // in-flight fetch both look like live data; `Fleet.tsx:47-49` is the shape
+  // this follows. These are plain consts, not hooks, but they moved up with
+  // `useColumnVisibility` for the reason `web/src/pages/ActiveQueries.tsx:164-169`
+  // gives for its own file: the comment below claims every hook sits above the
+  // early return, and `columns` did not — a render that turned a malformed URL
+  // into a valid one rendered more hooks than the render before it and threw.
+  const resp: Envelope<TagView> | null =
+    props.fixtureOverride ?? (props.cfg.source === "fixture" ? data.tags : null);
   const phase: FetchPhase = props.fixtureOverride !== undefined ? "ready" : data.phase;
   const columns = useColumnVisibility({ viewId: "tags", columns: TAG_COLUMNS });
 
@@ -213,7 +223,7 @@ export function TagsPage(props: TagsPageProps): ReactElement {
     if (target && typeof target.scrollTop === "number") setScrollTop(target.scrollTop);
   }, []);
   const win = useVirtualWindow({
-    count: resp.data.length,
+    count: resp?.data.length ?? 0,
     rowHeight: ROW_HEIGHT[density],
     viewportHeight: VIEWPORT_HEIGHT,
     scrollTop,
@@ -225,7 +235,7 @@ export function TagsPage(props: TagsPageProps): ReactElement {
   // `Enter` has nothing to open — a tag rollup row has no detail route — so the
   // hook no-ops it.
   const kb = useKeyboardShortcuts({
-    rows: resp.data.map((r) => r.tagHash),
+    rows: (resp?.data ?? []).map((r) => r.tagHash),
     timeRanges: TIME_RANGES,
     timeRange: state.range,
     onTimeRangeChange: (range) => props.onPatch({ range }),
@@ -245,7 +255,13 @@ export function TagsPage(props: TagsPageProps): ReactElement {
   // R10.22's wording is composed from the payload rather than written here: the
   // rollup that served 17 of 23 tags has to name the six, which is what
   // `copyFor`'s `source` argument does and a fixed sentence cannot.
-  const bannerCopy = copyFor(panel, { meta: resp.meta, data: resp.data }, TAGS_COPY, TAG_NOUN);
+  const bannerCopy =
+    panel === "partial" && resp !== null
+      ? copyFor(panel, { meta: resp.meta, data: resp.data }, TAGS_COPY, TAG_NOUN)
+      : copyFor(panel, undefined, TAGS_COPY, TAG_NOUN);
+  // R10.22's hold-previous arm: a *refresh* that failed keeps the last good
+  // frame and says so in a banner.
+  const refreshFailed = phase === "error" && resp !== null;
 
   // R10.27's first-class screen, then R10.12's named states, then the table.
   // `unavailable` renders the component rather than a panel here as on
@@ -279,6 +295,8 @@ export function TagsPage(props: TagsPageProps): ReactElement {
     <div className="page" data-page="tags">
       <PageHeader state={state} resp={resp} onPatch={props.onPatch} />
 
+      {refreshFailed && data.error !== null && <RefreshErrorBanner error={data.error} />}
+
       {bannerCopy !== null && (
         <div className="banner" role="status">
           <strong>{bannerCopy.title}</strong>
@@ -290,7 +308,7 @@ export function TagsPage(props: TagsPageProps): ReactElement {
         <div className="card-head">
           <h2 className="card-title">Tags</h2>
           <div className="card-actions">
-            <span className="card-meta num">{resp.data.length} tags</span>
+            <span className="card-meta num">{resp === null ? 0 : resp.data.length} tags</span>
             <DensityToggle density={density} onChange={setDensity} />
             <ColumnMenu columns={TAG_COLUMNS} visible={columns.visible} onChange={columns.setVisible} />
           </div>
@@ -328,7 +346,7 @@ export function TagsPage(props: TagsPageProps): ReactElement {
                   <td colSpan={columns.visible.length} style={{ height: win.padTop, padding: 0 }} />
                 </tr>
               )}
-              {resp.data.slice(win.start, win.end).map((row) => (
+              {(resp?.data ?? []).slice(win.start, win.end).map((row) => (
                 <TagRow
                   key={row.tagHash}
                   row={row}
@@ -366,7 +384,10 @@ function PageHeader({
   onPatch,
 }: {
   state: UrlState;
-  resp: Envelope<TagView>;
+  /** Nullable: the frame before the first response has no stamp, and the header
+   *  says so rather than stamping a fixture's date on a page that has fetched
+   *  nothing (the 2026-12-27 defect, in its smallest form). */
+  resp: Envelope<TagView> | null;
   onPatch: (p: Partial<UrlState>) => void;
 }): ReactElement {
   return (
@@ -390,11 +411,15 @@ function PageHeader({
         {/* The exact nav label, which `routes.ts:261`'s `title` is and
             `routes.test.tsx:54-69`'s `R10_3_TITLES` asserts. */}
         <h1 className="page-title">Tags</h1>
-        <p className="page-meta" title={`${resp.meta.generatedAt} UTC`}>
-          {/* R10.21: the stamp is the payload's own `meta.generatedAt`, rendered
-              in the local zone and labelled, with the absolute UTC on hover. */}
-          Data as of {formatTimestamp(resp.meta.generatedAt)}
-        </p>
+        {resp === null ? (
+          <p className="page-meta">No payload has been fetched for this cluster yet.</p>
+        ) : (
+          <p className="page-meta" title={`${resp.meta.generatedAt} UTC`}>
+            {/* R10.21: the stamp is the payload's own `meta.generatedAt`, rendered
+                in the local zone and labelled, with the absolute UTC on hover. */}
+            Data as of {formatTimestamp(resp.meta.generatedAt)}
+          </p>
+        )}
       </div>
       <div className="page-actions">
         <label className="field">
