@@ -3,8 +3,15 @@ package kube
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"errors"
 	"io"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -478,4 +485,403 @@ func TestDirectTransportDoesNotClobberCallerHeader(t *testing.T) {
 	if req.Header.Get("Authorization") != "Bearer caller-set" {
 		t.Error("RoundTrip mutated the caller's request")
 	}
+}
+
+// --- the direct transport's TLS trust set -----------------------------------
+//
+// The fixtures below answer one question the reference cluster asked on
+// 2026-12-27: does the direct transport verify, and is the pool it verifies
+// against the one the rest.Config carries? Before that fix the answer was "it
+// skips verification unless a CA happens to be in the rest.Config, and it never
+// loads CAFile at all" — two answers to one question, and the first of them meant
+// a server signed by an unknown authority was answered 200 rather than reported.
+//
+// They are a throwaway CA and a leaf it issued for the SANs a loopback test server
+// can present (DNS:localhost, IP:127.0.0.1), valid to 2036-12-24. The material is
+// not a credential for anything: the leaf signs a server only a unit test connects
+// to, and the CA it chains to exists to be trusted or distrusted on demand. The
+// CA's private key is deliberately not here — a leaf that has to be re-signed is
+// re-signed by the openssl line at the end of this block, and a private key pasted
+// into a test file is a key a reviewer has to decide whether it is real.
+//
+// The material is pasted in rather than produced at test time because the container
+// runs distroless with readOnlyRootFilesystem: there is no openssl in the image
+// these tests run in, and a test that shelled out to one would pass on a laptop and
+// fail in the cluster.
+//
+// Regenerating: openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out
+// ca.crt -days 3650 -subj "/CN=pgsi-test-ca"; then a leaf for CN=kubernetes with
+// subjectAltName=DNS:localhost,IP:127.0.0.1 and extendedKeyUsage=serverAuth,
+// signed by that CA.
+
+// testCACertPEM is the throwaway CA's own certificate — the self-signed root a
+// kubeconfig's certificate-authority, or an in-cluster ca.crt, carries.
+const testCACertPEM = `-----BEGIN CERTIFICATE-----
+MIIDDzCCAfegAwIBAgIUda1uTBZpeJINwG1Q4IsyPWoJP+MwDQYJKoZIhvcNAQEL
+BQAwFzEVMBMGA1UEAwwMcGdzaS10ZXN0LWNhMB4XDTI2MTIyNzA3NTYzMVoXDTM2
+MTIyNDA3NTYzMVowFzEVMBMGA1UEAwwMcGdzaS10ZXN0LWNhMIIBIjANBgkqhkiG
+9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwCbHccuYEfWeuBZFkXPXjg/Ku62bOs/f5lmH
+IMkPELZ6ZngZscZ9/ud1lgJEKpH+FLypUalnDowP+RHvl6BGXPuOKlzkJwMMsxLy
+uqO7FkIMIEV+cq46UatKEW3p4qD/f1TJO/Qackz6duWY7hpqflrPnvKsJmsgB1Q/
+E/vUsRMzpXKQ02VgxraxQCS6jHWi8ohWKa1W2FJ+SP+xLPaBggIFEBexuev/Pj4W
+rqpHZse5LJnUAk5e/+7HFtPTd21HPaAI2/MBxuHhT5p8ob3NMUoG734YFGo0WN8M
+TM62mZgM63wuxXmXiTZ8j4YTjdiVdwsTWKgYvxK/j1TqZ/1+XQIDAQABo1MwUTAd
+BgNVHQ4EFgQUUjn5ifthEr/SyKFohJJme6rU/xMwHwYDVR0jBBgwFoAUUjn5ifth
+Er/SyKFohJJme6rU/xMwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOC
+AQEAVWhSqHrB/NNG2mkBjXX/CjgEpRqb9Ri6J74r94OjP/MOIi6YT3sh9eszxSVs
+0V3bZrA5EAgkzOEEDfzRcRXRlT+vfPoNS9sASmEwCXEPGoNv8aTI0uwCrSTmthfY
+dh76Xec+pGQp4SDbbevi4qndHBQOTFa2DPKMaTMjDPU8SyAtjB+RFG1Bnsr/9Inf
+oWoAYXzWm7S7qPBU8d5f6p+gNRA/Xd2Jx6FcZmEFAGGXmwUbssj46BdRAVyv1BmA
+6gdbOFMr0cPxtJI7lyAvasjEF4EieQJF7NmST3i9RZyBUsi4OFdrHSOKsiKwO6Qw
+YrLySYRl6qiGhbDkQPdmL1oyVA==
+-----END CERTIFICATE-----`
+
+// testLeafCertPEM / testLeafKeyPEM are the leaf the CA issued, presented by the
+// test servers below.
+const testLeafCertPEM = `-----BEGIN CERTIFICATE-----
+MIIDLTCCAhWgAwIBAgIUKQ8OKuKreh78RlZOG/tbk/kzSb4wDQYJKoZIhvcNAQEL
+BQAwFzEVMBMGA1UEAwwMcGdzaS10ZXN0LWNhMB4XDTI2MTIyNzA3NTYzMloXDTM2
+MTIyNDA3NTYzMlowFTETMBEGA1UEAwwKa3ViZXJuZXRlczCCASIwDQYJKoZIhvcN
+AQEBBQADggEPADCCAQoCggEBALH82eYDkVNlWNEy5JLhfOjoiCuQt0GeS1i9+gy/
+yGkhhfjTDg/H+oTMV9M/I3UyB82dVWWVRmnfYwjyc4fM18P1NNUNVcDaDCPsjkdj
+wZH099nie5Tpsnt6lWtzZzeNdRRkKBaAB4J9PhKvLJcxYAZU8jhMU5RuUqgZGiZ2
+ezlaBQWEEdQJVoyBjdppbSXxRzk+91CuFTMKfp5UlUnZvZWQWa9KR5cvai5h6pk+
+Fv+oaISLbdo30Cyb5vmoqg9MCk2nDOrGnDfOZe+ZAqotxOPCJJ/v2srZjssIToxR
+EOItFSwaLia1LaS7iXTWZmPMlC3yR5oFXx4OyAjJ+iIbm6sCAwEAAaNzMHEwGgYD
+VR0RBBMwEYIJbG9jYWxob3N0hwR/AAABMBMGA1UdJQQMMAoGCCsGAQUFBwMBMB0G
+A1UdDgQWBBS2BxWafncjxYAhHXVQ0iA2K25J6TAfBgNVHSMEGDAWgBRSOfmJ+2ES
+v9LIoWiEkmZ7qtT/EzANBgkqhkiG9w0BAQsFAAOCAQEAr4zuBeOHsaZ8LbBAeFtp
+YfJ/QpO6jf1wy5XAFcLr7s/cZrQ7dnM02cu9PtOp8rcWtEO2GVTWl1A+LZzwCyfc
+y4j628VWcSl80hFoTWtWH8uqxbz9FEBpt0YkI7/rMPumusVhErkxVBb64HqSXz60
+n7ZrfkvJcdhjqpyHyxiioVOdIPFa1UGj3mxZtUaTeVrHBPVZIPsgCZRf55RCNpV4
+Kho0KkaZvFyvfi41NHlH9PAPtm2lyCbBTXfVnu6aeIRF8b6ZXUlUaCurNSrmjfJ0
+mKcWApzrS6ADe9APAZvjwYQzi7LK5/sLggFSjj+wdkbNqkQvVpTtksEak7Bvw2ss
+Bw==
+-----END CERTIFICATE-----`
+
+const testLeafKeyPEM = `-----BEGIN PRIVATE KEY-----
+MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQCx/NnmA5FTZVjR
+MuSS4Xzo6IgrkLdBnktYvfoMv8hpIYX40w4Px/qEzFfTPyN1MgfNnVVllUZp32MI
+8nOHzNfD9TTVDVXA2gwj7I5HY8GR9PfZ4nuU6bJ7epVrc2c3jXUUZCgWgAeCfT4S
+ryyXMWAGVPI4TFOUblKoGRomdns5WgUFhBHUCVaMgY3aaW0l8Uc5PvdQrhUzCn6e
+VJVJ2b2VkFmvSkeXL2ouYeqZPhb/qGiEi23aN9Asm+b5qKoPTApNpwzqxpw3zmXv
+mQKqLcTjwiSf79rK2Y7LCE6MURDiLRUsGi4mtS2ku4l01mZjzJQt8keaBV8eDsgI
+yfoiG5urAgMBAAECggEAVCfUsz/el8rkis2Aa753+/vuXoLnUvxQbd4te5e2X5b9
+LGBGVsncNqwTnotM7Z3BOMP6W7SP/YEk51cTrxL4teubllzevfebI+U2hKSzIprs
+EbZXblptDJsySQLgu9CDmiedGL5iTp1/GwB+meI7n+LMQDg+kID1TgvIZIVC0CNo
+C0fNYKyucNj/fz2LQrq1+56WOY/hWtXMpyR9Mq7/n3t5IY0fmpxDgbeHbEDBLBhY
+Mip1SA8sZ7JNwuXHlZnWojJCwrrOGB/3zcWw/CskOsineuKp1Q8SzgZIYevMSV/z
+H/OdasDovr5ygHT1vkGvx6KjPxvVoY6EXqliNs8siQKBgQDuDq/hZKfXS5UgGDz8
+tdD6bVOm1ZMc2YXJRxHSSZv9HZjF8bmUceeqK6djUen7bltEw5n4sp3ByRaAymLb
+1DvhnkLAJpk8IZQ/+BbWHQj3uoK8PTU1Zv10nSdSnWgn6SLHGj4aMeI5eqW1iHi9
+W4sHetUWp85gJui6ybRaAl2L9QKBgQC/Zx7vH65vjWWbIxj2cA9wyhBcQJipZYeF
+gdCTiXrozkIKnYy5hpXtjGHGD04/KvHp2CtRVBP+Fv84Skqq6vSyFzDF57ruCXiI
+Ha5RQA3sBL/MSbIKNTMOVNTLhN0DAOMCTdlKcCZCR69KvczRR9dr9OFvwJyn/jpA
+dUpX5FBlHwKBgFPWCEqwUAuaKqJq5s94mGgZKGSQwoZedKc1yCjuk2jIi4zqXBjT
+JGrhhMmNh4Fsk+fbmtXi0Xv1fV9N5xLT42LJgWh6L2zlxnfgvuoYv5e+r1vrklmE
+M65lyftmQ9AKYp0LuOMwviLP9pu/vAWzv3qa34BjCGMEUOG3NzSbsKYhAoGALtwj
+Ua3y+fKnNpUgLm1/CkEeQke6WHa3+DKxCv30rnyY5Jpv8pgFqtPcuC3VHVf5RCQd
+btrjzih5MaHWqAPABr3wvfMe69o7vS9vFwtUnT0IbA563U7rAg44zt7ncS3NZioD
+EdtlMoL0YpsXQwGQtyiL7N0+PU7bmh5dJimKmUcCgYBkFD4THTbsrqViDmDq0M3x
+v7Xtc70A0WRNH2GA6s7GCt2CdXJsqrGsyprYB9QXbCPbv93OGaAjjuVvSp10A71k
+EAyRKHpWHYtNtdekYAJYwVGrSwDrYEfwwPd5haVxDhLpJhagwBvuSWKVsp49b3cQ
+Bu4yJP8E+RZI8qigKpbL8A==
+-----END PRIVATE KEY-----`
+
+// newTestTLSServer returns an HTTPS server presenting the leaf above, which is
+// what makes the trusted-CA cases below a real verification rather than a stubbed
+// transport. It listens on 127.0.0.1, one of the leaf's SANs.
+func newTestTLSServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	pair, err := tls.X509KeyPair([]byte(testLeafCertPEM), []byte(testLeafKeyPEM))
+	if err != nil {
+		t.Fatalf("X509KeyPair: %v", err)
+	}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "ok")
+	}))
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{pair}}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// newDirectClient builds a Client whose direct transport is the one New builds for
+// cfg. The typed clients are left nil: these tests assert on the transport, and a
+// clientset would be a second thing to stand up for one assertion. The transport
+// itself is New's rather than a reconstruction of it, which is the point — a test
+// that rebuilt the transport would pass whatever New did.
+func newDirectClient(t *testing.T, cfg Config) *Client {
+	t.Helper()
+	t.Setenv("KUBERNETES_SERVICE_HOST", "")
+	rc, err := BuildConfig(cfg)
+	if err != nil {
+		t.Fatalf("BuildConfig: %v", err)
+	}
+	c, err := newWithRestConfig(rc, nil, nil, cfg)
+	if err != nil {
+		t.Fatalf("newWithRestConfig: %v", err)
+	}
+	return c
+}
+
+// writeTLSKubeconfig writes a one-context kubeconfig whose server is url and whose
+// certificate authority is a file the test wrote. It is the CAFile half of
+// TestDirectTransportVerifiesAgainstTheClusterCA, and the reason it exists rather
+// than a hand-built rest.Config is that CAFile is the shape an in-cluster run and a
+// k3s kubeconfig both arrive in — the shape the old code never loaded.
+func writeTLSKubeconfig(t *testing.T, url, caPEM string) string {
+	t.Helper()
+	dir := t.TempDir()
+	ca := filepath.Join(dir, "ca.crt")
+	if err := os.WriteFile(ca, []byte(caPEM), 0o600); err != nil {
+		t.Fatalf("write CA: %v", err)
+	}
+	p := filepath.Join(dir, "kubeconfig")
+	body := strings.ReplaceAll(kubeconfigYAML, "__CA__", ca)
+	body = strings.ReplaceAll(body, "https://192.168.177.20:6443", url)
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatalf("write kubeconfig: %v", err)
+	}
+	return p
+}
+
+// writeNoCAKubeconfig writes a one-context kubeconfig with no certificate
+// authority at all, for the case where the pool must be empty.
+func writeNoCAKubeconfig(t *testing.T, url string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "kubeconfig")
+	body := "apiVersion: v1\nkind: Config\nclusters:\n- name: loop\n  cluster:\n    server: " +
+		url + "\ncontexts:\n- name: loop\n  context:\n    cluster: loop\n    user: loop\ncurrent-context: loop\nusers:\n- name: loop\n"
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatalf("write kubeconfig: %v", err)
+	}
+	return p
+}
+
+// poolTrustsCA reports whether a pool trusts the chain the test leaf presents,
+// which is the question a root count was standing in for. CertPool.Subjects is
+// deprecated since Go 1.18 (a pool built from SystemCertPool does not report the
+// system roots through it), so counting roots is not the route; asking the pool to
+// verify a chain signed by the CA is, and it is the question the transport asks.
+func poolTrustsCA(t *testing.T, pool *x509.CertPool) bool {
+	t.Helper()
+	if pool == nil {
+		t.Fatal("a nil pool; trustRoots is documented never to return one")
+	}
+	leaf, err := x509.ParseCertificate(tlsLeafPair(t).Certificate[0])
+	if err != nil {
+		t.Fatalf("ParseCertificate: %v", err)
+	}
+	_, err = leaf.Verify(x509.VerifyOptions{
+		Roots:         pool,
+		DNSName:       "localhost",
+		Intermediates: x509.NewCertPool(),
+	})
+	return err == nil
+}
+
+// tlsLeafPair parses the leaf and key the test servers present.
+func tlsLeafPair(t *testing.T) *tls.Certificate {
+	t.Helper()
+	pair, err := tls.X509KeyPair([]byte(testLeafCertPEM), []byte(testLeafKeyPEM))
+	if err != nil {
+		t.Fatalf("X509KeyPair: %v", err)
+	}
+	return &pair
+}
+
+// TestTrustRoots verifies the pool New's direct transport is built from, in the
+// shapes a rest.Config can arrive in.
+func TestTrustRoots(t *testing.T) {
+	dir := t.TempDir()
+	caPath := filepath.Join(dir, "ca.crt")
+	if err := os.WriteFile(caPath, []byte(testCACertPEM), 0o600); err != nil {
+		t.Fatalf("write CA: %v", err)
+	}
+
+	t.Run("CAData is loaded", func(t *testing.T) {
+		if !poolTrustsCA(t, trustRoots(&restclient.Config{CAData: []byte(testCACertPEM)})) {
+			t.Error("trustRoots(CAData) does not trust the CA the data carries")
+		}
+	})
+	t.Run("CAFile is loaded", func(t *testing.T) {
+		// The case this fix exists for: CAFile alone used to hand the direct
+		// transport a pool with nothing in it, so an in-cluster run and a
+		// certificate-authority-file kubeconfig were both verified against no
+		// roots at all.
+		if !poolTrustsCA(t, trustRoots(&restclient.Config{CAFile: caPath})) {
+			t.Error("trustRoots(CAFile) does not trust the CA the file carries")
+		}
+	})
+	t.Run("neither gives an empty pool, not a nil one", func(t *testing.T) {
+		// The nil half is worth asserting on separately: a nil RootCAs makes Go
+		// reject every chain, which is the same effect as an empty pool but a
+		// different call for the reader, and a nil pool is also one a caller
+		// cannot hand to anything without a nil check of its own.
+		pool := trustRoots(&restclient.Config{})
+		if pool == nil {
+			t.Fatal("trustRoots returned nil; the caller expects a pool it can hand to tls.Config")
+		}
+		if poolTrustsCA(t, pool) {
+			t.Error("trustRoots(empty) trusts a chain it was given no root for")
+		}
+	})
+	t.Run("an unreadable CAFile is empty, not a fallback to skipping", func(t *testing.T) {
+		if poolTrustsCA(t, trustRoots(&restclient.Config{CAFile: filepath.Join(dir, "nope.crt")})) {
+			t.Error("trustRoots(missing CAFile) trusts a chain it was given no root for")
+		}
+	})
+}
+
+// TestDirectTransportVerifiesAgainstTheClusterCA is the reference cluster's failure
+// reproduced in one test: a server whose certificate is signed by an authority the
+// client has not been given must fail, and the same server must succeed once that
+// authority is in the rest.Config. The first half is the half that was missing —
+// the transport used to skip verification outright, so an unknown-authority case
+// could not fail at all.
+func TestDirectTransportVerifiesAgainstTheClusterCA(t *testing.T) {
+	srv := newTestTLSServer(t)
+
+	t.Run("an untrusted authority is refused", func(t *testing.T) {
+		c := newDirectClient(t, Config{})
+		if _, _, err := c.GetDirect(context.Background(), srv.URL); err == nil {
+			t.Error("GetDirect against an untrusted server returned no error; the direct transport is not verifying")
+		}
+	})
+	t.Run("the cluster CA is trusted", func(t *testing.T) {
+		c := newDirectClient(t, Config{Kubeconfig: writeTLSKubeconfig(t, srv.URL, testCACertPEM)})
+		status, body, err := c.GetDirect(context.Background(), srv.URL)
+		if err != nil {
+			t.Fatalf("GetDirect with the cluster CA: %v", err)
+		}
+		if status != http.StatusOK || string(body) != "ok" {
+			t.Errorf("GetDirect = (%d, %q), want (200, \"ok\")", status, body)
+		}
+	})
+}
+
+// TestDirectTransportSkipsVerificationOnlyWhenAsked pins R1.11's flag:
+// --insecure-skip-verify is the one way to get an unverified direct transport, and
+// it has to keep working for the tunnelled endpoints it exists for. The pair of
+// subtests is the point — the first proves the flag does something, the second
+// proves the default does not do it by accident.
+func TestDirectTransportSkipsVerificationOnlyWhenAsked(t *testing.T) {
+	srv := newTestTLSServer(t)
+
+	t.Run("the flag skips verification", func(t *testing.T) {
+		// Through an explicit APIServerURL rather than a kubeconfig, because
+		// BuildConfig's explicit-URL branch is the one that carries
+		// InsecureSkipVerify into the rest.Config — the branch R1.11's tunnelled
+		// endpoints use. The kubeconfig branch reads whatever the kubeconfig says:
+		// a cluster that declares insecure-skip-tls-verify sets rc.Insecure, and one
+		// that declares nothing does not, which is the shape the subtest below needs.
+		c := newDirectClient(t, Config{
+			APIServerURL:       srv.URL,
+			InsecureSkipVerify: true,
+		})
+		status, _, err := c.GetDirect(context.Background(), srv.URL)
+		if err != nil {
+			t.Errorf("--insecure-skip-verify did not skip verification: %v", err)
+		}
+		if status != http.StatusOK {
+			t.Errorf("GetDirect status = %d, want 200", status)
+		}
+	})
+	t.Run("the default does not", func(t *testing.T) {
+		// The same server and the same client, one field apart. A pass here means
+		// the transport refused the chain, which is what an in-cluster client with
+		// no CA must do — the reference cluster's three dead collectors are what
+		// that refusal looks like from the outside.
+		c := newDirectClient(t, Config{Kubeconfig: writeNoCAKubeconfig(t, srv.URL)})
+		if _, _, err := c.GetDirect(context.Background(), srv.URL); err == nil {
+			t.Error("GetDirect with no flag and no CA returned no error; verification is off by default again")
+		}
+	})
+}
+
+// TestNewVerifiesByDefault is the regression test for the reference cluster's dead
+// collectors, at the layer the defect lived in.
+//
+// Measured 2026-12-27 on pgsi-76d49dbf4b-gsxp2: the inventory and k8s-events
+// collectors failed every round with "tls: failed to verify certificate: x509:
+// certificate signed by unknown authority" against https://10.43.0.1:443, the
+// Kubernetes API service IP. The pod was in-cluster — the projected
+// service-account volume puts a token and a ca.crt at
+// /var/run/secrets/kubernetes.io/serviceaccount/ — so rest.InClusterConfig gave the
+// clientset its CA and the API server answered every typed call fine. The two
+// collectors that failed are the two whose fetch is wired to kube's direct
+// transport, and the reason they failed while the clientset did not is that the
+// direct transport never read the rest.Config's CA: New skipped verification unless
+// CAData was set, and CAFile — the only place in-cluster config puts the CA — was
+// never loaded.
+//
+// The assertions are ordered so the failure is attributable. The first proves the
+// transport can complete a handshake at all, so the second failing is about trust
+// rather than about reachability.
+func TestNewVerifiesByDefault(t *testing.T) {
+	srv := newTestTLSServer(t)
+
+	// Reachable and trusted: the CA the server's certificate chains to, in the
+	// CAFile shape an in-cluster run arrives in.
+	rc := &restclient.Config{
+		Host:            srv.URL,
+		TLSClientConfig: restclient.TLSClientConfig{CAFile: writeCAFile(t, testCACertPEM)},
+	}
+	c, err := newWithRestConfig(rc, nil, nil, Config{})
+	if err != nil {
+		t.Fatalf("newWithRestConfig: %v", err)
+	}
+	if status, _, err := c.GetDirect(context.Background(), srv.URL); err != nil || status != http.StatusOK {
+		t.Fatalf("GetDirect with the CA the server chains to = (%d, %v), want (200, nil) — "+
+			"the rest of this test proves nothing if the transport cannot reach the server", status, err)
+	}
+
+	// Same server, same client shape, an authority that is not in the pool. This is
+	// the reference cluster's case, and before the fix it returned 200.
+	rc.CAFile = otherCAFile(t)
+	c2, err := newWithRestConfig(rc, nil, nil, Config{})
+	if err != nil {
+		t.Fatalf("newWithRestConfig: %v", err)
+	}
+	if _, _, err := c2.GetDirect(context.Background(), srv.URL); err == nil {
+		t.Error("GetDirect succeeded against an authority the rest.Config's CAFile does not carry; " +
+			"the direct transport is not verifying, which is the defect that killed three collectors")
+	}
+}
+
+// otherCAFile writes a second throwaway CA to a file and returns the path. It
+// exists to prove a pool's *contents* decide verification, and not merely that a
+// pool was present: a transport that loaded any CA and trusted it would pass the
+// test above without this one.
+func otherCAFile(t *testing.T) string {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("GenerateKey: %v", err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(2),
+		Subject:               pkix.Name{CommonName: "pgsi-test-ca-other"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(24 * time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatalf("CreateCertificate: %v", err)
+	}
+	return writeCAFile(t, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})))
+}
+
+// writeCAFile writes PEM to a file in a temp dir and returns the path.
+func writeCAFile(t *testing.T, pemBytes string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "ca.crt")
+	if err := os.WriteFile(p, []byte(pemBytes), 0o600); err != nil {
+		t.Fatalf("write CA: %v", err)
+	}
+	return p
 }

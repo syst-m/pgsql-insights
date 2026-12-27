@@ -205,6 +205,18 @@ func MetricsURL(host string, monitoringTLS bool) string {
 }
 
 // StatusURL is instance-manager's API endpoint (8000), HTTPS always (R1.10).
+//
+// The host is a pod IP, and a pod IP cannot be verified: CNPG's instance server
+// certificate is issued for DNS names (and, on the reference cluster, for no IP
+// SAN at all — measured, "doesn't contain any IP SANs" on 10.42.0.183). So this
+// address is a *target identity*, not a fetch the direct transport can win. The
+// transport that can is PodsProxyURL below: the API server terminates the
+// request, presents its own certificate — which this client trusts from
+// /var/run/secrets/kubernetes.io/serviceaccount/ca.crt — and dials the pod IP
+// itself. Client.Get's direct-then-proxy selection already reaches that
+// conclusion on its own, so no caller needs to; what this paragraph exists for is
+// the next reader who finds the direct attempt failing with a certificate error
+// and reaches for InsecureSkipVerify to make it green.
 func StatusURL(host string) string {
 	u, _ := URLFor(OwnerInstance, 8000, host, false)
 	return u
@@ -229,6 +241,11 @@ func PoolerMetricsURL(host string) string {
 // R1.11's caveat is documented on Client.Get: this path works when the API
 // server can route to the pod CIDR, which is true in-cluster and unreliable
 // through a tunnelled API endpoint.
+//
+// It is also the verified path for R1.10's 8000 row, which StatusURL's docblock
+// explains: the scheme in the path has to be https: for the same reason the
+// direct address has to be https, and it is https that makes the API server's
+// own certificate — not the pod's — the certificate being checked.
 func PodsProxyURL(scheme, namespace, pod string, port int, path string) string {
 	if path == "" {
 		path = "/"

@@ -3,6 +3,7 @@ package kube
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -162,6 +163,47 @@ func inCluster() bool {
 	return err == nil
 }
 
+// trustRoots returns the root pool for the direct transport from a resolved
+// rest.Config, and never returns nil.
+//
+// It answers the question "is there a certificate authority this client can be
+// shown" with the same input the typed clients use, so the direct transport and
+// the clientset cannot disagree about what the cluster is:
+//
+//   - CAData carries the parsed PEM. In-cluster config sets it by *path* — the
+//     CAFile below, pointing at
+//     /var/run/secrets/kubernetes.io/serviceaccount/ca.crt — and a kubeconfig with
+//     an inline certificate-authority-data sets it from that.
+//   - CAFile is the path alternative, and it is the half the old code dropped:
+//     rest.InClusterConfig puts the CA there and nowhere else, so a client built
+//     from in-cluster config carried a CAFile and no CAData. It is loaded here
+//     rather than handed to the pool lazily so that a missing file is one problem
+//     at construction rather than a per-request failure discovered from inside a
+//     collector's error count. A file that cannot be read leaves the pool empty,
+//     which fails verification loudly on the first HTTPS request; it does not fall
+//     back to skipping verification, which would turn the unreadable file back
+//     into the silent-green class this block exists to stop.
+//   - No CA anywhere returns an empty *x509.CertPool, not nil. An empty pool is
+//     the pool Go actually verifies an untrusted chain against: every
+//     certificate it sees is "signed by unknown authority", which is the
+//     honest answer for a server whose authority this client was never given.
+//     Passing nil here is the same answer by a different route — Go treats a
+//     nil RootCAs as "no roots" and rejects every chain — so the two are
+//     equivalent in effect, and returning the pool unconditionally keeps the
+//     caller from having to know that.
+func trustRoots(rc *rest.Config) *x509.CertPool {
+	pool := x509.NewCertPool()
+	if len(rc.CAData) > 0 {
+		pool.AppendCertsFromPEM(rc.CAData)
+	}
+	if rc.CAFile != "" {
+		if pem, err := os.ReadFile(rc.CAFile); err == nil {
+			pool.AppendCertsFromPEM(pem)
+		}
+	}
+	return pool
+}
+
 // New builds the clientset and dynamic client from Config.
 func New(cfg Config) (*Client, error) {
 	rc, err := BuildConfig(cfg)
@@ -176,18 +218,47 @@ func New(cfg Config) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("dynamic client: %w", err)
 	}
-	// Direct pod-HTTPS (R1.10's 8000) is signed by the cluster server CA, a
-	// per-cluster secret whose plumbing is Phase 2's (R1.8). Until that lands
-	// the verified transport for 8000 is pods/proxy — the API server presents
-	// its own certificate there — and direct pod-HTTPS skips verification.
-	// R1.7's direct-first ordering is about latency, not trust.
-	tlsCfg := &tls.Config{InsecureSkipVerify: true} //nolint:gosec // see comment
-	if rc.CAFile != "" || len(rc.CAData) > 0 {
-		// An explicit cluster CA (from the kubeconfig we did load) is trusted
-		// normally; skipping verification is only for the no-CA case.
-		tlsCfg.InsecureSkipVerify = rc.Insecure
+	return newWithRestConfig(rc, cs, dyn, cfg)
+}
+
+// newWithRestConfig is New with the three resolved arguments passed in, so a test
+// can build the transport New builds without standing up a clientset for it. The
+// clientset and dynamic client are allowed to be nil; nothing here reads them.
+//
+// Why the direct transport's TLS configuration is what it is, in two halves.
+//
+// RootAuthorities, not InsecureSkipVerify. The rule this replaces was "skip
+// verification unless a cluster CA is present", on the reasoning that R1.10's
+// 8000 is signed by the cluster server CA, which this client has no handle on,
+// so pods/proxy was the verified path and direct pod-HTTPS the unverified one.
+// That premise is measured false, in both directions, on the reference cluster
+// (2026-12-27):
+//
+//   - A CNPG instance server certificate is signed by a per-cluster authority
+//     CNPG generates itself, so a *verified* direct scrape of 8000 was
+//     unreachable from here anyway: no root this client could load contains that
+//     authority. The InsecureSkipVerify this line carried therefore bought
+//     nothing a verified transport could not also have bought, and skipped it
+//     anyway.
+//   - The pods that need verification are the ones the skip is wrong for. The
+//     reference cluster's instance-manager presents a server certificate with no
+//     IP SANs at all — "tls: failed to verify certificate for 10.42.0.183
+//     because it doesn't contain any IP SANs" — which makes every pod-IP address
+//     of 8000 unverifiable by hostname, and the verified transport for that port
+//     pods/proxy, where the API server presents its own certificate. That
+//     certificate chains to a root trustRoots always has.
+//
+// So verification is the default, and the exception has to be asked for by name:
+// rc.Insecure, which --insecure-skip-verify sets and which R1.11's tunnelled
+// endpoints are the case it exists for. An http:// address carries no
+// certificate to verify either way, so S5's 9127 and the pod-local rows are
+// unaffected by the change.
+func newWithRestConfig(rc *rest.Config, cs kubernetes.Interface, dyn dynamic.Interface, cfg Config) (*Client, error) {
+	tlsCfg := &tls.Config{RootCAs: trustRoots(rc)}
+	if rc.Insecure {
+		tlsCfg.InsecureSkipVerify = true //nolint:gosec // R1.11's flag is the operator's, not ours
 	}
-	c := &Client{
+	return &Client{
 		cfg:       cfg,
 		restCfg:   rc,
 		Clientset: cs,
@@ -197,14 +268,18 @@ func New(cfg Config) (*Client, error) {
 			Transport: bearerRoundTripper{
 				token: rc.BearerToken,
 				base: &http.Transport{
-					TLSClientConfig: tlsCfg,
 					MaxIdleConns:    64,
 					IdleConnTimeout: 90 * time.Second,
+					TLSClientConfig: tlsCfg,
+					// No dialer: http.Transport's own dials by DNS, which is the
+					// only shape of address that can ever verify against a
+					// certificate's SANs. A pod IP cannot, and is served by
+					// pods/proxy instead — see StatusURL's docblock in
+					// transport.go.
 				},
 			},
 		},
-	}
-	return c, nil
+	}, nil
 }
 
 // bearerRoundTripper attaches the service-account credential to every request
@@ -278,6 +353,15 @@ type Target struct {
 // the API endpoint is tunnelled (measured: 502 through a tunnel while exec and
 // port-forward to the same pod both work). Direct-first is the mitigation; when
 // both fail, the error text names both paths that were tried.
+//
+// One consequence of the direct transport now verifying (see trustRoots), stated
+// here because it is the reason this method exists beside GetDirect: on R1.10's
+// 8000 the direct attempt cannot succeed in-cluster, because a CNPG instance
+// certificate carries no IP SANs. The fallback is therefore not an error path on
+// that port, it is the path, and it is authenticated and verified — it presents
+// the API server's certificate, which trustRoots already trusts. The cost is one
+// failed TLS handshake per 8000 target per round, which is what --use-proxy=true
+// buys when it is worth not paying.
 func (c *Client) Get(ctx context.Context, t Target) (int, []byte, error) {
 	if !c.cfg.UseProxy && t.DirectURL != "" {
 		status, body, err := c.getURL(ctx, t.DirectURL)
@@ -309,7 +393,15 @@ func (c *Client) Get(ctx context.Context, t Target) (int, []byte, error) {
 	return http.StatusOK, body, nil
 }
 
-// getURL issues a plain HTTP GET against a direct URL.
+// getURL issues a plain HTTP GET against a direct URL, through the direct
+// transport's verified TLS configuration (see trustRoots).
+//
+// A TLS failure is a transport failure like any other, so an
+// "x509: certificate signed by unknown authority" or a missing-IP-SAN error
+// from a pod-IP address comes back as an error and a caller that has a
+// pods/proxy fallback is allowed to try it. What getURL does not do is decide
+// that for them, or report the endpoint down itself; it reports the failure the
+// transport gave it.
 func (c *Client) getURL(ctx context.Context, url string) (int, []byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {

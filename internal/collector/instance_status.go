@@ -116,21 +116,32 @@ const InstanceStatusInterval = DefaultInterval
 // kube.Client.GetDirect, the same one the other three take, so wiring this in
 // cmd/pgsi is `kc.GetDirect` with no adapter.
 //
-// Two transport facts belong to this seam and not to the call site:
+// Three transport facts belong to this seam and not to the call site:
 //
-//   - Direct pod-HTTPS skips certificate verification until the cluster server
-//     CA's plumbing lands (R1.8): internal/kube/client.go's New carries the
-//     InsecureSkipVerify note for exactly this port, "Direct pod-HTTPS (R1.10's
-//     8000) is signed by the cluster server CA ... Until that lands the verified
-//     transport for 8000 is pods/proxy". GetDirect is direct-only, so this
-//     collector runs on the unverified direct path.
-//   - The pods/proxy fallback R1.7 defines is therefore not wired here. It needs
-//     the pod's namespace and name to build the proxy path, and the seam's
-//     signature carries a URL and nothing else — the same signature the other
-//     three collectors' seams carry. An unreachable pod IP fails the round, and
-//     §3.3's failure-isolation rule is what makes that acceptable: the error is
-//     recorded in pgsi_collector_collection_errors_total for the one target and
-//     never blocks the others.
+//   - A direct GET against a pod IP on this port cannot verify the certificate,
+//     and never could: CNPG's instance server certificate is issued for DNS
+//     names, and on the reference cluster it carries no IP SANs at all, so every
+//     https://<podIP>:8000 address is unverifiable by hostname. The verified
+//     transport for 8000 is therefore pods/proxy, where the API server presents
+//     its own certificate. This seam carries a URL and nothing else, so it cannot
+//     build the pods/proxy path — it needs the pod's namespace and name — which
+//     is the same limitation the other three collectors' seams carry.
+//   - cmd/pgsi wires this collector's fetch to kube.Client.GetDirect, which has no
+//     pods/proxy fallback, so the round fails on the certificate error above.
+//     Get — the method that does have the fallback — is the other way to wire it,
+//     and its Target shape (Namespace, Pod, Port, Scheme, Path) has everything
+//     needed to address the pod both ways. The collector's Descriptor already
+//     names SourceInstanceStatus, and scheduler.Run pairs a collector with a
+//     target only when both name the same Source, so the S4 target this file's
+//     round is driven by is the one carrying the pod identity. Switching the
+//     wiring is a change to cmd/pgsi's newRegistry, not to this file.
+//
+// These facts are recorded rather than fixed here because the fix is cmd/pgsi's
+// wiring, not this file's, and because a collector that failed its round with a
+// certificate error is a collector reporting the truth. §3.3's
+// failure-isolation rule is what makes a failing round acceptable while it stands:
+// the error is recorded in pgsi_collector_collection_errors_total for the one
+// target and never blocks the others. It is not, however, acceptable indefinitely.
 type InstanceStatusFetch func(ctx context.Context, url string) (status int, body []byte, err error)
 
 // reasonLastFailedWAL is the S4 backup event's machine name.
