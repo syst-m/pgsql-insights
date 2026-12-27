@@ -252,6 +252,23 @@ type QuerySpec struct {
 	// checks an Extra (unqualifiedCall) — a check that had to re-parse SQL to find
 	// its own inputs is a check that gets skipped, which is D20's S10.
 	Where string
+	// Schema is the schema the view's FROM is qualified with, for the views whose
+	// schema is not a property of the view.
+	//
+	// It is empty for every pg_catalog relation, where pgversion.Schema answers
+	// from the matrix itself. It is *required* for the two pg_stat_statements
+	// views: an extension's objects live in whatever schema the operator ran
+	// CREATE EXTENSION in, so the collector resolves that from
+	// `pg_catalog.pg_extension` (statements.go's extensionSchema) before it
+	// builds the projection and passes the answer here.
+	//
+	// A field rather than a fourth parameter to Project for D20's S7's reason —
+	// the spec is the channel a collector uses to supply what the matrix cannot,
+	// and it is already where Extras and Where travel. An empty Schema on an
+	// extension view is caught twice over: Project builds a FROM with an empty
+	// qualifier, and ValidateProjection rejects a projection whose Schema is not
+	// a valid identifier.
+	Schema string
 }
 
 // Projection is one view's query and the column names its rows carry, in SELECT
@@ -272,6 +289,18 @@ type Projection struct {
 	// spec's own fields rather than re-derive them from SQL (D20's S10).
 	Extras []Extra
 	Where  string
+	// Schema is the schema Query's own FROM names — the schema its FROM was built
+	// with, carried so that ValidateProjection can require the two to agree.
+	//
+	// This is the provenance half of R2.5's 2026-12-27 ruling (S471). The check
+	// used to be membership in a closed literal pair, {pg_catalog,
+	// pg_stat_statements}, and the pair is what let a schema through that was
+	// declared, checked and wrong: `pg_stat_statements` was in the set, the FROM
+	// was built from it, the check passed, and the relation did not exist on the
+	// cluster the code runs against. Membership asks "is this a schema we have
+	// seen"; this asks "is this the schema this query was built from", and only
+	// the second one notices a query that was built from a value nobody resolved.
+	Schema string
 }
 
 // Project builds the query R2.4 and R2.5 prescribe for one view on one major.
@@ -280,6 +309,10 @@ type Projection struct {
 // prefix from pgversion.Schema (R2.5's), which is the whole requirement: the
 // collector never writes a table name, so it cannot write one unqualified or
 // misspell it, and it cannot select a column that this major does not have.
+//
+// The resolved schema travels in and out of the same call: QuerySpec.Schema in,
+// Projection.Schema out, both naming the one value the FROM was built with. That
+// symmetry is what ValidateProjection's equality check reads.
 //
 // The spec carries the two things the matrix cannot express — derived expressions
 // and a filter — and every caller passes one, the empty one being the common case;
@@ -306,7 +339,8 @@ func Project(view pgversion.View, major int, spec QuerySpec) (Projection, bool) 
 	list = append(list, "now() AS "+SourceNowColumn)
 	names = append(names, SourceNowColumn)
 
-	query := "SELECT " + strings.Join(list, ", ") + " FROM " + pgversion.Schema(view) + "." + string(view)
+	schema := pgversion.Schema(view, spec.Schema)
+	query := "SELECT " + strings.Join(list, ", ") + " FROM " + schema + "." + string(view)
 	if spec.Where != "" {
 		query += " WHERE " + spec.Where
 	}
@@ -316,6 +350,7 @@ func Project(view pgversion.View, major int, spec QuerySpec) (Projection, bool) 
 		Columns: names,
 		Extras:  spec.Extras,
 		Where:   spec.Where,
+		Schema:  schema,
 	}, true
 }
 
@@ -429,19 +464,44 @@ func parseTimestamp(raw string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// knownSchemas is the closed set of schemas a projection may reference, and the
-// set R2.5's qualification rule is checked against.
+// acceptedSchemas is the set of schemas a projection's hand-written expressions
+// may qualify a call with, and it is derived from the projection rather than
+// declared as a literal (A3's ruling, 2026-12-27, S471).
 //
-// It is the same pair the FROM-clause check used to spell inline (" FROM
-// pg_catalog." / " FROM pg_stat_statements."), pulled out so the FROM check and
-// the expression check (unqualifiedCall) consult one answer instead of two. The
-// set is closed because pgversion.Schema is the only other place a schema is
-// named in the package, and both members come from its view→schema mapping.
-var knownSchemas = []string{"pg_catalog", "pg_stat_statements"}
+// This replaces `knownSchemas`, the closed literal pair {pg_catalog,
+// pg_stat_statements} the FROM check and unqualifiedCall used to share. The pair
+// went with the schema literal it carried: an extension's schema is resolved from
+// `pg_catalog.pg_extension` per round, so no package-level list can name it, and
+// a list that did name it is exactly the defect — a schema declared, checked and
+// wrong passes a membership check.
+//
+// Two members, both for a reason that survives the literal:
+//
+//   - pgversion.SchemaCatalog, because every projection may call into the system
+//     catalogue and that schema is a property of PostgreSQL rather than of any
+//     one round. statements.go's Extra is the standing example: the FROM is
+//     `<resolved>.pg_stat_statements` and the expression beside it is
+//     `pg_catalog.pg_get_userbyid(userid)`.
+//   - the projection's own Schema, because the round resolved it and a reference
+//     into the same schema the query reads is not shadowable by anything
+//     search_path can move.
+//
+// A projection whose Schema is empty (an unresolved extension view) gets the
+// catalogue alone, and ValidateProjection rejects the projection on its Schema
+// before the expression check is reached.
+func acceptedSchemas(from string) []string {
+	if from == "" || from == pgversion.SchemaCatalog {
+		return []string{pgversion.SchemaCatalog}
+	}
+	return []string{pgversion.SchemaCatalog, from}
+}
 
-// knownSchema reports whether schema is one of knownSchemas.
-func knownSchema(schema string) bool {
-	for _, s := range knownSchemas {
+// knownSchema reports whether schema is one the projection named by `from` may
+// qualify a call with. `from` is the parameter A3's implementation note asks for:
+// the resolved value is an argument, not a package literal, which is what keeps
+// the FROM check and the expression check consulting one answer instead of two.
+func knownSchema(schema, from string) bool {
+	for _, s := range acceptedSchemas(from) {
 		if s == schema {
 			return true
 		}
@@ -476,8 +536,8 @@ func knownSchema(schema string) bool {
 // function costs a false negative. That asymmetry is why the list is grouped by
 // category here rather than pasted as one flat word list.
 //
-// It is a map where knownSchemas is a slice because it has 96 members instead of
-// two; the loop in knownSchema is fine for two and noise for 96.
+// It is a map where acceptedSchemas is a slice because it has 96 members instead
+// of two; the loop in knownSchema is fine for two and noise for 96.
 var sqlKeywords = map[string]struct{}{
 	// Postgres's reserved words (Appendix C, "reserved").
 	"all": {}, "analyse": {}, "analyze": {}, "and": {}, "any": {},
@@ -556,7 +616,12 @@ func identBefore(expr string, p int) (name string, start int) {
 }
 
 // unqualifiedCall returns the first function call in expr that is not qualified
-// with a schema from knownSchemas, or "" when every call in it is qualified.
+// with a schema the projection accepts (acceptedSchemas), or "" when every call in
+// it is.
+//
+// `from` is the projection's own resolved schema, passed rather than read from a
+// package literal (A3's implementation note, 2026-12-27): the literal it read
+// before was a two-element list, and the list is gone.
 //
 // It is a byte scan rather than a regexp because Go's RE2 has no lookbehind: the
 // question is what precedes each "(", and the only way to ask that with a regexp
@@ -575,7 +640,7 @@ func identBefore(expr string, p int) (name string, start int) {
 //     second argument is a string literal, not a call)
 //   - "coalesce(a, b)", "CASE WHEN x THEN (SELECT 1) END" → "" (the identifier left
 //     of the "(" is a keyword from sqlKeywords, so it is syntax, not a callee — S143)
-func unqualifiedCall(expr string) string {
+func unqualifiedCall(expr, from string) string {
 	for i := 0; i < len(expr); i++ {
 		if expr[i] != '(' {
 			continue
@@ -591,7 +656,7 @@ func unqualifiedCall(expr string) string {
 		}
 		if start > 0 && expr[start-1] == '.' {
 			schema, _ := identBefore(expr, start-1)
-			if knownSchema(schema) {
+			if knownSchema(schema, from) {
 				continue
 			}
 			return schema + "." + name
@@ -606,9 +671,10 @@ func unqualifiedCall(expr string) string {
 
 // ValidateProjection checks the three things about a projection that a typo would
 // break at runtime on the instance rather than in a test: that every column name
-// is a valid Postgres identifier, that the query names a schema Postgres has
-// (R2.5), and that every hand-written expression — each Extra.Expr and the Where
-// clause — qualifies every function it calls (D20's S10).
+// is a valid Postgres identifier, that the query's FROM names the schema the
+// projection was built with (R2.5, in the resolved form A3 ruled on 2026-12-27),
+// and that every hand-written expression — each Extra.Expr and the Where clause —
+// qualifies every function it calls (D20's S10).
 //
 // Every collector's projections() calls it on the projections it just built, on
 // every round (database.go, settings.go). The doc used to justify it as something
@@ -623,6 +689,17 @@ func ValidateProjection(p Projection) error {
 			return fmt.Errorf("collector: column name %q in projection %q is not a valid identifier", c, p.Query)
 		}
 	}
+	// The resolved schema must be one the instance could have: an identifier, so
+	// an unresolved extension view (Schema "") and a mistyped one both fail here
+	// rather than reaching the instance as ` FROM .pg_stat_statements`.
+	if !validIdent(p.Schema) {
+		return fmt.Errorf("collector: projection %q has no resolved schema on its FROM (R2.5: an extension's schema is resolved from pg_catalog.pg_extension, not guessed)", p.Query)
+	}
+	// Provenance, not membership: the FROM must be the schema this projection
+	// carries, which is the value Project built the string with. A hand-edited or
+	// half-resolved query that names a *different* schema fails here even when
+	// that other schema is a perfectly good one — which is the check the closed
+	// literal pair could not make, and the one S471's defect slipped through.
 	from := ""
 	if i := strings.Index(p.Query, " FROM "); i >= 0 {
 		rest := p.Query[i+len(" FROM "):]
@@ -630,8 +707,8 @@ func ValidateProjection(p Projection) error {
 			from = rest[:j]
 		}
 	}
-	if !knownSchema(from) {
-		return fmt.Errorf("collector: projection %q has no schema-qualified FROM (R2.5)", p.Query)
+	if from != p.Schema {
+		return fmt.Errorf("collector: projection %q has a FROM in schema %q, not the schema it was built with %q (R2.5)", p.Query, from, p.Schema)
 	}
 	// The hand-written half. The column names come from the matrix and the FROM
 	// clause from pgversion.Schema, so between them they cover everything Project
@@ -639,11 +716,11 @@ func ValidateProjection(p Projection) error {
 	// S10 found the gap: an Extra of {Expr: "age(datfrozenxid)"} passed while the
 	// same expression written in a query string would not.
 	for _, e := range p.Extras {
-		if bad := unqualifiedCall(e.Expr); bad != "" {
+		if bad := unqualifiedCall(e.Expr, p.Schema); bad != "" {
 			return fmt.Errorf("collector: extra expression %q in projection %q calls %s without a schema (R2.5: schema-qualify every catalog reference)", e.Expr, p.Query, bad)
 		}
 	}
-	if bad := unqualifiedCall(p.Where); bad != "" {
+	if bad := unqualifiedCall(p.Where, p.Schema); bad != "" {
 		return fmt.Errorf("collector: WHERE clause %q in projection %q calls %s without a schema (R2.5: schema-qualify every catalog reference)", p.Where, p.Query, bad)
 	}
 	return nil

@@ -36,6 +36,16 @@ func (f *fakeTx) Query(_ context.Context, query string) ([]Row, error) {
 	if f.failOn == query {
 		return nil, errors.New("fake: query failed")
 	}
+	// The extension-schema resolution (S471) is answered here rather than from
+	// f.rows, and the reason is that it is the fake standing in for a *server*
+	// rather than for a canned row set: every fixture's database has
+	// pg_stat_statements in stmtSchema, which is what a real
+	// `SELECT n.nspname FROM pg_catalog.pg_extension …` returns there. Requiring
+	// every statements fixture to register it by hand would turn one fact about
+	// the fake's world into a line in every test that builds one.
+	if query == extensionSchemaQuery {
+		return []Row{{"nspname": stmtSchema}}, nil
+	}
 	return f.rows[query], nil
 }
 
@@ -217,7 +227,7 @@ func TestDatabaseQueriesAreSchemaQualified(t *testing.T) {
 			t.Fatalf("PG%d: %d projections, want %d", major, len(projections), len(databaseViews))
 		}
 		for _, pv := range projections {
-			want := " FROM " + pgversion.Schema(pv.view) + "." + string(pv.view)
+			want := " FROM " + pgversion.Schema(pv.view, "") + "." + string(pv.view)
 			// Containment, not suffix: a view with a WHERE clause (pg_database,
 			// D20's S7) no longer ends at the table name, and a suffix check would
 			// have failed on the very query the fix added. The suffix check survives

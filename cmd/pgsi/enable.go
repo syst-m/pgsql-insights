@@ -464,7 +464,10 @@ func probeExtension(ctx context.Context, opener collector.SQLOpener, tgt collect
 	if opener == nil {
 		return false, errors.New("enable: no SQL opener; configure --credential-secret or --credential-username to verify by query")
 	}
-	query, ok := pgversion.Query(pgversion.ViewExtension, tgt.PGMajor)
+	// The empty extension schema is correct here, not a placeholder: pg_extension
+	// is a pg_catalog relation, and pgversion.Schema's extSchema parameter is only
+	// read for the two pg_stat_statements views.
+	query, ok := pgversion.Query(pgversion.ViewExtension, tgt.PGMajor, "")
 	if !ok {
 		return false, fmt.Errorf("enable: no pg_extension query for PostgreSQL major %d on %s", tgt.PGMajor, tgt.Key())
 	}

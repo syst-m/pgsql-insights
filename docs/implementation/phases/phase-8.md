@@ -440,7 +440,7 @@ the one command (`out=$(... 2>&1); rc=$?`) rather than through a pipe.
   registry exists and before the scheduler is built — so the collector the scheduler holds is the
   collector the sink is attached to, which is the property an inline block at that call site could
   not have been tested for. `TestAttachStatementSinkWiresTheRoundIntoTheStore`
-  (`cmd/pgsi/main_test.go:656`) runs **two** `Collect` rounds, and the two-round shape is the
+  (`cmd/pgsi/main_test.go:661`) runs **two** `Collect` rounds, and the two-round shape is the
   strongest instrument in this round: the rollup is a delta table, R3.3's first rule writes no rollup
   row on a first round, so a single round proves nothing landed and a test that ran one would pass
   against a store that never received a row. The test then reads the delta back through

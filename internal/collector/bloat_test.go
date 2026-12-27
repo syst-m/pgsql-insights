@@ -196,7 +196,7 @@ func TestBloatQueriesAreSchemaQualified(t *testing.T) {
 			t.Fatalf("PG%d: %d projections, want %d", major, len(projections), len(bloatViews))
 		}
 		for _, pv := range projections {
-			want := " FROM " + pgversion.Schema(pv.view) + "." + string(pv.view)
+			want := " FROM " + pgversion.Schema(pv.view, "") + "." + string(pv.view)
 			if !strings.Contains(pv.Query, want) {
 				t.Errorf("PG%d %s: query %q does not contain %q (R2.5)", major, pv.view, pv.Query, want)
 			}
@@ -293,8 +293,8 @@ func TestBloatR74Expressions(t *testing.T) {
 			t.Errorf("next_autovacuum expression %q is missing %s", next, want)
 		}
 	}
-	if bad := unqualifiedCall(next); bad != "" {
-		t.Errorf("unqualifiedCall(next_autovacuum) = %q, want empty", bad)
+	if bad := unqualifiedCall(next, pgversion.SchemaCatalog); bad != "" {
+		t.Errorf("unqualifiedCall(next_autovacuum, pgversion.SchemaCatalog) = %q, want empty", bad)
 	}
 
 	// over_autovacuum_threshold: a CASE, no coalesce, and every "(" in a position the
@@ -313,8 +313,8 @@ func TestBloatR74Expressions(t *testing.T) {
 			t.Errorf("over_autovacuum_threshold expression %q is missing %s", over, want)
 		}
 	}
-	if bad := unqualifiedCall(over); bad != "" {
-		t.Errorf("unqualifiedCall(over_autovacuum_threshold) = %q, want empty: a non-empty answer fails ValidateProjection on every round", bad)
+	if bad := unqualifiedCall(over, pgversion.SchemaCatalog); bad != "" {
+		t.Errorf("unqualifiedCall(over_autovacuum_threshold, pgversion.SchemaCatalog) = %q, want empty: a non-empty answer fails ValidateProjection on every round", bad)
 	}
 
 	// S143's fix, asserted rather than narrated. Before sqlKeywords the scan read
@@ -324,14 +324,14 @@ func TestBloatR74Expressions(t *testing.T) {
 	// unchanged on purpose: the checker accepts pg_catalog.coalesce, so the checker
 	// was never what forbade it, and pinning that keeps the fix from being mistaken
 	// for a rule that coalesce must be qualified.
-	if got := unqualifiedCall("CASE WHEN x IS NULL THEN (SELECT y FROM pg_catalog.pg_class) END"); got != "" {
-		t.Errorf(`unqualifiedCall("CASE WHEN x IS NULL THEN (SELECT y FROM pg_catalog.pg_class) END") = %q, want empty (S143: "THEN" is a keyword, not a callee)`, got)
+	if got := unqualifiedCall("CASE WHEN x IS NULL THEN (SELECT y FROM pg_catalog.pg_class) END", pgversion.SchemaCatalog); got != "" {
+		t.Errorf(`unqualifiedCall("CASE WHEN x IS NULL THEN (SELECT y FROM pg_catalog.pg_class) END", pgversion.SchemaCatalog) = %q, want empty (S143: "THEN" is a keyword, not a callee)`, got)
 	}
-	if got := unqualifiedCall("coalesce(a, b)"); got != "" {
-		t.Errorf(`unqualifiedCall("coalesce(a, b)") = %q, want empty (S143: COALESCE is SQL-standard syntax, and there is no pg_catalog.coalesce to qualify it with)`, got)
+	if got := unqualifiedCall("coalesce(a, b)", pgversion.SchemaCatalog); got != "" {
+		t.Errorf(`unqualifiedCall("coalesce(a, b)", pgversion.SchemaCatalog) = %q, want empty (S143: COALESCE is SQL-standard syntax, and there is no pg_catalog.coalesce to qualify it with)`, got)
 	}
-	if got := unqualifiedCall("pg_catalog.coalesce(a, b)"); got != "" {
-		t.Errorf(`unqualifiedCall("pg_catalog.coalesce(a, b)") = %q, want empty: the checker accepts the qualified form, so the checker is not what forbids it — Postgres does (S143)`, got)
+	if got := unqualifiedCall("pg_catalog.coalesce(a, b)", pgversion.SchemaCatalog); got != "" {
+		t.Errorf(`unqualifiedCall("pg_catalog.coalesce(a, b)", pgversion.SchemaCatalog) = %q, want empty: the checker accepts the qualified form, so the checker is not what forbids it — Postgres does (S143)`, got)
 	}
 
 	// never_analyzed: no parenthesis anywhere.

@@ -595,6 +595,11 @@ type stmtWireTx struct {
 func (t *stmtWireTx) Query(_ context.Context, q string) ([]collector.Row, error) {
 	t.queries = append(t.queries, q)
 	switch {
+	case strings.Contains(q, "pg_catalog.pg_extension"):
+		// The extension-schema resolution the statements round issues first
+		// (S471: R2.5's schema is resolved from pg_extension, not named). The
+		// answer is the reference cluster's, `public`.
+		return []collector.Row{{"nspname": "public"}}, nil
 	case strings.Contains(q, "pg_stat_statements_info"):
 		return []collector.Row{{
 			collector.SourceNowColumn: wireSourceNow,
@@ -708,8 +713,12 @@ func TestAttachStatementSinkWiresTheRoundIntoTheStore(t *testing.T) {
 	if tx.stmtRounds != 2 {
 		t.Errorf("statements-view queries = %d, want 2 (one per round)", tx.stmtRounds)
 	}
-	if !sawView(tx.queries, "pg_stat_statements_info") || !sawView(tx.queries, "pg_stat_statements") {
-		t.Errorf("the rounds queried %v; want both views", tx.queries)
+	// Matched on the FROM, not on the view name: the extension-schema resolution
+	// (S471) is itself a query that mentions pg_stat_statements, so a substring
+	// match on the name would be satisfied by the one query that reads the
+	// catalogue and never reads either view.
+	if !sawFrom(tx.queries, "public.pg_stat_statements_info") || !sawFrom(tx.queries, "public.pg_stat_statements") {
+		t.Errorf("the rounds queried %v; want both views read from the resolved schema", tx.queries)
 	}
 
 	// The read-back: the rounds' rows persisted, and the dimension rollups the
@@ -781,9 +790,10 @@ func TestAttachStatementSinkGates(t *testing.T) {
 }
 
 // sawView reports whether any recorded query targets the named view.
-func sawView(queries []string, view string) bool {
+// sawFrom reports whether some query reads `schema.view` as its FROM target.
+func sawFrom(queries []string, qualified string) bool {
 	for _, q := range queries {
-		if strings.Contains(q, view) {
+		if strings.Contains(q, " FROM "+qualified) {
 			return true
 		}
 	}

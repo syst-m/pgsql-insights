@@ -50,10 +50,10 @@ const poolerClientsViewGroup = "pooler-clients"
 //
 // It is a literal and not a Project() result. Project (sql.go:251) assembles
 // `SELECT <columns> FROM <schema>.<view>` from the pgversion matrix, and pgbouncer's
-// admin commands are not matrix views: knownSchemas (sql.go:373) is the closed set
-// {pg_catalog, pg_stat_statements}, and ValidateProjection (sql.go:483) rejects a
-// projection whose FROM clause names a schema outside it. "SHOW CLIENTS" has no FROM
-// clause at all, so R2.5's qualification rule has nothing here to check — the
+// admin commands are not matrix views: ValidateProjection (sql.go) requires a
+// projection to carry the schema its own FROM was built with, which replaced the
+// closed literal pair S471 refuted, and there is no schema to carry here.
+// "SHOW CLIENTS" has no FROM clause at all, so R2.5 has nothing to check — the
 // projection machinery is not being bypassed, it is not applicable, which is the
 // same reason pooler.go's HTTP collector leaves ViewGroups empty rather than
 // inventing a group of URL paths.

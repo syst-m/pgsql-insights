@@ -367,7 +367,7 @@ func TestR2_4EnumeratedCases(t *testing.T) {
 
 func TestQueryAndSchema(t *testing.T) {
 	// R2.5: every catalog reference schema-qualified, every column named.
-	q, ok := Query(ViewLocks, Major16)
+	q, ok := Query(ViewLocks, Major16, "")
 	if !ok {
 		t.Fatal("Query(pg_locks, 16) not found")
 	}
@@ -380,21 +380,47 @@ func TestQueryAndSchema(t *testing.T) {
 		t.Error("Query used SELECT *: R2.5 requires the projection to name every column")
 	}
 
-	q, ok = Query(ViewStatStatements, Major17)
+	// The extension's schema is a parameter (S471) and not a literal in this
+	// package. The reference cluster has pg_stat_statements in `public` and no
+	// schema called `pg_stat_statements` at all, so the old assertion here --
+	// "R2.5 spells the extension's schema pg_stat_statements" -- pinned the
+	// defect and is why the assumption looked ratified. What is pinned instead is
+	// that the answer follows the value the caller resolved, and that it does not
+	// invent one when the caller has not.
+	q, ok = Query(ViewStatStatements, Major17, "extensions")
 	if !ok {
 		t.Fatal("Query(pg_stat_statements, 17) not found")
 	}
-	if !strings.HasSuffix(q, " FROM pg_stat_statements.pg_stat_statements") {
-		t.Errorf("Query(pg_stat_statements,17) FROM clause = %q; R2.5 spells the extension's schema pg_stat_statements",
+	if !strings.HasSuffix(q, " FROM extensions.pg_stat_statements") {
+		t.Errorf("Query(pg_stat_statements,17) FROM clause = %q; it must be the resolved schema, not a literal",
 			q[strings.Index(q, " FROM "):])
 	}
-	if Schema(ViewStatStatementsInfo) != "pg_stat_statements" {
-		t.Errorf("Schema(pg_stat_statements_info) = %q", Schema(ViewStatStatementsInfo))
+	q, ok = Query(ViewStatStatements, Major17, "public")
+	if !ok {
+		t.Fatal("Query(pg_stat_statements, 17) not found")
 	}
-	if Schema(ViewStatActivity) != "pg_catalog" {
-		t.Errorf("Schema(pg_stat_activity) = %q", Schema(ViewStatActivity))
+	if !strings.HasSuffix(q, " FROM public.pg_stat_statements") {
+		t.Errorf("Query(pg_stat_statements,17) FROM clause = %q; the reference cluster's answer is public",
+			q[strings.Index(q, " FROM "):])
 	}
-	if _, ok := Query(ViewStatCheckpointer, Major16); ok {
+	if Schema(ViewStatStatementsInfo, "extensions") != "extensions" {
+		t.Errorf("Schema(pg_stat_statements_info, extensions) = %q", Schema(ViewStatStatementsInfo, "extensions"))
+	}
+	// Unresolved is not `pg_stat_statements` and not `pg_catalog`: it is the empty
+	// string, which ValidateProjection refuses rather than letting a FROM with no
+	// qualifier reach the instance.
+	if got := Schema(ViewStatStatements, ""); got != "" {
+		t.Errorf("Schema(pg_stat_statements, unresolved) = %q, want the empty string: the schema is resolved from pg_catalog.pg_extension, not guessed", got)
+	}
+	// extSchema is read for the extension's views only; a pg_catalog relation's
+	// answer is a property of the view.
+	if got := Schema(ViewStatActivity, "extensions"); got != SchemaCatalog {
+		t.Errorf("Schema(pg_stat_activity, extensions) = %q, want %q", got, SchemaCatalog)
+	}
+	if got := Schema(ViewExtension, "extensions"); got != SchemaCatalog {
+		t.Errorf("Schema(pg_extension, extensions) = %q, want %q", got, SchemaCatalog)
+	}
+	if _, ok := Query(ViewStatCheckpointer, Major16, ""); ok {
 		t.Error("Query(pg_stat_checkpointer, 16) returned a statement for a view that does not exist there")
 	}
 }

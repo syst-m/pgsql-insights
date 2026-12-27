@@ -18,7 +18,7 @@ var _ Collector = (*LogsCollector)(nil)
 // logsNow is the clock every logs assertion here is measured against.
 //
 // It is a file-local clock rather than the package's shared fixedClock
-// (database_test.go:77) for events_test.go:25-36's reason, restated because it
+// (database_test.go:87) for events_test.go:25-36's reason, restated because it
 // applies here verbatim: fixedClock is 2026-11-22T12:30Z, and every timestamp in
 // the fixture below is 2026-12-10 09:00:xx. An IngestTime before the SourceTime
 // it was derived from is representable and legal, but it makes the pair

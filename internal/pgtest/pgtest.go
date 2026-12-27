@@ -93,6 +93,13 @@ const pgPort = "5432/tcp"
 // what the image creates for a custom user, and what pg_isready probes below.
 const appRole = "pgsi"
 
+// statStatements is the extension the harness installs, and it is a name and not
+// an import of collector.PGStatStatements: pgtest is tagged `integration` and
+// importing the package under test from the harness that starts its servers is a
+// cycle waiting to happen. The string is the one place a third copy would live;
+// integration_test.go's extensionGated is the other, and it already spells it.
+const statStatements = "pg_stat_statements"
+
 // appPassword is the container's password. It is a constant rather than a secret:
 // the container exists for one test run, the credential never leaves the machine,
 // and A1's test reads it back out of the environment rather than out of a
@@ -189,6 +196,15 @@ func Start(ctx context.Context, major int) (Server, error) {
 				"POSTGRES_DB":       appRole,
 			},
 			ExposedPorts: []string{pgPort},
+			// pg_stat_statements is preloaded, and the reason is that the two
+			// matrix views it owns are otherwise unanswerable: without the
+			// extension the collector's integration test skips them
+			// (integration_test.go's extensionGated), which is exactly how the
+			// schema defect S471 filed stayed invisible — the harness never had
+			// the extension, so the query that names its schema never ran.
+			// The parameter has to be a postmaster argument, so it goes on the
+			// command line rather than in a post-start exec.
+			Cmd: []string{"postgres", "-c", "shared_preload_libraries=" + statStatements},
 			// The name carries the pid for a reason that only shows up when two test
 			// binaries use the harness at once — which is what `go test -tags
 			// integration ./...` does, since it runs the collector's and this package's
@@ -209,6 +225,11 @@ func Start(ctx context.Context, major int) (Server, error) {
 	})
 	if err != nil {
 		return Server{}, fmt.Errorf("pgtest: start %s: %w", image, err)
+	}
+
+	if err := createStatStatements(ctx, c, appRole); err != nil {
+		_ = c.Terminate(ctx)
+		return Server{}, err
 	}
 
 	host, err := c.Host(ctx)
@@ -235,6 +256,28 @@ func Start(ctx context.Context, major int) (Server, error) {
 		SSLMode: "disable",
 		c:       c,
 	}, nil
+}
+
+// createStatStatements runs CREATE EXTENSION IF NOT EXISTS on the server that just
+// came up.
+//
+// It is a hard failure rather than a skip. A harness that quietly lacks the
+// extension makes every test that needs it report a skip and pass, which is how
+// the schema defect survived a green CI: the code queried a schema that did not
+// exist on the reference cluster and nothing in the test suite ever asked a server
+// about it. If the extension cannot be created here, the run should say so.
+func createStatStatements(ctx context.Context, c testcontainers.Container, role string) error {
+	exitCode, out, err := c.Exec(ctx, []string{
+		"psql", "--username", role, "--dbname", role, "--set", "ON_ERROR_STOP=1",
+		"--command", "CREATE EXTENSION IF NOT EXISTS " + statStatements,
+	})
+	if err != nil {
+		return fmt.Errorf("pgtest: create extension %s: %w", statStatements, err)
+	}
+	if exitCode != 0 {
+		return fmt.Errorf("pgtest: create extension %s exited %d: %s", statStatements, exitCode, out)
+	}
+	return nil
 }
 
 // StartBoth starts the pair the requirement asks for and returns them in Majors

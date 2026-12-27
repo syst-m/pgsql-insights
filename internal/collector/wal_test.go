@@ -210,7 +210,7 @@ func TestWALQueriesAreSchemaQualified(t *testing.T) {
 			t.Fatalf("PG%d: %d projections, want %d", major, len(projections), len(walViews))
 		}
 		for _, pv := range projections {
-			want := " FROM " + pgversion.Schema(pv.view) + "." + string(pv.view)
+			want := " FROM " + pgversion.Schema(pv.view, "") + "." + string(pv.view)
 			if !strings.HasSuffix(pv.Query, want) {
 				t.Errorf("PG%d %s: query %q does not end in %q (R2.5)", major, pv.view, pv.Query, want)
 			}
@@ -221,7 +221,7 @@ func TestWALQueriesAreSchemaQualified(t *testing.T) {
 			// The want-list appends the *Query* spelling of the source-now
 			// column, not the bare SourceNowColumn constant, because Project
 			// writes the two halves of a Projection in two different forms
-			// (sql.go:261-262): Query gets `now() AS pgsi_source_now`, Columns
+			// (sql.go:278-279): Query gets `now() AS pgsi_source_now`, Columns
 			// gets the bare alias `pgsi_source_now`. selectList parses Query, so
 			// a want-list built from the constant compares one representation's
 			// output against the other's name and fails on every major.

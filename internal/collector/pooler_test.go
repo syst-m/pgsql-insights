@@ -93,7 +93,7 @@ func poolerTarget() Target {
 }
 
 // poolerCfg is the config every pooler test uses: the package's shared injectable
-// clock (database_test.go:77's fixedClock, the one every SQL collector test uses)
+// clock (database_test.go:87's fixedClock, the one every SQL collector test uses)
 // as the Now, and no PoolerName, which is the shipped default.
 //
 // Reusing that var rather than minting a pooler-specific clock is what keeps

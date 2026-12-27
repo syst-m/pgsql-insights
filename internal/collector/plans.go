@@ -11,7 +11,7 @@ package collector
 // the rows and the ranking, and a plan is captured for rows the round returned. A
 // collector built without a sampler captures no plans and issues no extra queries,
 // which is the state every deployment was in before this file existed — the Plan
-// field's doc at statements.go:258 said the collector "always leaves it nil", and
+// field's doc at statements.go:309 said the collector "always leaves it nil", and
 // now says it leaves it nil unless a sampler is configured.
 //
 // R3.10's text (requirements.md:101) sets three constraints and one prohibition.

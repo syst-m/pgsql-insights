@@ -8,7 +8,7 @@
 // because go.mod had no Postgres driver" — had, not has — because the paragraph
 // now names the answer in the same breath it names the deferral. Before
 // internal/collector/pgxopener the only implementation of the interface in the
-// module was database_test.go:52's fakeOpener, and conn.go:22-23 carried the same
+// module was database_test.go:62's fakeOpener, and conn.go:22-23 carried the same
 // deferral ("consumed by whichever SQLOpener implementation the driver decision
 // produces"), which is now a statement about that file rather than an open
 // question. This file is the two pieces of cmd/pgsi-side glue the real opener

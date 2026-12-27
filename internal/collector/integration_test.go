@@ -188,7 +188,7 @@ func installedExtensions(t *testing.T, op *pgxopener.Opener, s integrationServer
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	query, ok := pgversion.Query(pgversion.ViewExtension, s.major)
+	query, ok := pgversion.Query(pgversion.ViewExtension, s.major, "")
 	if !ok {
 		t.Fatalf("PG %d: pgversion.Query(pg_extension) returned no SQL", s.major)
 	}
@@ -217,6 +217,37 @@ func extensionGated(view pgversion.View) string {
 		return "pg_stat_statements"
 	}
 	return ""
+}
+
+// installedExtensionSchemas answers "which schema does each installed extension
+// live in" for one server, by the same query the statement collector resolves
+// its FROM with.
+//
+// It exists because S471 made the schema a resolved value rather than a literal:
+// a test that built a pg_stat_statements FROM without resolving it would be
+// testing the old assumption, and R16.2's clause is about the SQL the *code*
+// produces, which is now the SQL the catalogue qualified.
+func installedExtensionSchemas(t *testing.T, op *pgxopener.Opener, s integrationServer) map[string]string {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.Background(), integrationTimeout)
+	defer cancel()
+	tx, err := op.Begin(ctx, s.tgt, collector.SQLConfig{})
+	if err != nil {
+		t.Fatalf("PG %d: begin read-only transaction: %v", s.major, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	rows, err := tx.Query(ctx, "SELECT e.extname AS extname, n.nspname AS nspname FROM pg_catalog.pg_extension AS e "+
+		"JOIN pg_catalog.pg_namespace AS n ON n.oid = e.extnamespace")
+	if err != nil {
+		t.Fatalf("PG %d: query pg_extension namespaces: %v", s.major, err)
+	}
+	out := make(map[string]string, len(rows))
+	for _, r := range rows {
+		out[r["extname"]] = r["nspname"]
+	}
+	return out
 }
 
 // viewsThatMustReturnRows is the subset of the matrix whose queries cannot
@@ -253,6 +284,7 @@ func TestIntegrationSQLExecutes(t *testing.T) {
 		t.Run(fmt.Sprintf("pg%d", s.major), func(t *testing.T) {
 			op := integrationOpener(t, s)
 			installed := installedExtensions(t, op, s)
+			schemas := installedExtensionSchemas(t, op, s)
 
 			ctx, cancel := context.WithTimeout(context.Background(), integrationTimeout)
 			defer cancel()
@@ -264,14 +296,20 @@ func TestIntegrationSQLExecutes(t *testing.T) {
 
 			var executed, skipped int
 			for _, view := range pgversion.Views(s.major) {
-				query, ok := pgversion.Query(view, s.major)
-				if !ok {
-					t.Errorf("PG %d: pgversion.Query(%s) returned no SQL, though pgversion.Views(%d) listed it", s.major, view, s.major)
-					continue
-				}
-				if ext := extensionGated(view); ext != "" && !installed[ext] {
+				ext := extensionGated(view)
+				if ext != "" && !installed[ext] {
 					t.Logf("PG %d %s: skipped (extension %s not installed on this server)", s.major, view, ext)
 					skipped++
+					continue
+				}
+				// R2.5's resolved form: an extension's view is qualified with the
+				// schema its pg_extension row names, not with a literal. Querying
+				// the literal was the defect S471 filed — on the reference cluster
+				// it is `public`, and there is no schema called
+				// `pg_stat_statements` there at all.
+				query, ok := pgversion.Query(view, s.major, schemas[ext])
+				if !ok {
+					t.Errorf("PG %d: pgversion.Query(%s) returned no SQL, though pgversion.Views(%d) listed it", s.major, view, s.major)
 					continue
 				}
 				rows, err := tx.Query(ctx, query)
@@ -318,8 +356,8 @@ type integrationCollector struct {
 // rather than dropping it silently.
 //
 // The statement collector is built without its plan sampler
-// (statements.go:927's WithPlanSampler, which cmd/pgsi/main.go:1595 does add):
-// statements.go:926 states that a collector built without one "captures no plans
+// (statements.go:1056's WithPlanSampler, which cmd/pgsi/main.go:1595 does add):
+// statements.go:1055 states that a collector built without one "captures no plans
 // and issues no extra queries", so the round here is the SQL the requirement asks
 // about and nothing else.
 func matrixSQLCollectors(opener collector.SQLOpener) []integrationCollector {

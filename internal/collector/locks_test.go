@@ -203,7 +203,7 @@ func TestLockFromRowPG16(t *testing.T) {
 	}
 	// The two timestamps are compared apart from the struct: parseTimestamp returns
 	// a zone named "+0000" where the fixture has time.UTC, so == on the struct
-	// reports two equal instants as different. database_test.go:320 uses .Equal for
+	// reports two equal instants as different. database_test.go:330 uses .Equal for
 	// the same reason, and the struct comparison below covers every other field.
 	if !got.WaitStart.Equal(want.WaitStart) {
 		t.Errorf("WaitStart = %s, want %s", got.WaitStart, want.WaitStart)

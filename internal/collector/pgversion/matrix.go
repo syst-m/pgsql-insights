@@ -161,30 +161,52 @@ func Exists(view View, major int) bool {
 // per-view-group and per-collector concerns, not per-view ones, so the collector
 // adds them; a matrix that emitted `… WHERE application_name <> …` for every
 // view would be wrong for the nine views that have no application_name column.
-func Query(view View, major int) (string, bool) {
+func Query(view View, major int, extSchema string) (string, bool) {
 	cols, ok := Columns(view, major)
 	if !ok {
 		return "", false
 	}
-	q := "SELECT " + strings.Join(cols, ", ") + " FROM " + Schema(view) + "." + string(view)
+	q := "SELECT " + strings.Join(cols, ", ") + " FROM " + Schema(view, extSchema) + "." + string(view)
 	return q, true
 }
 
-// Schema returns the schema R2.5 qualifies view with.
+// SchemaCatalog is the schema every non-extension relation in the matrix lives
+// in, as a Go value, so the places that need to name it do not retype it.
+const SchemaCatalog = "pg_catalog"
+
+// Schema returns the schema R2.5 qualifies view with, resolved rather than
+// named (A3's ruling, 2026-12-27, filed as S471).
 //
-// Everything in pg_catalog is `pg_catalog.`. The two pg_stat_statements
-// relations are the exception R2.5 itself names (`pg_stat_statements.…`): the
-// extension's objects live in the extension's own schema, which is the
-// convention CNPG's exporter spells that way. A cluster that created the
-// extension in a different schema needs the override R3.1's presence detection
-// supplies, not a guess from this table — which is why the answer here is the
-// convention and the collector is expected to confirm it via R3.1 first.
-func Schema(view View) string {
+// Everything in pg_catalog is `pg_catalog.`, and that half of the answer is a
+// property of the view: the matrix knows it and says it here.
+//
+// The two pg_stat_statements relations are not. `pg_stat_statements` is an
+// *extension*, not a schema — `CREATE EXTENSION` places its views in the schema
+// that was current at the time, `pg_extension.extrelocatable` is `t`, and an
+// operator may lawfully relocate them anywhere. On the reference cluster the
+// catalogue row reads `pg_stat_statements|public|t`, so the qualified name is
+// `public.pg_stat_statements`. This function used to return the literal
+// `pg_stat_statements` for those two views, on two claims that were both false:
+// that the extension's objects live in a schema of the extension's own name "as
+// the convention CNPG's exporter spells that way" (nothing in docs/research/
+// supports a CNPG convention, and the measured cluster refutes the result), and
+// that R3.1's presence detection supplies an override (it did not: SQLConfig had
+// no schema field and nothing in internal/ read extnamespace).
+//
+// So extSchema is a parameter and not a lookup. It is the schema
+// `pg_catalog.pg_extension` reports for the extension, resolved by the caller in
+// the same transaction that reads the views; the empty string means "not
+// resolved", and the answer for the two extension views is then the empty string
+// rather than a guess — the caller must notice, because a FROM built with an
+// empty schema is a query that fails at parse time rather than one that quietly
+// reads the wrong relation. ValidateProjection rejects it: a projection whose
+// Schema is not a valid identifier fails there.
+func Schema(view View, extSchema string) string {
 	switch view {
 	case ViewStatStatements, ViewStatStatementsInfo:
-		return "pg_stat_statements"
+		return extSchema
 	default:
-		return "pg_catalog"
+		return SchemaCatalog
 	}
 }
 

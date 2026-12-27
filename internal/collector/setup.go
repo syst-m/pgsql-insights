@@ -116,8 +116,31 @@ func SetupAction(state string) string {
 // a failure of the collector. The two messages Postgres returns are the
 // relation not existing and, when someone runs CREATE EXTENSION without the
 // preload, the explicit shared_preload_libraries error.
-func statementsSetupGap(err error) (string, bool) {
-	if err == nil {
+//
+// installed is whether the *same transaction's* read of pg_catalog.pg_extension
+// found the extension, and it is the first thing consulted (A3's ruling,
+// 2026-12-27, S472 — the second half of R3.16's 2026-12-22 ruling, of which
+// only the datname label had landed). Row present means the extension is here,
+// so a relation-not-found is not absence and is not a gap: it is this collector's
+// own query failing, and it must come back as an error rather than as a state.
+//
+// The catalogue answer gates the classification because the message cannot carry
+// it. On the reference cluster the collector queried `pg_stat_statements.` —
+// a schema that does not exist there, the extension being in `public` — and
+// Postgres answered `pq: relation "pg_stat_statements.pg_stat_statements" does
+// not exist (SQLSTATE 42P01)`. That string names pg_stat_statements and carries
+// 42P01, so it satisfied every condition below and the round reported
+// not_installed with a nil error: 1076 rounds, 2 errors, no data, and a
+// remediation telling the operator to run CREATE EXTENSION where it already was.
+// Reading the error string cannot tell "the extension is absent" from "we asked
+// the wrong question", and the two want different answers.
+//
+// There is no fifth state, and the ruling is explicit about why: not_installed is
+// wrong (it is installed), not_preloaded is wrong (the view exists, in `public`)
+// and not_created is wrong (CREATE EXTENSION ran), while a state meaning "pgsi
+// queried the wrong schema" would put our bug on an operator-facing gauge.
+func statementsSetupGap(err error, installed bool) (string, bool) {
+	if err == nil || installed {
 		return "", false
 	}
 	msg := err.Error()

@@ -44,7 +44,7 @@ func TestProjectQueryIsTheMatrixQuery(t *testing.T) {
 				want += ", " + e.Expr + " AS " + e.Alias
 			}
 			want += ", now() AS " + SourceNowColumn
-			want += " FROM " + pgversion.Schema(tc.view) + "." + string(tc.view)
+			want += " FROM " + pgversion.Schema(tc.view, "") + "." + string(tc.view)
 			if tc.spec.Where != "" {
 				want += " WHERE " + tc.spec.Where
 			}
@@ -240,12 +240,20 @@ func TestParseTimestamp(t *testing.T) {
 
 // TestValidateProjection checks the three typos that would otherwise surface as a
 // Postgres syntax error: a column name that is not an identifier, a FROM clause
-// with no schema (R2.5's whole point), and an expression that calls a function
-// without one. The third is D20's S10 — the check covered the first two and not the
-// one field a collector author types by hand, so `age(datfrozenxid)` passed.
+// that is not the schema the projection carries (R2.5's whole point, in the
+// resolved form A3 ruled on 2026-12-27), and an expression that calls a function
+// without one. The third is D20's S10 — the check covered the first two and not
+// the one field a collector author types by hand, so `age(datfrozenxid)` passed.
+//
+// The second check is provenance rather than membership, and the case that shows
+// the difference is at the end of this test: `information_schema` was rejected
+// before because it was not one of two literals, and it is rejected now because
+// the projection does not carry it. The literal is gone; what replaced it is
+// stronger, and the difference is the one S471's defect turned on.
 func TestValidateProjection(t *testing.T) {
 	if err := ValidateProjection(Projection{
 		Query:   "SELECT a, b FROM pg_catalog.pg_database",
+		Schema:  pgversion.SchemaCatalog,
 		Columns: []string{"a", "b"},
 	}); err != nil {
 		t.Errorf("valid projection rejected: %v", err)
@@ -253,28 +261,34 @@ func TestValidateProjection(t *testing.T) {
 
 	if err := ValidateProjection(Projection{
 		Query:   "SELECT a FROM pg_database",
+		Schema:  pgversion.SchemaCatalog,
 		Columns: []string{"a"},
 	}); err == nil {
 		t.Error("unqualified FROM accepted, want error (R2.5)")
 	}
 	if err := ValidateProjection(Projection{
 		Query:   "SELECT a FROM pg_catalog.pg_database",
+		Schema:  pgversion.SchemaCatalog,
 		Columns: []string{"a", "bad-name"},
 	}); err == nil {
 		t.Error("column name with a hyphen accepted, want error")
 	}
 	if err := ValidateProjection(Projection{
 		Query:   "SELECT a FROM pg_catalog.pg_database",
+		Schema:  pgversion.SchemaCatalog,
 		Columns: []string{"a", ""},
 	}); err == nil {
 		t.Error("empty column name accepted, want error")
 	}
-	// The extension's own schema is the exception R2.5 names, so it validates too.
+	// An unresolved schema is not a projection. This is the shape the old code
+	// produced for a pg_stat_statements view it had not resolved: the Schema empty
+	// and the FROM empty too, so the two agreed, and a membership check would have
+	// agreed with them as well.
 	if err := ValidateProjection(Projection{
-		Query:   "SELECT a FROM pg_stat_statements.pg_stat_statements",
+		Query:   "SELECT a FROM .pg_stat_statements",
 		Columns: []string{"a"},
-	}); err != nil {
-		t.Errorf("pg_stat_statements schema rejected: %v", err)
+	}); err == nil {
+		t.Error("projection with no resolved schema accepted, want error (R2.5)")
 	}
 
 	// D20's S10, the gap itself: Extra.Expr is the one field in the package a
@@ -283,6 +297,7 @@ func TestValidateProjection(t *testing.T) {
 	// would not.
 	if err := ValidateProjection(Projection{
 		Query:   "SELECT a, age(datfrozenxid) AS x FROM pg_catalog.pg_database",
+		Schema:  pgversion.SchemaCatalog,
 		Columns: []string{"a", "x"},
 		Extras:  []Extra{{Expr: "age(datfrozenxid)", Alias: "x"}},
 	}); err == nil {
@@ -292,19 +307,106 @@ func TestValidateProjection(t *testing.T) {
 	// smuggle an unqualified call past R2.5 either.
 	if err := ValidateProjection(Projection{
 		Query:   "SELECT a FROM pg_catalog.pg_database WHERE has_database_privilege(oid, 'CONNECT')",
+		Schema:  pgversion.SchemaCatalog,
 		Columns: []string{"a"},
 		Where:   "has_database_privilege(oid, 'CONNECT')",
 	}); err == nil {
 		t.Error("Where clause with an unqualified call accepted, want error (the same rule as an Extra)")
 	}
-	// A schema outside knownSchemas is not one Postgres has for our purposes. The
-	// check is a membership test now rather than two hardcoded strings, so the FROM
-	// clause and the expressions consult one answer.
+	// The FROM and the projection's own schema are two answers to one question, and
+	// they have to be the same answer. Both are good schemas here; the projection
+	// says one and the query names the other.
 	if err := ValidateProjection(Projection{
 		Query:   "SELECT a FROM information_schema.pg_database",
+		Schema:  pgversion.SchemaCatalog,
 		Columns: []string{"a"},
 	}); err == nil {
-		t.Error("FROM a schema outside knownSchemas accepted, want error")
+		t.Error("FROM naming a schema other than the one the projection carries accepted, want error (R2.5's provenance check)")
+	}
+	// An expression may reach into the catalogue even when the FROM is the
+	// extension's own schema — statements.go's usename Extra is exactly this shape
+	// — so the resolved schema widens the accepted set rather than replacing it.
+	// It does not widen it to every schema that exists: a third one is still
+	// rejected, which is what keeps the expression check a check once the literal
+	// pair is gone.
+	if err := ValidateProjection(Projection{
+		Query:   "SELECT a, pg_catalog.pg_get_userbyid(userid) AS usename, extensions.pg_catalog.f(x) AS local FROM extensions.pg_stat_statements",
+		Schema:  "extensions",
+		Columns: []string{"a", "usename", "local"},
+		Extras: []Extra{
+			{Expr: "pg_catalog.pg_get_userbyid(userid)", Alias: "usename"},
+			{Expr: "extensions.f(x)", Alias: "local"},
+		},
+	}); err != nil {
+		t.Errorf("a resolved extension schema rejected the catalogue and its own schema: %v", err)
+	}
+	for _, tc := range []struct{ name, query, expr string }{
+		{"a bare call", "SELECT pg_f(x) FROM extensions.pg_stat_statements", "pg_f(x)"},
+		{"a third schema", "SELECT s.f(x) FROM extensions.pg_stat_statements", "s.f(x)"},
+	} {
+		if err := ValidateProjection(Projection{
+			Query:   tc.query,
+			Schema:  "extensions",
+			Columns: []string{"f"},
+			Extras:  []Extra{{Expr: tc.expr, Alias: "f"}},
+		}); err == nil {
+			t.Errorf("%s accepted beside a resolved extension schema, want error", tc.name)
+		}
+	}
+}
+
+// TestProjectResolvedExtensionSchema is the regression for S471, and it is the one
+// assertion the closed literal pair made impossible.
+//
+// The reference cluster has pg_stat_statements in `public` and no schema called
+// `pg_stat_statements` at all; a cluster that ran ALTER EXTENSION … SET SCHEMA
+// extensions has it in `extensions`. Both are legal, `pg_extension.extrelocatable`
+// is `t`, and the builder used to produce ` FROM pg_stat_statements.<view>` for
+// every cluster — a relation-not-found on this one, and a projection the validator
+// accepted while it was wrong.
+//
+// What is pinned here is both halves, because the defect needed both to fail
+// silently: the FROM the builder assembles from a resolved schema, and the
+// validator accepting it. A schema the operator chose is a schema the package can
+// no longer enumerate, so the only check available is that the query names the
+// schema the projection says it was built with.
+func TestProjectResolvedExtensionSchema(t *testing.T) {
+	for _, tc := range []struct {
+		schema string
+		view   pgversion.View
+	}{
+		{schema: "extensions", view: pgversion.ViewStatStatements},
+		{schema: "extensions", view: pgversion.ViewStatStatementsInfo},
+		{schema: "public", view: pgversion.ViewStatStatements},
+	} {
+		t.Run(string(tc.view)+" in "+tc.schema, func(t *testing.T) {
+			p, ok := Project(tc.view, pgversion.Major16, QuerySpec{Schema: tc.schema})
+			if !ok {
+				t.Fatalf("Project(%s, 16): not ok", tc.view)
+			}
+			want := " FROM " + tc.schema + "." + string(tc.view)
+			if !strings.Contains(p.Query, want) {
+				t.Errorf("Project(%s).Query does not contain %q:\n%s", tc.view, want, p.Query)
+			}
+			if p.Schema != tc.schema {
+				t.Errorf("Projection.Schema = %q, want the resolved %q: the field is what the FROM check reads", p.Schema, tc.schema)
+			}
+			if err := ValidateProjection(p); err != nil {
+				t.Errorf("ValidateProjection rejected a projection built from a resolved schema %q: %v", tc.schema, err)
+			}
+		})
+	}
+
+	// The pair the old code made: an unresolved schema is not an answer. Project
+	// builds it anyway — the builder's job is assembly — and the gate refuses it,
+	// which is the order that turns a missing resolution into a failure at build
+	// time rather than a query that reads the wrong relation.
+	p, ok := Project(pgversion.ViewStatStatements, pgversion.Major16, QuerySpec{})
+	if !ok {
+		t.Fatal("Project(pg_stat_statements, 16): not ok")
+	}
+	if err := ValidateProjection(p); err == nil {
+		t.Errorf("a projection with no resolved schema validated: %q", p.Query)
 	}
 }
 
@@ -342,8 +444,8 @@ func TestUnqualifiedCall(t *testing.T) {
 		{"other_schema.coalesce(x)", "other_schema.coalesce"}, // a dot wins over the keyword rule
 	}
 	for _, tc := range cases {
-		if got := unqualifiedCall(tc.expr); got != tc.want {
-			t.Errorf("unqualifiedCall(%q) = %q, want %q", tc.expr, got, tc.want)
+		if got := unqualifiedCall(tc.expr, pgversion.SchemaCatalog); got != tc.want {
+			t.Errorf("unqualifiedCall(%q, pgversion.SchemaCatalog) = %q, want %q", tc.expr, got, tc.want)
 		}
 	}
 }

@@ -139,7 +139,7 @@ const (
 //
 // The values are the check the names alone cannot be. The execution_time lines
 // read 1.5, 0.6, 0.4 and 0.25 where the columns hold 1500, 600, 400 and 250 —
-// the millisecond-to-second division collector/statements.go:652 names as the
+// the millisecond-to-second division collector/statements.go:781 names as the
 // failure mode ("a collector that skipped this would export a cluster that spent
 // 1.5 s in one query as pgsi_query_execution_time_seconds_total=1500") — and the
 // rows/hit/read lines are not divided, so a render that divided every member

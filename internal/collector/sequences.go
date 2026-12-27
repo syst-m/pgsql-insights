@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"sort"
 	"time"
+
+	"github.com/syst-m/pgsql-insights/internal/collector/pgversion"
 )
 
 // CollectorSequences is the sequence-exhaustion collector (R5.11).
@@ -96,7 +98,11 @@ func (c *SequencesCollector) Collect(ctx context.Context, tgt Target) (Result, e
 	if !c.desc.Applies(tgt.PGMajor) {
 		return Result{}, fmt.Errorf("collector %s: not applicable on PostgreSQL %d", CollectorSequences, tgt.PGMajor)
 	}
-	proj := Projection{Query: sequenceQuery, Columns: sequenceColumns}
+	// Schema is declared rather than derived, for the reason xmin.go gives: the
+	// FROM check requires the query's FROM to equal the schema this projection
+	// says it was built with, and a hand-written multi-relation query has no
+	// Project to ask. Every relation here is in the system catalogue.
+	proj := Projection{Query: sequenceQuery, Columns: sequenceColumns, Schema: pgversion.SchemaCatalog}
 	if err := ValidateProjection(proj); err != nil {
 		return Result{}, err
 	}

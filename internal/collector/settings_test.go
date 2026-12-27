@@ -206,7 +206,7 @@ func TestSettingsQueriesAreSchemaQualified(t *testing.T) {
 			t.Fatalf("PG%d: %d projections, want %d", major, len(projections), len(settingsViews)+len(extensionViews))
 		}
 		for _, pv := range projections {
-			want := " FROM " + pgversion.Schema(pv.view) + "." + string(pv.view)
+			want := " FROM " + pgversion.Schema(pv.view, "") + "." + string(pv.view)
 			// Containment, not suffix, for the same reason database_test.go's
 			// equivalent switched: a view with a WHERE clause (pg_database, D20's S7)
 			// no longer ends at the table name. The suffix check still runs where it is

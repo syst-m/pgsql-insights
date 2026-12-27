@@ -584,7 +584,7 @@ var exportNames = map[string]exportEntry{
 	// set for the target major, not PostgreSQL's real one, which is why the PG18-only
 	// total_*_time columns get names on every major and simply return no rows below 18.
 	//
-	// The six last_* rows carry names and emit no sample. parseValue (sql.go:363) parses
+	// The six last_* rows carry names and emit no sample. parseValue (sql.go:398) parses
 	// numbers and booleans only, so bloat.go classifies them kindText exactly as
 	// wal.go:281-292 classifies archiver_last_archived_time — the name is R9.4's, the
 	// suppression is the collector's, and the pair is documented on the type.

@@ -796,9 +796,9 @@ func TestStatementsAttachPlansToTheirRows(t *testing.T) {
 	if row.Plan.SQL != raw {
 		t.Errorf("row.Plan.SQL = %q, want %q", row.Plan.SQL, raw)
 	}
-	// 2 view queries + 1 SET LOCAL + 3 capture queries.
-	if res.RoundTrips != 6 {
-		t.Errorf("RoundTrips = %d, want 6 (2 view queries + 4 from the sampler)", res.RoundTrips)
+	// The extension-schema resolution + 2 view queries + 1 SET LOCAL + 3 capture queries.
+	if res.RoundTrips != 7 {
+		t.Errorf("RoundTrips = %d, want 7 (the resolution + 2 view queries + 4 from the sampler)", res.RoundTrips)
 	}
 }
 
@@ -817,8 +817,8 @@ func TestStatementsWithoutASamplerIssueNoPlanQueries(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CollectStatements: %v", err)
 	}
-	if res.RoundTrips != 2 {
-		t.Errorf("RoundTrips = %d, want 2 (no sampler, so no plan queries)", res.RoundTrips)
+	if res.RoundTrips != 3 {
+		t.Errorf("RoundTrips = %d, want 3 (the resolution + 2 view queries; no sampler, so no plan queries)", res.RoundTrips)
 	}
 	if len(snaps) != 1 || len(snaps[0].Rows) != 1 {
 		t.Fatalf("got %d snapshots / %d rows, want 1 / 1", len(snaps), len(snaps[0].Rows))

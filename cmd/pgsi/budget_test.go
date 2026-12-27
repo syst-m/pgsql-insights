@@ -31,7 +31,7 @@ func (budgetTx) Rollback() error                                        { return
 // threading testable: the Registry stores collectors, not configs, so once
 // newRegistry takes a SQLConfig there is no way to read it back off the registry —
 // the only witness is the opener the collectors were built with. The same shape
-// one package over, internal/collector/database_test.go:56's fakeOpener, records
+// one package over, internal/collector/database_test.go:66's fakeOpener, records
 // cfgs for the same reason.
 type budgetOpener struct {
 	cfgs []collector.SQLConfig

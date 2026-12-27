@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/syst-m/pgsql-insights/internal/collector/pgversion"
 )
 
 func TestXminDescriptorAndSQL(t *testing.T) {
@@ -18,7 +20,7 @@ func TestXminDescriptorAndSQL(t *testing.T) {
 		t.Errorf("Validate: %v", err)
 	}
 	q := xminQuery(ApplicationName)
-	if err := ValidateProjection(Projection{Query: q, Columns: xminColumns}); err != nil {
+	if err := ValidateProjection(Projection{Query: q, Columns: xminColumns, Schema: pgversion.SchemaCatalog}); err != nil {
 		t.Errorf("xmin SQL: %v", err)
 	}
 	if !strings.Contains(q, "IS DISTINCT FROM 'pgsi-collector'") {

@@ -11,7 +11,7 @@
 // The rule, written down because R9.5's family now has a second candidate
 // producer and requirements.md states no rule picking one: **the exposition
 // renders from `query_source`, and `query_rollup` is not a candidate at all.**
-// The collector's `samplesFor` (internal/collector/statements.go:694) is the
+// The collector's `samplesFor` (internal/collector/statements.go:823) is the
 // producer of the *rows* — sample → sink → `query_source` — and this file is the
 // producer of the *metrics text*. There is no "store now, collector later"
 // handover to record, because there is only one path from a pg_stat_statements
@@ -36,7 +36,7 @@
 // Six labels: namespace, cluster, pod, instance_role, fingerprint, queryid. That
 // is the set promql_catalogue.go's per-query entry groups by —
 // `sum by (namespace, cluster, pod, instance_role, fingerprint, queryid)` — and
-// the set collector/statements.go:755 sets on every sample it mints (fingerprint
+// the set collector/statements.go:884 sets on every sample it mints (fingerprint
 // and queryid itself, the four identity labels by the scheduler's
 // ApplyIdentityLabels). R9.5b:398 is the ruling for the pair that matters: "The
 // per-query family's identifier label is the **fingerprint** (canonical, joins to
@@ -66,7 +66,7 @@
 // catalogue has a fifth per-query entry (perquery.lock_time) because its loop
 // reuses R9.4's five aggregates, but `query_source` has no lock column to render
 // it from — only `query_rollup.lock_wait_ms`, whose -1 sentinel says "no
-// per-query source" — and collector/statements.go:636's `statementMembers`
+// per-query source" — and collector/statements.go:765's `statementMembers`
 // implements the same four. This file matches the collector's list, and takes
 // each family name from collector.MetricName rather than a string literal, so
 // the render, the naming table and the catalogue cannot drift apart by one
@@ -126,7 +126,7 @@
 // makes one cluster, since two namespaces may share a cluster name and one
 // cluster's pods must share one budget — and orders by total_exec_ms DESC with
 // fingerprint then queryid as tie-breaks, which is the rule
-// collector/statements.go:723's sort applies and the one R10.7's ruling names as
+// collector/statements.go:852's sort applies and the one R10.7's ruling names as
 // R9.5's ("naming it here stops a second implementation choosing
 // alphabetically"). The range check is collector.ValidTopN, not a second range
 // rule: WithTopN clamps and ValidTopN is the exported validator the config layer
@@ -260,7 +260,7 @@ type perQueryMember struct {
 // Four, not five: lock_time is withheld by that ruling and has no column in
 // query_source, and `calls` — which naming.go:167 does have a row for, and which
 // is the number the ranking is keyed on in R3.2's table — is not one of the four
-// the ruling names. collector/statements.go:636 states the same two exclusions
+// the ruling names. collector/statements.go:765 states the same two exclusions
 // for the same reasons; this list is that list read from the store's side.
 var perQueryMembers = []perQueryMember{
 	{

@@ -144,7 +144,12 @@ func (c *XminCollector) Collect(ctx context.Context, tgt Target) (Result, error)
 		return Result{}, fmt.Errorf("collector %s: not applicable on PostgreSQL %d", CollectorXmin, tgt.PGMajor)
 	}
 	q := xminQuery(c.cfg.ApplicationName)
-	proj := Projection{Query: q, Columns: xminColumns}
+	// Schema is declared rather than derived, which is what S471's ruling makes
+	// mandatory for every projection: the FROM check requires the query's FROM to
+	// equal the schema this projection says it was built with, and a hand-written
+	// multi-relation query has no Project to ask. Every relation here is in the
+	// system catalogue.
+	proj := Projection{Query: q, Columns: xminColumns, Schema: pgversion.SchemaCatalog}
 	if err := ValidateProjection(proj); err != nil {
 		return Result{}, err
 	}

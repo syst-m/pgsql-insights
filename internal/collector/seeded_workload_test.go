@@ -5,7 +5,7 @@
 // The other files in this package test the collector's *plumbing* — that every
 // column becomes a sample, that the labels are the R9.3 set, that both R13.11
 // timestamps are filled. database_test.go's own fixture is a uniform "7" in
-// every metric column (rowFor at database_test.go:91), which is exactly the
+// every metric column (rowFor at database_test.go:101), which is exactly the
 // generalisation of R16.6's complaint: with every column holding the same number,
 // a collector that reads tup_inserted and exports it as db_tuples_fetched_total
 // passes every assertion in that file, because the number it emits is still 7.

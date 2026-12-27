@@ -101,6 +101,27 @@ var statementViews = []pgversion.View{
 	pgversion.ViewStatStatementsInfo,
 }
 
+// extensionSchemaQuery resolves the schema pg_stat_statements is installed in,
+// and it is the query R2.5's 2026-12-27 ruling turns on (S471).
+//
+// `pg_stat_statements` is an extension, not a schema: CREATE EXTENSION puts its
+// views in whichever schema was current at the time, and
+// `pg_extension.extrelocatable` is `t`, so the operator picks. The join is for
+// `n.nspname` rather than the `extnamespace` OID the settings collector's
+// projection already selects (pgversion/matrix_data.go:121) — an OID is not a
+// schema name and cannot be spelled into a FROM — and `extnamespace` is not read
+// directly because the settings collector drops it at settings.go:637, which is
+// where this ruling found it.
+//
+// It is written here rather than built with Project because the matrix models one
+// relation per view and this reads two, and it is not a matrix projection: the
+// shape ValidateProjection checks a projection for does not apply to a query no
+// projection produced. Every reference in it is schema-qualified by hand for the
+// same reason R2.5 asks of an Extra, and both are pg_catalog's.
+var extensionSchemaQuery = "SELECT n.nspname FROM pg_catalog.pg_extension AS e " +
+	"JOIN pg_catalog.pg_namespace AS n ON n.oid = e.extnamespace " +
+	"WHERE e.extname = " + quoteSQLLiteral(PGStatStatements)
+
 // statementsWhere is R2.8's exclusion, applied at query level.
 //
 // R2.8: "Exclude our own sessions from every count we report, by setting
@@ -118,22 +139,53 @@ var statementViews = []pgversion.View{
 // out of pg_stat_statements would then delete the application's entire workload,
 // which is the population R3.2's top-N exists to rank. The requirement's other
 // half is the answer: our sessions are identifiable by the SQL they run, because
-// R2.5 guarantees every query this codebase issues is `SELECT … FROM
-// pg_catalog.<view>` or `SELECT … FROM pg_stat_statements.<view>`, and Project
-// builds them in one place. So the filter is on the statement text, and it
-// matches the shape our own query builder produces rather than a role name.
+// R2.5 guarantees every query this codebase issues is schema-qualified and
+// Project builds them in one place. So the filter is on the statement text, and
+// it matches the shape our own query builder produces rather than a role name.
 //
 // The `_` is escaped because in LIKE it is a single-character wildcard: an
 // unescaped `pg_catalog` pattern would also match `pgXcatalog`. ValidateProjection
 // accepts it because unqualifiedCall only inspects `(` characters and this clause
 // has none.
 //
+// The second pattern's schema is a *parameter* now, and that is S471's second
+// consequence. R2.8's completeness argument rests on R2.5's: the patterns cover
+// every query this codebase issues from a view, which held while the FROM schema
+// was a literal the same package spelled. Once the schema is resolved per round,
+// a literal `pg_stat_statements.` pattern excludes a query this collector never
+// issues and stops excluding the ones it does — the filter would silently stop
+// working on exactly the clusters the fix makes work. The three LIKE
+// metacharacters (`\`, `%`, `_`) are escaped in whatever the operator named the
+// schema, since a schema called `my_app` would otherwise match `myXapp` and
+// `myapp`.
+//
 // The filter is on the pg_stat_statements spec only. The info view has no `query`
 // column, so a WHERE naming it would be invalid SQL there.
-const statementsWhere = `query NOT LIKE 'SELECT%FROM pg\_catalog.%' ` +
-	`AND query NOT LIKE 'SELECT%FROM pg\_stat\_statements.%'`
+func statementsWhere(extSchema string) string {
+	return `query NOT LIKE 'SELECT%FROM pg\_catalog.%' ` +
+		`AND query NOT LIKE 'SELECT%FROM ` + likeEscapePattern(extSchema) +
+		`.` + likeEscapePattern(PGStatStatements) + `.%'`
+}
 
-// statementSpecs gives each view its Extras and WHERE.
+// likeEscapePattern escapes s for embedding in a LIKE pattern, which Postgres
+// reads with a backslash escape character by default. The escape character itself
+// goes first, or the backslash this function adds to a `%` would be escaped in
+// turn.
+func likeEscapePattern(s string) string {
+	var b strings.Builder
+	b.Grow(len(s) + 4)
+	for _, r := range s {
+		switch r {
+		case '\\', '%', '_':
+			b.WriteRune('\\')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// statementSpecs gives each view its Extras. The WHERE is not here: it names the
+// resolved schema, so statementsWhere builds it per round in specFor.
 //
 // The datname Extra on both is the "the database is a column" decision from the
 // header: it is what lets CollectStatements group one round's rows into one
@@ -153,7 +205,6 @@ var statementSpecs = map[pgversion.View]QuerySpec{
 			{Expr: "pg_catalog.pg_get_userbyid(userid)", Alias: "usename"},
 			{Expr: "pg_catalog.current_database()", Alias: "datname"},
 		},
-		Where: statementsWhere,
 	},
 	pgversion.ViewStatStatementsInfo: {
 		Extras: []Extra{
@@ -433,21 +484,23 @@ func (c *StatementsCollector) WithNormalizer(opts query.Options) *StatementsColl
 	return c
 }
 
-// projections builds one viewProjection per view the collector reads, and it is
-// the same three checks every collector makes: a major to build from, an
-// applicability answer, and a projection that validates.
+// checkTarget is the half of the old projections() that a round can fail before
+// it opens a transaction: a major to build from, and an applicability answer.
+// The projection-building half moved after the extension-schema resolution
+// (see projections), and the reason it stayed here is R13.1's budget — a target
+// this collector cannot serve must not cost even the resolution query.
 //
 // The reason this collector is a file in package collector, rather than in a
 // package of its own, is the framework's own location: Collector, Project, Tx and
 // SQLConfig all live in sql.go, and the two subpackages that exist (pgversion,
 // cnpgmetrics) hold data — the matrix and the registry — not collectors. R2.5's
 // ruling exported ValidateProjection and retired the sentence that named its
-// unexportedness as the constraint; sql.go:471-477 records that this function's
+// unexportedness as the constraint; sql.go:531-537 records that this function's
 // stated justification had already gone stale once before (D20's S11), so the
 // durable reason is written here rather than the one that expired.
-func (c *StatementsCollector) projections(tgt Target) ([]viewProjection, error) {
+func (c *StatementsCollector) checkTarget(tgt Target) error {
 	if tgt.PGMajor <= 0 {
-		return nil, fmt.Errorf("collector %s: target %s has no PostgreSQL major, so R2.4 has no column set to build SQL from",
+		return fmt.Errorf("collector %s: target %s has no PostgreSQL major, so R2.4 has no column set to build SQL from",
 			CollectorStatement, tgt.Key())
 	}
 	if !c.desc.Applies(tgt.PGMajor) {
@@ -455,13 +508,27 @@ func (c *StatementsCollector) projections(tgt Target) ([]viewProjection, error) 
 		for _, v := range statementViews {
 			names = append(names, string(v))
 		}
-		return nil, fmt.Errorf("collector %s: not applicable on PostgreSQL %d (one of [%s] has no column set there)",
+		return fmt.Errorf("collector %s: not applicable on PostgreSQL %d (one of [%s] has no column set there)",
 			CollectorStatement, tgt.PGMajor, strings.Join(names, " "))
 	}
+	return nil
+}
 
+// projections builds one viewProjection per view, from the schema the round
+// resolved rather than from the view alone.
+//
+// It runs *after* the transaction opens and the extension's schema is read, which
+// is the ordering S471's fix needs: the FROM cannot be built until the catalogue
+// has said which schema the extension is in, and the catalogue read has to be in
+// the same transaction as the queries it qualifies (R2.7's rule, and the reason
+// the answer cannot be carried over from the settings collector's round — that is
+// a different transaction, possibly a different database, and possibly a different
+// minute). checkTarget is the half that still runs before Begin, so a target with
+// no major or no applicability costs zero round-trips.
+func (c *StatementsCollector) projections(tgt Target, extSchema string) ([]viewProjection, error) {
 	out := make([]viewProjection, 0, len(statementViews))
 	for _, v := range statementViews {
-		p, ok := Project(v, tgt.PGMajor, c.specFor(v))
+		p, ok := Project(v, tgt.PGMajor, c.specFor(v, extSchema))
 		if !ok {
 			return nil, fmt.Errorf("collector %s: no projection for %s on PostgreSQL %d", CollectorStatement, v, tgt.PGMajor)
 		}
@@ -471,6 +538,33 @@ func (c *StatementsCollector) projections(tgt Target) ([]viewProjection, error) 
 		out = append(out, viewProjection{view: v, Projection: p})
 	}
 	return out, nil
+}
+
+// extensionSchema resolves the schema pg_stat_statements is installed in, inside
+// the transaction the round is already open in, and reports whether the
+// extension is there at all.
+//
+// found=false is R3.16's not_installed and is not an error: the extension may
+// lawfully be absent from one database of a cluster, and the settings collector's
+// probe reports the same fact per database. schema is what R2.5's qualification
+// rule is applied with, and the two views' FROM clauses are built from it.
+//
+// The cost is one round-trip added to every round, and it is worth naming:
+// R13.1's budget is measured from Result.RoundTrips, and the resolution
+// cannot be folded into either view query — a FROM clause is static SQL, so the
+// schema has to be known before the query that uses it is written. The
+// alternative is a guess, which is the defect.
+func (c *StatementsCollector) extensionSchema(ctx context.Context, tx Tx) (schema string, found bool, err error) {
+	rows, err := tx.Query(ctx, extensionSchemaQuery)
+	if err != nil {
+		return "", false, fmt.Errorf("collector %s: resolve %s schema: %w", CollectorStatement, PGStatStatements, err)
+	}
+	for _, r := range rows {
+		if n, ok := r.Get("nspname"); ok && n != "" {
+			return n, true, nil
+		}
+	}
+	return "", false, nil
 }
 
 // Collect is the Collector interface method: the metrics half of R9.1's split.
@@ -516,10 +610,9 @@ func (c *StatementsCollector) Collect(ctx context.Context, tgt Target) (Result, 
 // The error paths return the round-trips issued so far, because the Collector
 // contract requires it and R13.1's budget is measured from Result.RoundTrips.
 func (c *StatementsCollector) CollectStatements(ctx context.Context, tgt Target) ([]Snapshot, Result, error) {
-	projections, err := c.projections(tgt)
-	if err != nil {
-		// Zero is correct: nothing was issued, because building the SQL is what
-		// tells us there is nothing to issue.
+	if err := c.checkTarget(tgt); err != nil {
+		// Zero is correct: nothing was issued, and the guard is what tells us
+		// there is nothing to issue.
 		return nil, Result{}, err
 	}
 
@@ -528,8 +621,40 @@ func (c *StatementsCollector) CollectStatements(ctx context.Context, tgt Target)
 		return nil, Result{}, fmt.Errorf("collector %s: begin read-only transaction: %w", CollectorStatement, err)
 	}
 
+	trips := 1
+	// R2.5's resolved-schema half (S471): the extension's schema comes out of
+	// this transaction's own catalogue read, before any FROM that needs it is
+	// written. R2.7 is what forbids taking the answer from the settings
+	// collector's round instead — one transaction per view group, and a
+	// transaction belongs to one database, so the schema this round qualifies
+	// with has to be the schema in the database this transaction opened.
+	extSchema, installed, err := c.extensionSchema(ctx, tx)
+	if err != nil {
+		_ = tx.Rollback()
+		return nil, Result{RoundTrips: trips}, err
+	}
+	if !installed {
+		// R3.16: no pg_extension row in this database, so the views are not
+		// here. This is the state the collector used to reach by reading the
+		// view query's error message, and the message could not tell it apart
+		// from a wrong-schema failure — S472's whole case. The catalogue can.
+		// The database is the one this transaction opened on (R2.8's
+		// SQLConfig.Database): the round ran there, so it is the database whose
+		// setup is being reported not-ready.
+		_ = tx.Rollback()
+		return nil, Result{
+			RoundTrips: trips,
+			Samples:    []Sample{statementsSetupSample(SetupNotInstalled, c.cfg.Database, c.cfg.Now())},
+		}, nil
+	}
+
+	projections, err := c.projections(tgt, extSchema)
+	if err != nil {
+		_ = tx.Rollback()
+		return nil, Result{RoundTrips: trips}, err
+	}
+
 	var (
-		trips int
 		// rowsByView holds each view's rows until the transaction commits. The
 		// alternative — turning rows into samples inside the loop — is what the
 		// other collectors do, and it cannot work here: the info view's row is
@@ -542,10 +667,14 @@ func (c *StatementsCollector) CollectStatements(ctx context.Context, tgt Target)
 		trips++
 		if qerr != nil {
 			_ = tx.Rollback()
-			// R3.16: a missing pg_stat_statements view is a setup gap, not a
-			// collector failure. The settings collector names the cause
-			// (not preloaded vs not created) once it has read the GUC.
-			if state, ok := statementsSetupGap(qerr); ok {
+			// R3.16, and the half S472 corrects. The catalogue said the
+			// extension is installed in this database a query ago, so a
+			// relation-not-found here is not the view being absent: it is this
+			// round failing, and statementsSetupGap's `installed` gate is what
+			// makes that answer come back as an error instead of a state. The
+			// settings collector still names the cause (not preloaded vs not
+			// created) once it has read the GUC.
+			if state, ok := statementsSetupGap(qerr, installed); ok {
 				// The database is the one this transaction opened on
 				// (R2.8's SQLConfig.Database): the query that failed ran
 				// there, so it is the database whose setup is being reported
@@ -960,11 +1089,19 @@ func (c *StatementsCollector) WithExcludeRole(role string) *StatementsCollector 
 // The expression is schema-qualified per R2.5, which is what ValidateProjection
 // checks on the assembled WHERE; the same function the spec's usename Extra
 // already uses, so the filter compares on the value the row carries in `usename`.
-func (c *StatementsCollector) specFor(v pgversion.View) QuerySpec {
+func (c *StatementsCollector) specFor(v pgversion.View, extSchema string) QuerySpec {
 	spec := statementSpecs[v]
-	if v == pgversion.ViewStatStatements && c.excludeRole != "" && spec.Where != "" {
-		spec.Where = "pg_catalog.pg_get_userbyid(userid) <> " + quoteSQLLiteral(c.excludeRole) +
-			" AND (" + spec.Where + ")"
+	// Both views are the extension's, so both are qualified with the schema the
+	// round resolved. An empty extSchema cannot reach here: the round returns
+	// R3.16's setup sample before it builds a projection when the catalogue has
+	// no row, and ValidateProjection rejects an unresolved Schema either way.
+	spec.Schema = extSchema
+	if v == pgversion.ViewStatStatements {
+		spec.Where = statementsWhere(extSchema)
+		if c.excludeRole != "" {
+			spec.Where = "pg_catalog.pg_get_userbyid(userid) <> " + quoteSQLLiteral(c.excludeRole) +
+				" AND (" + spec.Where + ")"
+		}
 	}
 	return spec
 }

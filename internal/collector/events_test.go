@@ -25,7 +25,7 @@ var _ Collector = (*EventsCollector)(nil)
 // eventsNow is the clock every events assertion here is measured against.
 //
 // It is a file-local clock rather than the package's shared fixedClock
-// (database_test.go:77, 2026-11-22T12:30Z) for a reason specific to this
+// (database_test.go:87, 2026-11-22T12:30Z) for a reason specific to this
 // collector. fixedClock exists so Sample.IngestTime — a field the collector
 // *fills* — is a constant the golden assertions can name. Here Now is not a
 // stamp, it is the origin the window is measured back from, so it is coupled to

@@ -271,7 +271,7 @@ func TestIOQueriesAreSchemaQualified(t *testing.T) {
 		}
 
 		for _, pv := range projections {
-			want := " FROM " + pgversion.Schema(pv.view) + "." + string(pv.view)
+			want := " FROM " + pgversion.Schema(pv.view, "") + "." + string(pv.view)
 			if !strings.HasSuffix(pv.Query, want) {
 				t.Errorf("PG%d %s: query %q does not end in %q (R2.5)", major, pv.view, pv.Query, want)
 			}

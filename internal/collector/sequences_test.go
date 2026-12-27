@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/syst-m/pgsql-insights/internal/collector/pgversion"
 )
 
 func TestSequencesDescriptor(t *testing.T) {
@@ -27,7 +29,7 @@ func TestSequencesDescriptor(t *testing.T) {
 	if !d.Applies(16) || d.Applies(12) {
 		t.Errorf("Applies(16)=%v Applies(12)=%v, want true, false", d.Applies(16), d.Applies(12))
 	}
-	if err := ValidateProjection(Projection{Query: sequenceQuery, Columns: sequenceColumns}); err != nil {
+	if err := ValidateProjection(Projection{Query: sequenceQuery, Columns: sequenceColumns, Schema: pgversion.SchemaCatalog}); err != nil {
 		t.Errorf("sequence SQL is not a valid projection: %v", err)
 	}
 	for _, fn := range []string{"pg_catalog.format_type", "pg_catalog.pg_sequence_last_value", "pg_catalog.now", "s.seqcycle"} {

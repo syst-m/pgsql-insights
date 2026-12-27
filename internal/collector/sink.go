@@ -58,8 +58,8 @@ type Sink interface {
 //
 // Three other exported symbols carry the same spelling and none of them is this
 // one: pgversion.ViewStatStatements (matrix_data.go:60) is a *view* name,
-// pgversion.Schema's mapping (matrix.go:185) and sql.go's knownSchemas (:413)
-// name a *schema*, and collector.CollectorStatement (statements.go:67) is
+// pgversion.Schema's extSchema parameter is a *schema* — since S471 a value
+// resolved per round, not a list this package keeps — and CollectorStatement is
 // "statement", not this string. Extension, schema and view are three distinct
 // PostgreSQL namespaces that happen to share a word, so importing the view
 // constant here would be a narrower lie than a new literal: it would make the

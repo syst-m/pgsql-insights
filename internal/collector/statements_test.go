@@ -25,6 +25,19 @@ import (
 // checked by the compiler rather than by a test that has to remember to call it.
 var _ Collector = (*StatementsCollector)(nil)
 
+// stmtSchema is the schema the fixtures resolve pg_stat_statements into, and it is
+// deliberately not `pg_stat_statements`.
+//
+// The literal that used to be built into the projection was wrong on the reference
+// cluster, where the extension lives in `public` and there is no schema of that
+// name (S471: pg_extension reads `pg_stat_statements|public|t`, and
+// `SELECT count(*) FROM pg_stat_statements.pg_stat_statements` answers
+// relation-does-not-exist). A fixture that resolved to the old literal would pin
+// the defect, so the fixtures resolve to a schema the package has never heard of
+// and assert the FROM follows it — which is also what makes
+// TestStatementsQueriesAreSchemaQualified worth reading.
+const stmtSchema = "extensions"
+
 // stmtTarget is a SQL target at an explicit major.
 //
 // The major matters here more than anywhere else in the package: the two views this
@@ -49,7 +62,7 @@ func stmtTarget(major int) Target {
 // right query with the right rows.
 func stmtProjections(t *testing.T, tgt Target) []viewProjection {
 	t.Helper()
-	pps, err := NewStatementsCollector(nil, SQLConfig{}).projections(tgt)
+	pps, err := NewStatementsCollector(nil, SQLConfig{}).projections(tgt, stmtSchema)
 	if err != nil {
 		t.Fatalf("projections(PG%d): %v", tgt.PGMajor, err)
 	}
@@ -66,7 +79,8 @@ func stmtProjections(t *testing.T, tgt Target) []viewProjection {
 // full projection result, and uninteresting, so no test accidentally depends on it.
 func stmtRow(t *testing.T, tgt Target, over map[string]string) Row {
 	t.Helper()
-	p, ok := Project(pgversion.ViewStatStatements, tgt.PGMajor, statementSpecs[pgversion.ViewStatStatements])
+	spec := NewStatementsCollector(nil, SQLConfig{}).specFor(pgversion.ViewStatStatements, stmtSchema)
+	p, ok := Project(pgversion.ViewStatStatements, tgt.PGMajor, spec)
 	if !ok {
 		t.Fatalf("PG%d: no projection for pg_stat_statements", tgt.PGMajor)
 	}
@@ -102,7 +116,8 @@ func stmtRow(t *testing.T, tgt Target, over map[string]string) Row {
 // is nothing to leave out: the builder takes the two values plus the datname Extra.
 func stmtInfoRow(t *testing.T, tgt Target, datname, statsReset string) Row {
 	t.Helper()
-	p, ok := Project(pgversion.ViewStatStatementsInfo, tgt.PGMajor, statementSpecs[pgversion.ViewStatStatementsInfo])
+	spec := NewStatementsCollector(nil, SQLConfig{}).specFor(pgversion.ViewStatStatementsInfo, stmtSchema)
+	p, ok := Project(pgversion.ViewStatStatementsInfo, tgt.PGMajor, spec)
 	if !ok {
 		t.Fatalf("PG%d: no projection for pg_stat_statements_info", tgt.PGMajor)
 	}
@@ -230,8 +245,8 @@ func TestStatementsAppliesToPG14Through18(t *testing.T) {
 //
 // projections() already ran ValidateProjection on both, so schema qualification
 // and the column list are checked by the constructor path. The older reason this
-// file is in package collector — that sql.go:478 is unexported — was retired by
-// R2.5's ruling, which exported it; the durable reason is the one statements.go:415
+// file is in package collector — that sql.go:538 is unexported — was retired by
+// R2.5's ruling, which exported it; the durable reason is the one statements.go:466
 // now gives, that the framework lives here and the two subpackages hold data
 // rather than collectors. What it cannot check is
 // placement: the WHERE names a `query` column, and pg_stat_statements_info has
@@ -258,12 +273,15 @@ func TestStatementsQueriesAreSchemaQualified(t *testing.T) {
 	}
 
 	for _, pv := range []viewProjection{ss, info} {
-		want := "FROM pg_stat_statements." + string(pv.view)
-		if pv.view == pgversion.ViewStatStatementsInfo {
-			want = "FROM pg_stat_statements.pg_stat_statements_info"
-		}
+		want := "FROM " + stmtSchema + "." + string(pv.view)
 		if !strings.Contains(pv.Query, want) {
-			t.Errorf("%s query does not name its schema (%s):\n%s", pv.view, want, pv.Query)
+			t.Errorf("%s query does not name the resolved schema (%s):\n%s", pv.view, want, pv.Query)
+		}
+		if pv.Schema != stmtSchema {
+			t.Errorf("%s Projection.Schema = %q, want the resolved %q (S471)", pv.view, pv.Schema, stmtSchema)
+		}
+		if strings.Contains(pv.Query, "FROM pg_stat_statements.") {
+			t.Errorf("%s query is qualified with the schema literal S471 refuted:\n%s", pv.view, pv.Query)
 		}
 		if !strings.Contains(pv.Query, "AS datname") {
 			t.Errorf("%s query lost the datname Extra — the database is a column, so a round's rows must name their own:\n%s",
@@ -272,7 +290,7 @@ func TestStatementsQueriesAreSchemaQualified(t *testing.T) {
 	}
 
 	// The R2.8 filter: on the view with a `query` column, and only there.
-	if !strings.Contains(ss.Query, statementsWhere) {
+	if !strings.Contains(ss.Query, statementsWhere(stmtSchema)) {
 		t.Errorf("pg_stat_statements query is missing the R2.8 exclusion clause:\n%s", ss.Query)
 	}
 	if strings.Contains(info.Query, "query NOT LIKE") {
@@ -306,11 +324,14 @@ func TestStatementsOneTransactionPerRound(t *testing.T) {
 	if opener.calls != 1 {
 		t.Errorf("Begin called %d times, want 1 (R2.7: one transaction per view group, and this collector has one group)", opener.calls)
 	}
-	if len(tx.queries) != 2 {
-		t.Errorf("%d queries issued, want 2 (one per view in the group)", len(tx.queries))
+	if len(tx.queries) != 3 {
+		t.Errorf("%d queries issued, want 3 (the extension-schema resolution plus one per view in the group)", len(tx.queries))
 	}
-	if res.RoundTrips != 2 {
-		t.Errorf("Result.RoundTrips = %d, want 2", res.RoundTrips)
+	if tx.queries[0] != extensionSchemaQuery {
+		t.Errorf("first query issued was %q, want the extension-schema resolution: R2.5's resolved schema has to be known before the FROM that uses it is written", tx.queries[0])
+	}
+	if res.RoundTrips != 3 {
+		t.Errorf("Result.RoundTrips = %d, want 3", res.RoundTrips)
 	}
 	if tx.commits != 1 || tx.rollbacks != 0 {
 		t.Errorf("commits=%d rollbacks=%d, want 1/0", tx.commits, tx.rollbacks)
@@ -351,8 +372,11 @@ func TestStatementsQueryErrorRollsBackAndReportsRoundTrips(t *testing.T) {
 		view  pgversion.View
 		trips int
 	}{
-		{"first query fails", pgversion.ViewStatStatements, 1},
-		{"second query fails", pgversion.ViewStatStatementsInfo, 2},
+		// +1 against the two this test used to name: the extension-schema
+		// resolution (S471) is the round's first query and succeeds in both
+		// cases, so a failing view is the second and third.
+		{"first view fails", pgversion.ViewStatStatements, 2},
+		{"second view fails", pgversion.ViewStatStatementsInfo, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tx := &fakeTx{rows: map[string][]Row{}, failOn: queries[tc.view]}
@@ -394,8 +418,8 @@ func TestStatementsCommitErrorRollsBack(t *testing.T) {
 	if err == nil {
 		t.Fatal("want error, got nil")
 	}
-	if res.RoundTrips != 2 {
-		t.Errorf("RoundTrips = %d, want 2 (both queries were issued before the commit failed)", res.RoundTrips)
+	if res.RoundTrips != 3 {
+		t.Errorf("RoundTrips = %d, want 3 (the resolution and both views were issued before the commit failed)", res.RoundTrips)
 	}
 	if tx.rollbacks != 1 {
 		t.Errorf("rollbacks = %d, want 1 (Rollback after a failed Commit)", tx.rollbacks)
@@ -682,8 +706,8 @@ func TestStatementsEmptyDatabaseStillMakesASnapshot(t *testing.T) {
 	if len(res.Samples) != 0 {
 		t.Errorf("got %d samples from an empty database, want 0 (the info view's own columns are not R9.5 members)", len(res.Samples))
 	}
-	if res.RoundTrips != 2 {
-		t.Errorf("RoundTrips = %d, want 2 (the round ran; only its export is empty)", res.RoundTrips)
+	if res.RoundTrips != 3 {
+		t.Errorf("RoundTrips = %d, want 3 (the round ran; only its export is empty)", res.RoundTrips)
 	}
 }
 
@@ -1016,8 +1040,8 @@ func TestStatementsTopNZeroDisablesTheFamilyNotTheRound(t *testing.T) {
 	if len(res.Samples) != 0 {
 		t.Errorf("got %d samples with N=0, want 0", len(res.Samples))
 	}
-	if res.RoundTrips != 2 {
-		t.Errorf("RoundTrips = %d, want 2 (the round ran; only its export is disabled)", res.RoundTrips)
+	if res.RoundTrips != 3 {
+		t.Errorf("RoundTrips = %d, want 3 (the round ran; only its export is disabled)", res.RoundTrips)
 	}
 	snaps, _, err := col.CollectStatements(context.Background(), tgt)
 	if err != nil {
@@ -1179,9 +1203,12 @@ func TestStatementsQueryIDLabelIsOmittedWhenUnset(t *testing.T) {
 func TestStatementsExcludeRoleIsTheBelt(t *testing.T) {
 	t.Run("no role configured leaves the const alone", func(t *testing.T) {
 		c := NewStatementsCollector(nil, SQLConfig{})
-		spec := c.specFor(pgversion.ViewStatStatements)
-		if spec.Where != statementsWhere {
-			t.Errorf("spec.Where changed without a role being set:\n got %q\nwant %q", spec.Where, statementsWhere)
+		spec := c.specFor(pgversion.ViewStatStatements, stmtSchema)
+		if spec.Where != statementsWhere(stmtSchema) {
+			t.Errorf("spec.Where changed without a role being set:\n got %q\nwant %q", spec.Where, statementsWhere(stmtSchema))
+		}
+		if spec.Schema != stmtSchema {
+			t.Errorf("spec.Schema = %q, want the resolved %q (S471)", spec.Schema, stmtSchema)
 		}
 		if len(spec.Extras) != len(statementSpecs[pgversion.ViewStatStatements].Extras) {
 			t.Errorf("specFor lost the spec's Extras: %d, want %d",
@@ -1191,8 +1218,8 @@ func TestStatementsExcludeRoleIsTheBelt(t *testing.T) {
 
 	t.Run("a configured role is added in front of the parenthesised text filter", func(t *testing.T) {
 		c := NewStatementsCollector(nil, SQLConfig{}).WithExcludeRole("appuser")
-		want := "pg_catalog.pg_get_userbyid(userid) <> 'appuser' AND (" + statementsWhere + ")"
-		if got := c.specFor(pgversion.ViewStatStatements).Where; got != want {
+		want := "pg_catalog.pg_get_userbyid(userid) <> 'appuser' AND (" + statementsWhere(stmtSchema) + ")"
+		if got := c.specFor(pgversion.ViewStatStatements, stmtSchema).Where; got != want {
 			t.Errorf("role filter:\n got %q\nwant %q", got, want)
 		}
 	})
@@ -1202,7 +1229,7 @@ func TestStatementsExcludeRoleIsTheBelt(t *testing.T) {
 	// the projection builder just assembled.
 	t.Run("the role value is quoted, not interpolated", func(t *testing.T) {
 		c := NewStatementsCollector(nil, SQLConfig{}).WithExcludeRole("o'brien")
-		got := c.specFor(pgversion.ViewStatStatements).Where
+		got := c.specFor(pgversion.ViewStatStatements, stmtSchema).Where
 		if !strings.Contains(got, "<> 'o''brien'") {
 			t.Errorf("role name not SQL-quoted:\n%s", got)
 		}
@@ -1213,7 +1240,7 @@ func TestStatementsExcludeRoleIsTheBelt(t *testing.T) {
 	// TestStatementsQueriesAreSchemaQualified refuses a `query` filter on it.
 	t.Run("the info view never carries the role filter", func(t *testing.T) {
 		c := NewStatementsCollector(nil, SQLConfig{}).WithExcludeRole("appuser")
-		if got := c.specFor(pgversion.ViewStatStatementsInfo).Where; got != "" {
+		if got := c.specFor(pgversion.ViewStatStatementsInfo, stmtSchema).Where; got != "" {
 			t.Errorf("pg_stat_statements_info carries a WHERE (%q); the view has no query column to filter", got)
 		}
 	})

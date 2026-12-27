@@ -102,7 +102,7 @@ var bloatViews = []pgversion.View{
 // rounds.
 //
 // The second is that the expression emits a sample where the six last_* columns do
-// not. The ruling calls the asymmetry intended: `sql.go:363`'s parseValue parses
+// not. The ruling calls the asymmetry intended: `sql.go:398`'s parseValue parses
 // numbers and booleans only, so a bare timestamptz column is kindText and silent
 // (`bloat.go:380-385`, following `wal.go:281-292`), while date_part('epoch', …) is the
 // unix-seconds conversion that same ruling points at and yields a number. NULL is the
@@ -117,7 +117,7 @@ const bloatNextAutovacuumSQL = "pg_catalog.date_part('epoch', last_autovacuum + 
 // The threshold for one table is its own autovacuum_vacuum_threshold if the table sets
 // one in pg_class.reloptions, and the autovacuum_vacuum_threshold setting otherwise.
 // Expressing "override, else default" is what coalesce is for, and `19eb117:requirements.md:369`
-// rules that coalesce cannot be written here at all: `sql.go:551`'s unqualifiedCall is a
+// rules that coalesce cannot be written here at all: `sql.go:611`'s unqualifiedCall is a
 // bare byte scan with no keyword exclusion list, so bare `coalesce(a, b)` returns
 // "coalesce" and fails validation, and `pg_catalog.coalesce(...)` is not the fix because
 // COALESCE is a SQL-standard conditional *expression* (PostgreSQL §9.22), not a
@@ -192,7 +192,7 @@ const bloatNeverAnalyzedSQL = "CASE WHEN last_analyze IS NULL AND last_autoanaly
 // filter here; R2.5's schema prefix comes from pgversion.Schema, and ValidateProjection
 // checks the three expressions themselves (D20's S10) rather than trusting this
 // paragraph — every one of them is schema-qualified except greatest, which is SQL
-// grammar and not a callee, so sql.go:551's check exempts it.
+// grammar and not a callee, so sql.go:611's check exempts it.
 var bloatSpecs = map[pgversion.View]QuerySpec{
 	pgversion.ViewStatUserTables: {
 		Extras: []Extra{
@@ -224,7 +224,7 @@ var bloatSpecs = map[pgversion.View]QuerySpec{
 // classified out of it because they are not values.
 //
 // The timestamps are the flagged half, and the flag is wal.go's rather than a new one.
-// parseValue (sql.go:363) parses numbers and booleans only, so a timestamptz column
+// parseValue (sql.go:398) parses numbers and booleans only, so a timestamptz column
 // classified kindMetric yields no sample; wal.go:281-292 rules the identical case for
 // pg_stat_archiver.last_archived_time — "exporting it as a float would mint a metric
 // R5.2 does not name out of a value that is a date", and the metric form "would have to
