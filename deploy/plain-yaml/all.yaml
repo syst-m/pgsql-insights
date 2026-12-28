@@ -116,9 +116,18 @@ rules:
   verbs: ["get", "list"]
 # --- R1.6/R4.x: read a pod's HTTP endpoints (cnpg metrics exporter, pgbouncer)
 # Grants read access to a pod's HTTP surface, not to pod contents (R12.9).
+# Both verbs, deliberately (2026-12-28): client-go's ProxyGet issues an HTTP GET,
+# which the API server's RBAC layer maps to the verb `get`, while the Kubernetes
+# docs' canonical example and R12.1's enumeration both name `create` — so the
+# grant shipped with `create` alone and the S4 instance-status round failed with
+# a 403 client-go rendered as `unknown (get pods …)` (the JSON Status body is
+# discarded unless the response is text/*). `get` is the verb the proxy read
+# actually needs; `create` is kept because the documented shape and any
+# POST/PUT-style proxy path assume it. R12.1 names only `pods/proxy:create` —
+# the enumeration amendment naming `get` as well is tracked separately (A3).
 - apiGroups: [""]
   resources: ["pods/proxy"]
-  verbs: ["create"]
+  verbs: ["create", "get"]
 # --- Owner references and the monitoring surface we read (R11.7) -----------
 - apiGroups: ["apps"]
   resources: ["deployments"]
@@ -190,9 +199,18 @@ rules:
   verbs: ["get", "list"]
 # --- R1.6/R4.x: read a pod's HTTP endpoints (cnpg metrics exporter, pgbouncer)
 # Grants read access to a pod's HTTP surface, not to pod contents (R12.9).
+# Both verbs, deliberately (2026-12-28): client-go's ProxyGet issues an HTTP GET,
+# which the API server's RBAC layer maps to the verb `get`, while the Kubernetes
+# docs' canonical example and R12.1's enumeration both name `create` — so the
+# grant shipped with `create` alone and the S4 instance-status round failed with
+# a 403 client-go rendered as `unknown (get pods …)` (the JSON Status body is
+# discarded unless the response is text/*). `get` is the verb the proxy read
+# actually needs; `create` is kept because the documented shape and any
+# POST/PUT-style proxy path assume it. R12.1 names only `pods/proxy:create` —
+# the enumeration amendment naming `get` as well is tracked separately (A3).
 - apiGroups: [""]
   resources: ["pods/proxy"]
-  verbs: ["create"]
+  verbs: ["create", "get"]
 # --- Owner references and the monitoring surface we read (R11.7) -----------
 - apiGroups: ["apps"]
   resources: ["deployments"]
@@ -264,9 +282,18 @@ rules:
   verbs: ["get", "list"]
 # --- R1.6/R4.x: read a pod's HTTP endpoints (cnpg metrics exporter, pgbouncer)
 # Grants read access to a pod's HTTP surface, not to pod contents (R12.9).
+# Both verbs, deliberately (2026-12-28): client-go's ProxyGet issues an HTTP GET,
+# which the API server's RBAC layer maps to the verb `get`, while the Kubernetes
+# docs' canonical example and R12.1's enumeration both name `create` — so the
+# grant shipped with `create` alone and the S4 instance-status round failed with
+# a 403 client-go rendered as `unknown (get pods …)` (the JSON Status body is
+# discarded unless the response is text/*). `get` is the verb the proxy read
+# actually needs; `create` is kept because the documented shape and any
+# POST/PUT-style proxy path assume it. R12.1 names only `pods/proxy:create` —
+# the enumeration amendment naming `get` as well is tracked separately (A3).
 - apiGroups: [""]
   resources: ["pods/proxy"]
-  verbs: ["create"]
+  verbs: ["create", "get"]
 # --- Owner references and the monitoring surface we read (R11.7) -----------
 - apiGroups: ["apps"]
   resources: ["deployments"]
@@ -338,9 +365,18 @@ rules:
   verbs: ["get", "list"]
 # --- R1.6/R4.x: read a pod's HTTP endpoints (cnpg metrics exporter, pgbouncer)
 # Grants read access to a pod's HTTP surface, not to pod contents (R12.9).
+# Both verbs, deliberately (2026-12-28): client-go's ProxyGet issues an HTTP GET,
+# which the API server's RBAC layer maps to the verb `get`, while the Kubernetes
+# docs' canonical example and R12.1's enumeration both name `create` — so the
+# grant shipped with `create` alone and the S4 instance-status round failed with
+# a 403 client-go rendered as `unknown (get pods …)` (the JSON Status body is
+# discarded unless the response is text/*). `get` is the verb the proxy read
+# actually needs; `create` is kept because the documented shape and any
+# POST/PUT-style proxy path assume it. R12.1 names only `pods/proxy:create` —
+# the enumeration amendment naming `get` as well is tracked separately (A3).
 - apiGroups: [""]
   resources: ["pods/proxy"]
-  verbs: ["create"]
+  verbs: ["create", "get"]
 # --- Owner references and the monitoring surface we read (R11.7) -----------
 - apiGroups: ["apps"]
   resources: ["deployments"]
