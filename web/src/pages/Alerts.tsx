@@ -741,12 +741,47 @@ export function useAlertsFetch(
       );
       if (ctrl.signal.aborted) return;
 
+      // ── the time-base rule (2026-12-28) ───────────────────────────────────
+      // "What is stale" is a product decision, and the two sources answer it
+      // against two different clocks:
+      //
+      //  - Live (`http`): the real clock. R10.26 asks a present-tense question
+      //    — what is firing *now* — so a live sample older than `now - for`
+      //    has held and fires, judged at `new Date()`.
+      //  - Fixture: the fixture's own epoch, `FIXTURE_ALERT_NOW`. The fixture's
+      //    firing/pending split (`../api/fixtures.ts`'s ALERT_SAMPLES: five
+      //    firing, six pending, four inactive, one unavailable) is *defined*
+      //    relative to `FIXTURE_GENERATED_AT` — that is what "anchored to
+      //    FIXTURE_GENERATED_AT's epoch" means in its docblock — so the only
+      //    instant under which the fixture reads as the fixture intends is its
+      //    own. Judged against a later wall clock every sample is older than
+      //    every rule's `for`, and all sixteen rows read `firing`: a fixture
+      //    that grows stale is not the fixture.
+      //
+      // The payload follows the same split. The fixture leg of
+      // `fetchMetricsQuery` answers every rule with the one generic
+      // `FIXTURE_METRICS_QUERY` sample (a 2025-11 instant, params ignored —
+      // `client.ts`'s own words on that arm), which carries no split to judge;
+      // the fixture *this page* was given is `FIXTURE_ALERT_METRICS`, keyed by
+      // rule name for exactly this consumer (its docblock says so). So the
+      // fixture path evaluates that table at `FIXTURE_ALERT_NOW`, and the legs
+      // still go out — the fixture arm is what carries `?delay=`'s latency and
+      // the abort/refresh envelope — their responses are simply not the payload
+      // the fixture path renders. The live path is unchanged: fetched answers,
+      // real clock.
       const answers: Record<string, PromQLQueryResponse> = {};
-      ALERT_RULES.forEach((rule, i) => {
-        const answer = results[i];
-        if (answer !== undefined) answers[rule.name] = answer;
-      });
-      const alerts: AlertsResponse = { alerts: buildAlerts(answers, new Date().toISOString()) };
+      let now: string;
+      if (cfg.source === "fixture") {
+        Object.assign(answers, FIXTURE_ALERT_METRICS);
+        now = FIXTURE_ALERT_NOW;
+      } else {
+        ALERT_RULES.forEach((rule, i) => {
+          const answer = results[i];
+          if (answer !== undefined) answers[rule.name] = answer;
+        });
+        now = new Date().toISOString();
+      }
+      const alerts: AlertsResponse = { alerts: buildAlerts(answers, now) };
       last.current = alerts;
       setState({ phase: "ready", alerts, error: null, refreshing: false });
     } catch (err) {

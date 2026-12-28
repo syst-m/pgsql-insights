@@ -28,16 +28,16 @@ import { describe, expect, it } from "vitest";
 import { ClusterDetailPage, seriesForCluster, type ClusterDetailPageProps } from "./ClusterDetail";
 import { FIXTURE_CLUSTERS, FIXTURE_GENERATED_AT, FIXTURE_QUERY_SERIES } from "../api/fixtures";
 import type { FleetRow, QuerySeries } from "../api/types";
-import { resolveConfig } from "../api/client";
+import { resolveConfig, type ClientConfig } from "../api/client";
 import { formatTimestamp } from "../lib/format";
 import { DEFAULT_STATE, withState, type ClusterTab, type UrlState } from "../state/urlState";
 
 /** Render the page for one cluster id and collect every patch it pushes.
  *
- *  `cfg` comes from `resolveConfig` rather than a literal because the component
- *  accepts it and ignores it (its own header says so — the page renders the row
- *  the URL names, it does not fetch), and the resolver is the cheapest way to
- *  hand over a real one.
+ *  `cfg` comes from `resolveConfig` rather than a literal because the resolver
+ *  is the cheapest way to hand over a real one — the page reads its `source`
+ *  to tell a demo render from a live one (`resolveClusterRow`), and its fetch
+ *  hooks read it too. `extra` can override it for the http-source tests.
  *
  *  `extra` carries the page's own optional props — today `querySeries`, the
  *  R8.11 batch. Omitting it is not the same as passing nothing: the page then
@@ -153,17 +153,33 @@ describe("ClusterDetailPage", () => {
     }
   });
 
-  it("says so when the id is not in the snapshot, and offers the way back", () => {
-    // A stale or hand-typed cluster id. The page renders a card that names the
-    // id it could not find — the alternative, an empty detail page, reads as an
-    // empty cluster.
-    const { container, patches } = renderDetail("ghost/ghost-pg");
+  it("says so when a live source is asked for an id not in the snapshot", () => {
+    // A stale or hand-typed cluster id on the http source. The page renders a
+    // card that names the id it could not find — the alternative, an empty
+    // detail page, reads as an empty cluster, and the 2026-12-28 fixture
+    // fallback (`RollupTable.resolveClusterRow`) deliberately stops at the
+    // source boundary: a live URL must not draw a fixture's rows.
+    const { container, patches } = renderDetail("ghost/ghost-pg", {}, {
+      cfg: { source: "http", apiBase: "", fixture: "fleet", delayMs: 0 } satisfies ClientConfig,
+    });
     expect(container.querySelector(".card-title")?.textContent).toBe("Unknown cluster");
     expect(container.querySelector("code")?.textContent).toBe("ghost/ghost-pg");
     expect(container.querySelector(".card-note")?.textContent).toContain("is not in the current fleet snapshot.");
 
     fireEvent.click(screen.getByRole("button", { name: "Back to Fleet" }));
     expect(patches).toEqual([{ page: "fleet", cluster: null }]);
+  });
+
+  it("resolves a demo render's unknown id to the fixture's own row", () => {
+    // The 2026-12-28 fix, the page-level arm of it: under fixture mode (the
+    // default source) every payload the page can show is the fixture's, and its
+    // fetcher's fixture arm ignores the requested cluster — so an unmatched id
+    // renders the demo it was given instead of an "Unknown cluster" card over
+    // fixture data the page was about to draw anyway.
+    const { container } = renderDetail("ghost/ghost-pg");
+    expect(container.querySelector(".card-title")?.textContent).not.toBe("Unknown cluster");
+    const title = container.querySelector("h1.page-title");
+    expect(title?.textContent).toContain(FIXTURE_CLUSTERS[0]!.name);
   });
 
   it("prints an empty code, not the string \"null\", when no cluster is selected", () => {

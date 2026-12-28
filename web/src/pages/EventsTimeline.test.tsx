@@ -565,7 +565,7 @@ describe("eventsParamsFrom / eventsKey", () => {
   it("turns each preset into the window it names", () => {
     // The five `TIME_RANGES` and the seconds each is worth, from one fixed `now`
     // — the clock is a parameter precisely so this is assertable
-    // (`web/src/components/RollupTable.tsx:371`).
+    // (`web/src/components/RollupTable.tsx:417`).
     const expected: Record<TimeRange, string> = {
       "1h": "2026-11-23T11:00:00Z",
       "6h": "2026-11-23T06:00:00Z",

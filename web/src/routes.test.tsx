@@ -110,9 +110,11 @@ const CLUSTER = "freeidp/freeidp-pg";
  *  as the two lists happened to agree. */
 const IMPLEMENTED: ReadonlyArray<{ page: Page; location: string; fixture: unknown; heading: string | RegExp }> = [
   { page: "fleet", location: "/", fixture: FIXTURE_FLEET, heading: "Fleet" },
-  // ClusterDetailPage resolves its row from the URL and reads neither `cfg` nor
-  // the fixture, so the fleet payload is here to answer the type, not because
-  // the page looks at it.
+  // ClusterDetailPage resolves its row from the URL through
+  // `RollupTable.resolveClusterRow`, which reads `cfg.source` to tell a demo
+  // render from a live one (2026-12-28) but never looks at the fleet payload,
+  // so the fleet payload is here to answer the type, not because the page
+  // renders it.
   { page: "cluster", location: `/c/${CLUSTER}`, fixture: FIXTURE_FLEET, heading: /freeidp-pg/ },
   {
     page: "queries",

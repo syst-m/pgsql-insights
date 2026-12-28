@@ -96,7 +96,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 
 import {
-  FIXTURE_CLUSTERS,
   FIXTURE_GENERATED_AT,
   FIXTURE_SYSTEM,
   FIXTURE_SYSTEM_METRIC,
@@ -107,6 +106,7 @@ import { buildPath, type PageProps } from "../routes";
 import { formatNumber, formatTimestamp, NULL_VALUE } from "../lib/format";
 import { ChartToolbar, rfc3339, type CsvTable, type TimeWindow } from "../components/ChartToolbar";
 import { LoadSourcePending } from "../components/LoadBars";
+import { resolveClusterRow } from "../components/RollupTable";
 import { SystemMetricChart, type SystemMetricLine } from "../components/SystemMetricChart";
 import { copyFor, deriveSystemPanelState, StatePanel, SYSTEM_COPY, type FetchPhase } from "../components/StatePanel";
 
@@ -802,9 +802,15 @@ export function SystemInsightsPage(props: SystemInsightsPageProps): ReactElement
   // `web/src/pages/WaitEvents.tsx:193-195` states after Active Queries was
   // bitten by it: a render that turns a malformed URL into a valid one renders
   // more hooks than the render before it and throws.
+  // The row, resolved by source — a match is the row in every mode, and a demo
+  // render (`cfg.source === "fixture"` or a pin) with no match resolves the
+  // fixture's own row instead of the NoCluster card, because this page's
+  // fetcher's fixture arm ignores the requested cluster anyway
+  // (`fetchSystemEnvelope` above). The three arms and their reasons live on
+  // `RollupTable.resolveClusterRow`'s docblock.
   const cluster = useMemo(
-    () => FIXTURE_CLUSTERS.find((c) => `${c.namespace}/${c.name}` === state.cluster),
-    [state.cluster],
+    () => resolveClusterRow(props.cfg, props.fixtureOverride !== undefined, state.cluster),
+    [props.cfg, props.fixtureOverride, state.cluster],
   );
   // Memoised above the early return with the rest of the hooks: the compare
   // selector's option list, which `systemLines` reads through the cluster row

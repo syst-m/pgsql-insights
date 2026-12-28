@@ -168,9 +168,17 @@ describe("Cluster detail page", () => {
     expect(screen.getByText("default_pool_size=20, max_client_conn=400, min_pool_size=4")).toBeInTheDocument();
   });
 
-  it("degrades to a card for a cluster id that is not in the fleet", () => {
+  it("resolves a demo render's unknown id to the fixture's own row", () => {
+    // The 2026-12-28 rule (`RollupTable.resolveClusterRow`): this is a pinned
+    // demo render, and a demo render's payload ignores the requested cluster —
+    // so an unmatched id shows the fixture's first row instead of the
+    // "Unknown cluster" card. The card itself stays for a live source's
+    // unmatched id, asserted in `ClusterDetail.test.tsx`'s http-source test.
     renderPage("/c/nope/nope-pg", FIXTURE_FLEET);
-    expect(screen.getByText("Unknown cluster")).toBeInTheDocument();
+    expect(screen.queryByText("Unknown cluster")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 1, name: /rev-proxy-pg/ }),
+    ).toBeInTheDocument();
   });
 });
 

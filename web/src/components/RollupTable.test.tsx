@@ -36,7 +36,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { FIXTURE_TAGS } from "../api/fixtures";
+import type { ClientConfig } from "../api/client";
+import { FIXTURE_CLUSTERS, FIXTURE_TAGS } from "../api/fixtures";
 import type { LoadColumns, TagView } from "../api/types";
 import { DEFAULTS } from "./ColumnMenu";
 import { formatDurationMs, formatNumber, formatPercent, NULL_VALUE } from "../lib/format";
@@ -51,6 +52,7 @@ import {
   isNumericColumn,
   labelFor,
   loadCellFor,
+  resolveClusterRow,
   trimMs,
   windowFrom,
   type RollupTableProps,
@@ -251,6 +253,41 @@ describe("clusterPairFrom", () => {
       ).toBeNull();
     }
     expect(clusterPairFrom({ ...DEFAULT_STATE, page: "users", cluster: null })).toBeNull();
+  });
+});
+
+/* ── the row resolution ────────────────────────────────────────────────────── */
+
+describe("resolveClusterRow", () => {
+  const FIXTURE_CFG: ClientConfig = { source: "fixture", apiBase: "", fixture: "fleet", delayMs: 0 };
+  const HTTP_CFG: ClientConfig = { source: "http", apiBase: "", fixture: "fleet", delayMs: 0 };
+
+  it("returns the matched row in every mode", () => {
+    const id = `${FIXTURE_CLUSTERS[1]!.namespace}/${FIXTURE_CLUSTERS[1]!.name}`;
+    expect(resolveClusterRow(FIXTURE_CFG, false, id)).toBe(FIXTURE_CLUSTERS[1]);
+    expect(resolveClusterRow(HTTP_CFG, false, id)).toBe(FIXTURE_CLUSTERS[1]);
+  });
+
+  it("resolves a demo render's unmatched id to the fixture's own row", () => {
+    // The 2026-12-28 rule: a stale or hand-typed live id under fixture mode
+    // (or under a pin) shows the demo it was given, the same way the fixture
+    // arms of every fetcher serve one payload regardless of the request.
+    expect(resolveClusterRow(FIXTURE_CFG, false, "ghost/ghost-pg")).toBe(FIXTURE_CLUSTERS[0]);
+    expect(resolveClusterRow(HTTP_CFG, true, "ghost/ghost-pg")).toBe(FIXTURE_CLUSTERS[0]);
+  });
+
+  it("leaves a live render's unmatched id unresolved", () => {
+    // The 2026-12-27 incident's shape: a live URL must never draw a fixture's
+    // rows under a live label, so the caller gets `undefined` and renders its
+    // unknown-cluster state.
+    expect(resolveClusterRow(HTTP_CFG, false, "ghost/ghost-pg")).toBeUndefined();
+  });
+
+  it("treats a null id as no cluster in every mode", () => {
+    // A URL that names no cluster is not a wrong one; the demo fallback is for
+    // the latter, and the pages' no-cluster cards stay reachable.
+    expect(resolveClusterRow(FIXTURE_CFG, false, null)).toBeUndefined();
+    expect(resolveClusterRow(HTTP_CFG, true, null)).toBeUndefined();
   });
 });
 

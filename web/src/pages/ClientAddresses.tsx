@@ -92,7 +92,7 @@ import {
  *  `lockWaitMs`.
  *
  *  `clientAddress` is the one `required` column. The other nine are
- *  `LOAD_COLUMNS` verbatim (`components/RollupTable.tsx:101`), so the four R3.7
+ *  `LOAD_COLUMNS` verbatim (`components/RollupTable.tsx:104`), so the four R3.7
  *  tables — Queries, Tags, Databases, Users, this one — name a load column one
  *  way, which is what `RollupTable.test.tsx`'s label-equality assertion holds. */
 export const CLIENT_ADDRESS_COLUMNS: readonly ColumnDef[] = [

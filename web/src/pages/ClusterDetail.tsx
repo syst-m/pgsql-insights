@@ -58,8 +58,8 @@
 import { useMemo } from "react";
 
 import type { FleetRow, PoolerView, QuerySeries, ServiceView } from "../api/types";
-import { FIXTURE_CLUSTERS } from "../api/fixtures";
 import type { ClusterTab, UrlState } from "../state/urlState";
+import { resolveClusterRow } from "../components/RollupTable";
 import { listParamsFrom, useQueries } from "../state/useQueries";
 import { seriesParamsFor, useQuerySeries } from "../state/useQuerySeries";
 import type { PageProps } from "../routes";
@@ -104,11 +104,13 @@ export interface ClusterDetailPageProps extends PageProps {
  *  new page needed an App.tsx edit. A detail page that cannot find its row is a
  *  page state, not a router state.
  *
- *  `cfg` is now used — it is what the two hooks below fetch with.
- *  `fixtureOverride` stays accepted and unused: the fleet payload it carries is
- *  not what this page renders. The row comes from `FIXTURE_CLUSTERS` and the
- *  series from `useQuerySeries`, each with its own override, and `PageProps` is
- *  one contract for every page, which is what replaced the if-chain.
+ *  `cfg` is now used twice — it is what the two hooks below fetch with, and,
+ *  with `fixtureOverride`, what `resolveClusterRow` reads to tell a demo render
+ *  from a live one. `fixtureOverride`'s fleet payload stays unused: the fleet
+ *  payload it carries is not what this page renders. The row comes from
+ *  `RollupTable.resolveClusterRow` and the series from `useQuerySeries`, each
+ *  with its own override, and `PageProps` is one contract for every page,
+ *  which is what replaced the if-chain.
  */
 export function ClusterDetailPage(props: ClusterDetailPageProps) {
   // Every hook runs above the unknown-cluster return: a hook below an early
@@ -132,7 +134,15 @@ export function ClusterDetailPage(props: ClusterDetailPageProps) {
   const seriesParams = useMemo(() => seriesParamsFor(fps, props.state), [fps, props.state]);
   const { state: series } = useQuerySeries(props.cfg, seriesParams);
 
-  const cluster = FIXTURE_CLUSTERS.find((c) => `${c.namespace}/${c.name}` === props.state.cluster);
+  // The row, resolved by source: a match is the row in every mode, and a demo
+  // render (`cfg.source === "fixture"` or a pin) with no match resolves the
+  // fixture's own row instead of the unknown-cluster card — the docblock on
+  // `RollupTable.resolveClusterRow` states the three arms and why.
+  const cluster = resolveClusterRow(
+    props.cfg,
+    props.fixtureOverride !== undefined,
+    props.state.cluster,
+  );
   if (cluster === undefined) return <UnknownCluster {...props} />;
   return (
     <ClusterDetailBody

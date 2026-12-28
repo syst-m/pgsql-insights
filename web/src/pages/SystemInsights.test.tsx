@@ -849,6 +849,40 @@ describe("a URL with no cluster", () => {
   });
 });
 
+/* ── 7b. the requested row, resolved by source (2026-12-28) ────────────────── */
+
+describe("resolving the requested row", () => {
+  /** A stale or hand-typed live id, rendered under one source. */
+  function renderGhost(cfg: ClientConfig) {
+    const onPatch = vi.fn();
+    const props: SystemInsightsPageProps = {
+      state: { ...DEFAULT_STATE, page: "system", cluster: "ghost/ghost-pg" },
+      onPatch,
+      cfg,
+    };
+    return render(<SystemInsightsPage {...props} />);
+  }
+
+  it("resolves a demo render's unmatched id to the fixture's own row", () => {
+    // The page's fetcher's fixture arm ignores the requested cluster and
+    // serves one payload, so an unmatched id under fixture mode renders the
+    // demo it was given — not the NoCluster card over data the page was about
+    // to draw anyway. The rule lives on `RollupTable.resolveClusterRow`.
+    const { container } = renderGhost(CFG);
+    expect(container.querySelector('[data-panel="no-cluster"]')).toBeNull();
+    expect(container.querySelector('[data-panel="system-summary"]')).not.toBeNull();
+  });
+
+  it("keeps the NoCluster card for a live render's unmatched id", () => {
+    // The source boundary the fallback stops at: a live URL that names no
+    // known row must not draw a fixture's rows under a live label.
+    const http: ClientConfig = { source: "http", apiBase: "", fixture: "fleet", delayMs: 0 };
+    const { container } = renderGhost(http);
+    expect(container.querySelector('[data-panel="no-cluster"]')).not.toBeNull();
+    expect(container.querySelector('[data-panel="system-summary"]')).toBeNull();
+  });
+});
+
 /* ── 8. the plot and its readings ──────────────────────────────────────────── */
 
 /** One reading, written out rather than copied from the fixture where the

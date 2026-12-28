@@ -335,7 +335,7 @@ describe("instancesTooltip", () => {
 
 describe("pvcCell", () => {
   it("is the detail page's Storage cell, and formats a k8s quantity as-is", () => {
-    // `web/src/pages/ClusterDetail.tsx:547` calls this now; it used to inline
+    // `web/src/pages/ClusterDetail.tsx:564` calls this now; it used to inline
     // `formatSize(p.size ?? null)`, which left the export with one caller — this
     // test — and the detail page's cell and this function were the same sentence
     // written twice. The duplicate is what `2598c69` filed and this commit folds;

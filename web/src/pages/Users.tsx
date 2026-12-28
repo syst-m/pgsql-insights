@@ -74,7 +74,7 @@ import {
  *  label too, not `User`: the header is the only place a reader of this page
  *  learns the product's word for a role, and `User` would be a third word beside
  *  Postgres's `rolname` and the DTO's `userName`. The other nine are
- *  `LOAD_COLUMNS` verbatim — see `components/RollupTable.tsx:101` and the
+ *  `LOAD_COLUMNS` verbatim — see `components/RollupTable.tsx:104` and the
  *  byte-identical-label assertion its test makes. */
 export const USER_COLUMNS: readonly ColumnDef[] = [
   { key: "userName", label: "User name", required: true },

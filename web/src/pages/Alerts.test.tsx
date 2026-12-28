@@ -419,13 +419,13 @@ describe("AlertsPage — R10.12's named states", () => {
     //
     // 2026-12-27: mounted with the pin, not the hook. The old test mounted the
     // page and relied on the synchronous `?? FIXTURE_ALERTS` fallback; the page
-    // no longer has that fallback, and the hook's own render of the fixture is
-    // a *different* payload — `useAlertsFetch` judges the fixture's samples
-    // against `new Date()`, and with a 2026 clock every 2025-anchored sample
-    // is older than its rule's `for`, so all sixteen rows read `firing` and no
-    // banner renders. That is a pre-existing clock-skew in the hook, not
-    // something this change introduced, and the pin is the honest way to render
-    // *the fixture's* rows (which is what this test is about).
+    // no longer has that fallback. (The hook's render of the fixture used to be
+    // a *different* payload — it judged the samples against `new Date()`, so
+    // every row read `firing` and no banner rendered. The 2026-12-28 fix gives
+    // the fixture path the fixture's own time base; the hook block's
+    // "evaluates the fixture at the fixture's instant" test is the guard now,
+    // and this test stays on the pin because it is about the panel state, not
+    // the clock.)
     const { container } = renderPage({ fixtureOverride: FIXTURE_ALERTS });
     const banner = container.querySelector(".banner");
     expect(banner).not.toBeNull();
@@ -708,7 +708,7 @@ describe("useAlertsFetch — the R10.22 envelope (S96/S97)", () => {
 
   it("keeps the last good table and reports the message when a refresh fails", async () => {
     // R10.22's rule, and the R16.8 half of it: the message is
-    // `err instanceof Error ? err.message : String(err)` (`Alerts.tsx:745`), so
+    // `err instanceof Error ? err.message : String(err)` (`Alerts.tsx:789`), so
     // an `ApiError` surfaces as its own sentence and not as `[object Object]`.
     const hold = holdFetch();
     const { result } = renderHook(() => useAlertsFetch(HTTP, PAIR));
@@ -761,5 +761,51 @@ describe("useAlertsFetch — the R10.22 envelope (S96/S97)", () => {
     expect(result.current.state.phase).toBe("idle");
     expect(result.current.state.alerts).toBeNull();
     expect(calls()).toBe(0);
+  });
+
+  it("evaluates the fixture at the fixture's instant, not the wall clock", async () => {
+    // The 2026-12-28 fix. On the fixture source the hook used to judge the
+    // fetched samples against `new Date()`; every 2025-anchored sample is
+    // older than every rule's `for` under a 2026 clock, so all sixteen rows
+    // read `firing` and the fixture's own split — five firing, six pending,
+    // four inactive, one unavailable — never reached the screen. The fixture
+    // path now evaluates `FIXTURE_ALERT_METRICS` at `FIXTURE_ALERT_NOW`, so
+    // the hook's payload is the page's fixture payload, row for row.
+    const { result } = renderHook(() => useAlertsFetch(CFG, PAIR));
+    await waitFor(() => expect(result.current.state.phase).toBe("ready"));
+    expect(result.current.state.alerts).toEqual(FIXTURE_ALERTS);
+    const states = result.current.state.alerts!.alerts.map((a) => a.state);
+    expect(states.filter((s) => s === "firing")).toHaveLength(5);
+    expect(states.filter((s) => s === "pending")).toHaveLength(6);
+    expect(states.filter((s) => s === "inactive")).toHaveLength(4);
+    expect(states.filter((s) => s === "unavailable")).toHaveLength(1);
+  });
+
+  it("judges live answers at the real clock, not the fixture's", async () => {
+    // The other arm of the same rule, asserted so the fixture fix cannot leak
+    // into it: a sample a year older than `now` must fire on the live path —
+    // the wall clock is the live path's only honest "now" (R10.26 asks what is
+    // firing *now*). `NOW_EPOCH - 400 days` is older than every rule's `for`,
+    // and the fixture's instant is irrelevant to the answer.
+    const staleEpoch = NOW_EPOCH - 400 * 24 * 3600;
+    globalThis.fetch = () => {
+      const text = JSON.stringify({
+        promqlResult: { resultType: "vector", result: [{ metric: {}, value: [staleEpoch, "1"] }] },
+      });
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        text: async () => text,
+        json: async () => JSON.parse(text) as unknown,
+      } as unknown as Response);
+    };
+    const { result } = renderHook(() => useAlertsFetch(HTTP, PAIR));
+    // Still in flight at the first render — `load` awaits the legs — so wait
+    // for the frame, then check the split.
+    await waitFor(() => expect(result.current.state.phase).toBe("ready"));
+    const states = result.current.state.alerts!.alerts.map((a) => a.state);
+    expect(states).toHaveLength(ALERT_RULES.length);
+    expect(states.every((s) => s === "firing")).toBe(true);
   });
 });

@@ -145,7 +145,7 @@ export const DEFAULTS: Record<string, readonly string[]> = {
   ],
   // The three R3.7 rollup pages (R10.3's Databases / Users / Client Addresses).
   // Each table has ten columns — its one identity column plus the nine
-  // `LOAD_COLUMNS` (`components/RollupTable.tsx:101`) — and each default shows
+  // `LOAD_COLUMNS` (`components/RollupTable.tsx:104`) — and each default shows
   // five: the identity column plus the same three headline numbers Tags' default
   // shows (`loadByTotalTime`, `avgExecTimeMs`, `timesCalled`) plus
   // `lockWaitMs`.

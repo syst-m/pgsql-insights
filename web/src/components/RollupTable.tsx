@@ -47,7 +47,8 @@
  *
  * ── the params helpers, and why they are in a component file ────────────────
  *
- * `RANGE_SECONDS`, `trimMs` and `clusterPairFrom` are not component concerns.
+ * `RANGE_SECONDS`, `trimMs`, `clusterPairFrom` and `resolveClusterRow` are not
+ * component concerns.
  * They are here because the two files that should own them — `web/src/lib/` and
  * `web/src/state/` — are A4's, and `pages/Tags.tsx:513-530` documents its own
  * `RANGE_SECONDS` as "the second copy", the first being `state/useQueries.ts:63`
@@ -59,8 +60,10 @@
 
 import { useCallback, useState, type ReactElement } from "react";
 
+import type { ClientConfig } from "../api/client";
 import type { BannerNoun } from "../api/envelope";
-import type { LoadColumns } from "../api/types";
+import { FIXTURE_CLUSTERS } from "../api/fixtures";
+import type { FleetRow, LoadColumns } from "../api/types";
 import { formatDurationMs, formatNumber, formatPercent, NULL_VALUE } from "../lib/format";
 import type { TimeRange, UrlState } from "../state/urlState";
 import { ColumnMenu, useColumnVisibility, type ColumnDef } from "./ColumnMenu";
@@ -361,6 +364,49 @@ export function clusterPairFrom(state: UrlState): { namespace: string; cluster: 
   const slash = state.cluster.indexOf("/");
   if (slash <= 0 || slash === state.cluster.length - 1) return null;
   return { namespace: state.cluster.slice(0, slash), cluster: state.cluster.slice(slash + 1) };
+}
+
+/** The row a cluster-scoped URL asks for, resolved the way the page's payload
+ *  will be served.
+ *
+ *  Three inputs, one rule per arm, and the arms are the same three every page
+ *  now tells apart (`pages/Queries.tsx`'s `fixtureOverride ?? (cfg.source ===
+ *  "fixture" ? data.queries : null)` — the 2026-12-28 pair of fixes):
+ *
+ *  - the id matches a row in the set → that row, in every mode. (The set is
+ *    `FIXTURE_CLUSTERS`, the contract's four clusters: these pages have no live
+ *    fleet list to resolve against — neither fetches one — so the match is
+ *    against the contract's rows in every mode. Resolving a *live* row is an
+ *    open ask on a fleet-fetch hook, not something this helper can do.)
+ *  - no match, and the render is a demo render — `cfg.source === "fixture"` or
+ *    a `fixtureOverride` pin — → the fixture's own row (`FIXTURE_CLUSTERS[0]`).
+ *    A demo render's payload is the fixture's and its fetcher's fixture arm
+ *    ignores the requested cluster anyway (`api/client.ts`'s `fetchQueries`
+ *    arm, `SystemInsights.tsx`'s `fetchSystemEnvelope`), so an "unknown
+ *    cluster" card over a page that was about to render fixture data is the
+ *    error this arm removes: a stale or hand-typed live id under fixture mode
+ *    shows the demo it was given, exactly as `Queries.tsx` serves
+ *    `FIXTURE_QUERIES` for a query request it never matches.
+ *  - no match and a live (`http`) source → `undefined`. The caller renders its
+ *    unknown-cluster state; a live URL that names no known row must not draw a
+ *    fixture's rows under a live label (the 2026-12-27 incident's shape).
+ *
+ *  A `null` id is `undefined` in every mode: it is a URL that names no cluster,
+ *  not a wrong one, and the demo fallback is for the latter.
+ *
+ *  Lives here for the reason the section above gives for `clusterPairFrom`:
+ *  `web/src/lib/` and `web/src/state/` are A4's, and this is the module the
+ *  pages that resolve rows already import from. */
+export function resolveClusterRow(
+  cfg: ClientConfig,
+  pinned: boolean,
+  clusterId: string | null,
+): FleetRow | undefined {
+  if (clusterId === null) return undefined;
+  const match = FIXTURE_CLUSTERS.find((c) => `${c.namespace}/${c.name}` === clusterId);
+  if (match !== undefined) return match;
+  if (cfg.source === "fixture" || pinned) return FIXTURE_CLUSTERS[0];
+  return undefined;
 }
 
 /** The `from`/`to` pair a preset names, as a pure function of the clock so the
