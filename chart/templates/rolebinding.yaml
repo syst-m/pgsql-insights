@@ -1,4 +1,11 @@
-{{- if and .Values.rbac.create (not .Values.rbac.allNamespaces) }}
+{{- /*
+R1.1/R12.1 — the same gate as role.yaml, which must agree: when
+config.namespaces is non-empty and does not include the release namespace, the
+per-namespace RoleBindings in roles-per-namespace.yaml are the only ones this
+chart creates (see role.yaml's gate comment for why the release-namespace pair
+is dropped).
+*/}}
+{{- if and .Values.rbac.create (not .Values.rbac.allNamespaces) (or (not .Values.config.namespaces) (has .Release.Namespace .Values.config.namespaces)) }}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:

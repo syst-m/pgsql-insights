@@ -4,10 +4,10 @@
   pin_release.py --repository R --tag v0.1.0 --digest sha256:… [--dry-run]
 
 Two files, four keys, one rule: inside `chart/values-default.yaml` only the keys
-under the top-level `image:` block (`chart/values-default.yaml:25`) are touched.
+under the top-level `image:` block (`chart/values-default.yaml:32`) are touched.
 The file has a second `repository:` further down — the curl sidecar at
-`chart/values-default.yaml:349` — that a whole-file sed pass would also rewrite,
-and the comment block at `chart/values-default.yaml:33-40` is the documentation
+`chart/values-default.yaml:407` — that a whole-file sed pass would also rewrite,
+and the comment block at `chart/values-default.yaml:40-47` is the documentation
 for *why* the digest key exists at all: it records the 2026-11-24 incident where a
 fresh `:dev` push could not be rolled out because `pullPolicy: IfNotPresent` reused
 the node's cached layer. Both survive because the edit is scoped to the block.

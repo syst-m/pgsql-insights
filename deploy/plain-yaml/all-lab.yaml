@@ -81,7 +81,7 @@ rules:
 # so a Role without it fails R8.4's namespace read — the same failure shape as the
 # poolers comment above: a missing verb looks like a broken cluster, not a missing
 # permission. Added here rather than via rbac.extraRules so the namespaced Role
-# and the ClusterRole get it from the one helper role.yaml:17 and
+# and the ClusterRole get it from the one helper role.yaml:26 and
 # clusterrole.yaml:16 both include.
 - apiGroups: [""]
   resources: ["pods", "services", "configmaps", "events", "secrets",
@@ -225,17 +225,37 @@ spec:
           # (R3.1). v1 ships `serve` only (IMPLEMENTATION.md D9).
           args:
             - serve
-            # R1.1 / R12.3 — discovery scope. A namespaced Role can authorise a LIST
-            # only inside its own namespace, but discovery returns
-            # metav1.NamespaceAll whenever --namespaces is empty and
-            # --exclude-namespaces is too (discovery.go:284 -> :295-296), so leaving
-            # the flag off under a namespaced Role asks for a cluster-scoped LIST the
-            # Role cannot grant: every watch returns Forbidden, and R8.7 keeps
-            # /readyz at 503 while any informer is unsynced — a pod that serves and
-            # is live but never Ready. The release namespace is exactly the set the
-            # Role can see, so render it. With rbac.allNamespaces=true the
-            # ClusterRole does authorise the cluster-scoped LIST, so the flag stays
-            # off there and discovery keeps NamespaceAll.
+            # R1.1 / R12.3 — discovery scope, in three cases:
+            #
+            # 1. config.namespaces non-empty (R1.1 allow list, main.go:429): render
+            #    it comma-joined. Discovery then builds one informer set per entry
+            #    (discovery.go:346, startInformers) and the allow list is the
+            #    access boundary — roles-per-namespace.yaml emits one
+            #    Role+RoleBinding per entry, so the verbs and the watched set agree
+            #    by construction. The rendered join is never empty (the branch
+            #    requires a non-empty list), so the "no namespaces to watch"
+            #    startup error (discovery.go:386) cannot come from this template.
+            # 2. Empty allow list under a namespaced Role: a namespaced Role can
+            #    authorise a LIST only inside its own namespace, but discovery
+            #    returns metav1.NamespaceAll whenever --namespaces is empty and
+            #    --exclude-namespaces is too (discovery.go:284 -> :295-296), so
+            #    leaving the flag off asks for a cluster-scoped LIST the Role
+            #    cannot grant: every watch returns Forbidden, and R8.7 keeps
+            #    /readyz at 503 while any informer is unsynced — a pod that serves
+            #    and is live but never Ready. The release namespace is exactly the
+            #    set the Role can see, so render it. This was the shipped shape
+            #    until 2026-12-28, and it monitored zero clusters because no CNPG
+            #    cluster lives in the `pgsi` namespace — which is what case 1
+            #    exists for.
+            # 3. rbac.allNamespaces=true: the ClusterRole does authorise the
+            #    cluster-scoped LIST, so the flag stays off and discovery keeps
+            #    NamespaceAll. (Case 1 wins over case 3 when both apply — an
+            #    allow list narrows the watched set even under a ClusterRole.)
+            # R1.1 — deny list (main.go:430), subtracted from the allow list when
+            # one is present (discovery.go:283-289, SelectNamespaces). `with`
+            # rather than a bare render, the same pattern as --log-level below:
+            # an empty value must omit the flag entirely, never render
+            # `--exclude-namespaces=`.
             - --listen=:8080
             - --shutdown-timeout=10s
             # R13.7 — level-configurable logging (cmd/pgsi/main.go:350, default info).

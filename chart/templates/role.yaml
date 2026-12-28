@@ -1,5 +1,14 @@
 {{- if .Values.rbac.create }}
-{{- if not .Values.rbac.allNamespaces }}
+{{- /*
+R1.1/R12.1 — gate: namespaced install AND (no allow list, OR the release
+namespace is itself in the allow list). When config.namespaces is non-empty and
+does not include the release namespace, the per-namespace Roles in
+roles-per-namespace.yaml are the only Roles this chart creates: the pgsi
+namespace holds no clusters, so a Role here would be pure unbounded secret-read
+(pgsi.rules grants secrets get/list/watch) for nothing. Same gate in
+rolebinding.yaml — the two must agree or the RoleBinding dangles.
+*/}}
+{{- if and (not .Values.rbac.allNamespaces) (or (not .Values.config.namespaces) (has .Release.Namespace .Values.config.namespaces)) }}
 # R12.1 — the default Role is namespaced and least-privilege; the verb set comes
 # from the shared helper so the namespaced and cluster-scoped variants cannot drift.
 apiVersion: rbac.authorization.k8s.io/v1

@@ -525,7 +525,7 @@ func newServeFlags(pre prescan) *serveFlags {
 	// requirements.md spells the flag once — `--store=memory`, §3.4:219's
 	// Alternative row, whose rationale names the lab profile (R11.6) — and the
 	// chart spells the same key's value set as `sqlite | memory`
-	// (chart/values.yaml:64, still a commented Phase 2+ key under config.extra).
+	// (chart/values.yaml:75, still a commented Phase 2+ key under config.extra).
 	// Both spellings are accepted here, plus a bare path, because
 	// internal/store/store.go:533's isMemory already recognises ":memory:",
 	// "memory", "mem" and "" as one profile and treats any other string as a
@@ -1283,7 +1283,7 @@ const defaultStoreProfile = "memory"
 // defaultStoreFile is the SQLite file the sqlite profile opens when --store
 // names the profile without a path. §3.4:218 names the engine and R11.15 names
 // the RWO PVC, but neither names a filename; the repo spells one in two places
-// that agree — chart/values.yaml:192's persistence.mountPath (/var/lib/pgsi)
+// that agree — chart/values.yaml:229's persistence.mountPath (/var/lib/pgsi)
 // and internal/store/store_test.go:257's Config{Path: "/var/lib/pgsi/store.db"}
 // — so this is the third copy of an existing agreement, not a new one. A future
 // --store-path flag would replace it rather than contradict it.
@@ -1415,7 +1415,7 @@ type sinkBundle struct {
 //     file named "sqlite:" in the working directory.
 //   - anything else → that string as a SQLite path. This is what
 //     store.Config.Path takes, and it is what a deployment with a non-default
-//     mount needs; chart/values.yaml:64 says the value is passed through
+//     mount needs; chart/values.yaml:75 says the value is passed through
 //     verbatim, and this arm is what honours that. One consequence is worth
 //     naming: --store=:memory: lands here rather than in the MemSink arm, so it
 //     opens a SQLite database in RAM instead of the ring buffers — which is what

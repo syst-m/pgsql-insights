@@ -23,7 +23,7 @@ rather than templated from `metrics.maxStoreBytes`. It is not the PVC size: the
 volume is 1 GiB on the default and lab profiles and 5 GiB on production. The rule
 measures the store against the store's own ceiling, which is the right denominator —
 R13.5's contract is size-based eviction, so the first thing to hit 100 % is the store,
-not the disk. The defect is the hardcoding: `chart/values.yaml:69` carries
+not the disk. The defect is the hardcoding: `chart/values.yaml:80` carries
 `maxStoreBytes: 536870912` as a *commented* default, so setting it to anything else
 moves the real ceiling and leaves the alert's percentage behind.
 

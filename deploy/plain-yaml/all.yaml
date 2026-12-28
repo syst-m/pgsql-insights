@@ -62,14 +62,13 @@ spec:
     requests:
       storage: "1Gi"
 ---
-# Source: pgsi/templates/role.yaml
-# R12.1 — the default Role is namespaced and least-privilege; the verb set comes
-# from the shared helper so the namespaced and cluster-scoped variants cannot drift.
+# Source: pgsi/templates/roles-per-namespace.yaml
+# R12.1 — namespaced Role in ai-api-gateway: the allow-list entry this release watches.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: pgsi
-  namespace: pgsi
+  namespace: ai-api-gateway
   labels:
     helm.sh/chart: pgsi-0.1.4
     app.kubernetes.io/name: pgsi
@@ -101,7 +100,7 @@ rules:
 # so a Role without it fails R8.4's namespace read — the same failure shape as the
 # poolers comment above: a missing verb looks like a broken cluster, not a missing
 # permission. Added here rather than via rbac.extraRules so the namespaced Role
-# and the ClusterRole get it from the one helper role.yaml:17 and
+# and the ClusterRole get it from the one helper role.yaml:26 and
 # clusterrole.yaml:16 both include.
 - apiGroups: [""]
   resources: ["pods", "services", "configmaps", "events", "secrets",
@@ -133,12 +132,396 @@ rules:
   resources: ["podmonitors", "servicemonitors"]
   verbs: ["get", "list", "watch"]
 ---
-# Source: pgsi/templates/rolebinding.yaml
+# Source: pgsi/templates/roles-per-namespace.yaml
+# R12.1 — namespaced Role in cookbook: the allow-list entry this release watches.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pgsi
+  namespace: cookbook
+  labels:
+    helm.sh/chart: pgsi-0.1.4
+    app.kubernetes.io/name: pgsi
+    app.kubernetes.io/instance: pgsi
+    app.kubernetes.io/version: "0.1.4"
+    app.kubernetes.io/part-of: pgsql-insights
+rules:
+# --- CNPG clusters and their subresources (R1.2, R11.1) -------------------
+- apiGroups: ["postgresql.cnpg.io"]
+  resources:
+    - clusters
+    - clusters/status
+    # poolers is here because internal/discovery watches them (R1.4's Pooler
+    # discovery, feeding R8.2's PoolerView on the cluster row). Without it the
+    # pooler watch on every namespace returns Forbidden, which R10.22 reports as
+    # a failed namespace rather than a cluster with no poolers — so a missing
+    # verb here looks like a broken cluster, not a missing permission.
+    - poolers
+    - poolers/status
+    - backups
+    - scheduledbackups
+    - pooledqueries
+    - clusterimages
+  verbs: ["get", "list", "watch"]
+# --- Workloads the product reads to map a cluster to its pods (R1.2, R5.x) --
+# persistentvolumeclaims is not in R12.1's enumerated list (requirements.md:466),
+# but internal/discovery/discovery.go's nsStore watches it (discovery.go:370 at
+# 8dbe8a1) and build.go's buildPVCs renders it into the cluster row's PVCs field,
+# so a Role without it fails R8.4's namespace read — the same failure shape as the
+# poolers comment above: a missing verb looks like a broken cluster, not a missing
+# permission. Added here rather than via rbac.extraRules so the namespaced Role
+# and the ClusterRole get it from the one helper role.yaml:26 and
+# clusterrole.yaml:16 both include.
+- apiGroups: [""]
+  resources: ["pods", "services", "configmaps", "events", "secrets",
+              "persistentvolumeclaims"]
+  verbs: ["get", "list", "watch"]
+# --- R5.10: full Postgres logs. Inert while --log-source=off (R12.1). -----
+- apiGroups: [""]
+  resources: ["pods/log"]
+  verbs: ["get", "list"]
+# --- R1.6/R4.x: read a pod's HTTP endpoints (cnpg metrics exporter, pgbouncer)
+# Grants read access to a pod's HTTP surface, not to pod contents (R12.9).
+- apiGroups: [""]
+  resources: ["pods/proxy"]
+  verbs: ["create"]
+# --- Owner references and the monitoring surface we read (R11.7) -----------
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["batch"]
+  resources: ["jobs"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["policy"]
+  resources: ["poddisruptionbudgets"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["discovery.k8s.io"]
+  resources: ["endpointslices"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["monitoring.coreos.com"]
+  resources: ["podmonitors", "servicemonitors"]
+  verbs: ["get", "list", "watch"]
+---
+# Source: pgsi/templates/roles-per-namespace.yaml
+# R12.1 — namespaced Role in databases: the allow-list entry this release watches.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pgsi
+  namespace: databases
+  labels:
+    helm.sh/chart: pgsi-0.1.4
+    app.kubernetes.io/name: pgsi
+    app.kubernetes.io/instance: pgsi
+    app.kubernetes.io/version: "0.1.4"
+    app.kubernetes.io/part-of: pgsql-insights
+rules:
+# --- CNPG clusters and their subresources (R1.2, R11.1) -------------------
+- apiGroups: ["postgresql.cnpg.io"]
+  resources:
+    - clusters
+    - clusters/status
+    # poolers is here because internal/discovery watches them (R1.4's Pooler
+    # discovery, feeding R8.2's PoolerView on the cluster row). Without it the
+    # pooler watch on every namespace returns Forbidden, which R10.22 reports as
+    # a failed namespace rather than a cluster with no poolers — so a missing
+    # verb here looks like a broken cluster, not a missing permission.
+    - poolers
+    - poolers/status
+    - backups
+    - scheduledbackups
+    - pooledqueries
+    - clusterimages
+  verbs: ["get", "list", "watch"]
+# --- Workloads the product reads to map a cluster to its pods (R1.2, R5.x) --
+# persistentvolumeclaims is not in R12.1's enumerated list (requirements.md:466),
+# but internal/discovery/discovery.go's nsStore watches it (discovery.go:370 at
+# 8dbe8a1) and build.go's buildPVCs renders it into the cluster row's PVCs field,
+# so a Role without it fails R8.4's namespace read — the same failure shape as the
+# poolers comment above: a missing verb looks like a broken cluster, not a missing
+# permission. Added here rather than via rbac.extraRules so the namespaced Role
+# and the ClusterRole get it from the one helper role.yaml:26 and
+# clusterrole.yaml:16 both include.
+- apiGroups: [""]
+  resources: ["pods", "services", "configmaps", "events", "secrets",
+              "persistentvolumeclaims"]
+  verbs: ["get", "list", "watch"]
+# --- R5.10: full Postgres logs. Inert while --log-source=off (R12.1). -----
+- apiGroups: [""]
+  resources: ["pods/log"]
+  verbs: ["get", "list"]
+# --- R1.6/R4.x: read a pod's HTTP endpoints (cnpg metrics exporter, pgbouncer)
+# Grants read access to a pod's HTTP surface, not to pod contents (R12.9).
+- apiGroups: [""]
+  resources: ["pods/proxy"]
+  verbs: ["create"]
+# --- Owner references and the monitoring surface we read (R11.7) -----------
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["batch"]
+  resources: ["jobs"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["policy"]
+  resources: ["poddisruptionbudgets"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["discovery.k8s.io"]
+  resources: ["endpointslices"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["monitoring.coreos.com"]
+  resources: ["podmonitors", "servicemonitors"]
+  verbs: ["get", "list", "watch"]
+---
+# Source: pgsi/templates/roles-per-namespace.yaml
+# R12.1 — namespaced Role in freeidp: the allow-list entry this release watches.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pgsi
+  namespace: freeidp
+  labels:
+    helm.sh/chart: pgsi-0.1.4
+    app.kubernetes.io/name: pgsi
+    app.kubernetes.io/instance: pgsi
+    app.kubernetes.io/version: "0.1.4"
+    app.kubernetes.io/part-of: pgsql-insights
+rules:
+# --- CNPG clusters and their subresources (R1.2, R11.1) -------------------
+- apiGroups: ["postgresql.cnpg.io"]
+  resources:
+    - clusters
+    - clusters/status
+    # poolers is here because internal/discovery watches them (R1.4's Pooler
+    # discovery, feeding R8.2's PoolerView on the cluster row). Without it the
+    # pooler watch on every namespace returns Forbidden, which R10.22 reports as
+    # a failed namespace rather than a cluster with no poolers — so a missing
+    # verb here looks like a broken cluster, not a missing permission.
+    - poolers
+    - poolers/status
+    - backups
+    - scheduledbackups
+    - pooledqueries
+    - clusterimages
+  verbs: ["get", "list", "watch"]
+# --- Workloads the product reads to map a cluster to its pods (R1.2, R5.x) --
+# persistentvolumeclaims is not in R12.1's enumerated list (requirements.md:466),
+# but internal/discovery/discovery.go's nsStore watches it (discovery.go:370 at
+# 8dbe8a1) and build.go's buildPVCs renders it into the cluster row's PVCs field,
+# so a Role without it fails R8.4's namespace read — the same failure shape as the
+# poolers comment above: a missing verb looks like a broken cluster, not a missing
+# permission. Added here rather than via rbac.extraRules so the namespaced Role
+# and the ClusterRole get it from the one helper role.yaml:26 and
+# clusterrole.yaml:16 both include.
+- apiGroups: [""]
+  resources: ["pods", "services", "configmaps", "events", "secrets",
+              "persistentvolumeclaims"]
+  verbs: ["get", "list", "watch"]
+# --- R5.10: full Postgres logs. Inert while --log-source=off (R12.1). -----
+- apiGroups: [""]
+  resources: ["pods/log"]
+  verbs: ["get", "list"]
+# --- R1.6/R4.x: read a pod's HTTP endpoints (cnpg metrics exporter, pgbouncer)
+# Grants read access to a pod's HTTP surface, not to pod contents (R12.9).
+- apiGroups: [""]
+  resources: ["pods/proxy"]
+  verbs: ["create"]
+# --- Owner references and the monitoring surface we read (R11.7) -----------
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["batch"]
+  resources: ["jobs"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["policy"]
+  resources: ["poddisruptionbudgets"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["discovery.k8s.io"]
+  resources: ["endpointslices"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["monitoring.coreos.com"]
+  resources: ["podmonitors", "servicemonitors"]
+  verbs: ["get", "list", "watch"]
+---
+# Source: pgsi/templates/roles-per-namespace.yaml
+# R12.1 — namespaced Role in open-webui: the allow-list entry this release watches.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pgsi
+  namespace: open-webui
+  labels:
+    helm.sh/chart: pgsi-0.1.4
+    app.kubernetes.io/name: pgsi
+    app.kubernetes.io/instance: pgsi
+    app.kubernetes.io/version: "0.1.4"
+    app.kubernetes.io/part-of: pgsql-insights
+rules:
+# --- CNPG clusters and their subresources (R1.2, R11.1) -------------------
+- apiGroups: ["postgresql.cnpg.io"]
+  resources:
+    - clusters
+    - clusters/status
+    # poolers is here because internal/discovery watches them (R1.4's Pooler
+    # discovery, feeding R8.2's PoolerView on the cluster row). Without it the
+    # pooler watch on every namespace returns Forbidden, which R10.22 reports as
+    # a failed namespace rather than a cluster with no poolers — so a missing
+    # verb here looks like a broken cluster, not a missing permission.
+    - poolers
+    - poolers/status
+    - backups
+    - scheduledbackups
+    - pooledqueries
+    - clusterimages
+  verbs: ["get", "list", "watch"]
+# --- Workloads the product reads to map a cluster to its pods (R1.2, R5.x) --
+# persistentvolumeclaims is not in R12.1's enumerated list (requirements.md:466),
+# but internal/discovery/discovery.go's nsStore watches it (discovery.go:370 at
+# 8dbe8a1) and build.go's buildPVCs renders it into the cluster row's PVCs field,
+# so a Role without it fails R8.4's namespace read — the same failure shape as the
+# poolers comment above: a missing verb looks like a broken cluster, not a missing
+# permission. Added here rather than via rbac.extraRules so the namespaced Role
+# and the ClusterRole get it from the one helper role.yaml:26 and
+# clusterrole.yaml:16 both include.
+- apiGroups: [""]
+  resources: ["pods", "services", "configmaps", "events", "secrets",
+              "persistentvolumeclaims"]
+  verbs: ["get", "list", "watch"]
+# --- R5.10: full Postgres logs. Inert while --log-source=off (R12.1). -----
+- apiGroups: [""]
+  resources: ["pods/log"]
+  verbs: ["get", "list"]
+# --- R1.6/R4.x: read a pod's HTTP endpoints (cnpg metrics exporter, pgbouncer)
+# Grants read access to a pod's HTTP surface, not to pod contents (R12.9).
+- apiGroups: [""]
+  resources: ["pods/proxy"]
+  verbs: ["create"]
+# --- Owner references and the monitoring surface we read (R11.7) -----------
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["batch"]
+  resources: ["jobs"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["policy"]
+  resources: ["poddisruptionbudgets"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["discovery.k8s.io"]
+  resources: ["endpointslices"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["monitoring.coreos.com"]
+  resources: ["podmonitors", "servicemonitors"]
+  verbs: ["get", "list", "watch"]
+---
+# Source: pgsi/templates/roles-per-namespace.yaml
+# R12.1 — binds the Role in ai-api-gateway to the pgsi ServiceAccount. The binding is
+# namespaced to ai-api-gateway; the SUBJECT's namespace is the release namespace
+# (pgsi), where the ServiceAccount exists — not this
+# binding's namespace.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: pgsi
-  namespace: pgsi
+  namespace: ai-api-gateway
+  labels:
+    helm.sh/chart: pgsi-0.1.4
+    app.kubernetes.io/name: pgsi
+    app.kubernetes.io/instance: pgsi
+    app.kubernetes.io/version: "0.1.4"
+    app.kubernetes.io/part-of: pgsql-insights
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pgsi
+subjects:
+  - kind: ServiceAccount
+    name: pgsi
+    namespace: pgsi
+---
+# Source: pgsi/templates/roles-per-namespace.yaml
+# R12.1 — binds the Role in cookbook to the pgsi ServiceAccount. The binding is
+# namespaced to cookbook; the SUBJECT's namespace is the release namespace
+# (pgsi), where the ServiceAccount exists — not this
+# binding's namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pgsi
+  namespace: cookbook
+  labels:
+    helm.sh/chart: pgsi-0.1.4
+    app.kubernetes.io/name: pgsi
+    app.kubernetes.io/instance: pgsi
+    app.kubernetes.io/version: "0.1.4"
+    app.kubernetes.io/part-of: pgsql-insights
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pgsi
+subjects:
+  - kind: ServiceAccount
+    name: pgsi
+    namespace: pgsi
+---
+# Source: pgsi/templates/roles-per-namespace.yaml
+# R12.1 — binds the Role in databases to the pgsi ServiceAccount. The binding is
+# namespaced to databases; the SUBJECT's namespace is the release namespace
+# (pgsi), where the ServiceAccount exists — not this
+# binding's namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pgsi
+  namespace: databases
+  labels:
+    helm.sh/chart: pgsi-0.1.4
+    app.kubernetes.io/name: pgsi
+    app.kubernetes.io/instance: pgsi
+    app.kubernetes.io/version: "0.1.4"
+    app.kubernetes.io/part-of: pgsql-insights
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pgsi
+subjects:
+  - kind: ServiceAccount
+    name: pgsi
+    namespace: pgsi
+---
+# Source: pgsi/templates/roles-per-namespace.yaml
+# R12.1 — binds the Role in freeidp to the pgsi ServiceAccount. The binding is
+# namespaced to freeidp; the SUBJECT's namespace is the release namespace
+# (pgsi), where the ServiceAccount exists — not this
+# binding's namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pgsi
+  namespace: freeidp
+  labels:
+    helm.sh/chart: pgsi-0.1.4
+    app.kubernetes.io/name: pgsi
+    app.kubernetes.io/instance: pgsi
+    app.kubernetes.io/version: "0.1.4"
+    app.kubernetes.io/part-of: pgsql-insights
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pgsi
+subjects:
+  - kind: ServiceAccount
+    name: pgsi
+    namespace: pgsi
+---
+# Source: pgsi/templates/roles-per-namespace.yaml
+# R12.1 — binds the Role in open-webui to the pgsi ServiceAccount. The binding is
+# namespaced to open-webui; the SUBJECT's namespace is the release namespace
+# (pgsi), where the ServiceAccount exists — not this
+# binding's namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pgsi
+  namespace: open-webui
   labels:
     helm.sh/chart: pgsi-0.1.4
     app.kubernetes.io/name: pgsi
@@ -246,18 +629,38 @@ spec:
           # (R3.1). v1 ships `serve` only (IMPLEMENTATION.md D9).
           args:
             - serve
-            # R1.1 / R12.3 — discovery scope. A namespaced Role can authorise a LIST
-            # only inside its own namespace, but discovery returns
-            # metav1.NamespaceAll whenever --namespaces is empty and
-            # --exclude-namespaces is too (discovery.go:284 -> :295-296), so leaving
-            # the flag off under a namespaced Role asks for a cluster-scoped LIST the
-            # Role cannot grant: every watch returns Forbidden, and R8.7 keeps
-            # /readyz at 503 while any informer is unsynced — a pod that serves and
-            # is live but never Ready. The release namespace is exactly the set the
-            # Role can see, so render it. With rbac.allNamespaces=true the
-            # ClusterRole does authorise the cluster-scoped LIST, so the flag stays
-            # off there and discovery keeps NamespaceAll.
-            - --namespaces=pgsi
+            # R1.1 / R12.3 — discovery scope, in three cases:
+            #
+            # 1. config.namespaces non-empty (R1.1 allow list, main.go:429): render
+            #    it comma-joined. Discovery then builds one informer set per entry
+            #    (discovery.go:346, startInformers) and the allow list is the
+            #    access boundary — roles-per-namespace.yaml emits one
+            #    Role+RoleBinding per entry, so the verbs and the watched set agree
+            #    by construction. The rendered join is never empty (the branch
+            #    requires a non-empty list), so the "no namespaces to watch"
+            #    startup error (discovery.go:386) cannot come from this template.
+            # 2. Empty allow list under a namespaced Role: a namespaced Role can
+            #    authorise a LIST only inside its own namespace, but discovery
+            #    returns metav1.NamespaceAll whenever --namespaces is empty and
+            #    --exclude-namespaces is too (discovery.go:284 -> :295-296), so
+            #    leaving the flag off asks for a cluster-scoped LIST the Role
+            #    cannot grant: every watch returns Forbidden, and R8.7 keeps
+            #    /readyz at 503 while any informer is unsynced — a pod that serves
+            #    and is live but never Ready. The release namespace is exactly the
+            #    set the Role can see, so render it. This was the shipped shape
+            #    until 2026-12-28, and it monitored zero clusters because no CNPG
+            #    cluster lives in the `pgsi` namespace — which is what case 1
+            #    exists for.
+            # 3. rbac.allNamespaces=true: the ClusterRole does authorise the
+            #    cluster-scoped LIST, so the flag stays off and discovery keeps
+            #    NamespaceAll. (Case 1 wins over case 3 when both apply — an
+            #    allow list narrows the watched set even under a ClusterRole.)
+            - --namespaces=ai-api-gateway,cookbook,databases,freeidp,open-webui
+            # R1.1 — deny list (main.go:430), subtracted from the allow list when
+            # one is present (discovery.go:283-289, SelectNamespaces). `with`
+            # rather than a bare render, the same pattern as --log-level below:
+            # an empty value must omit the flag entirely, never render
+            # `--exclude-namespaces=`.
             - --listen=:8080
             - --shutdown-timeout=10s
             # R13.7 — level-configurable logging (cmd/pgsi/main.go:350, default info).

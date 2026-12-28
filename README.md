@@ -48,7 +48,7 @@ curls `/healthz`, `/api/v1/version` and `/metrics` through the Service — the s
 R11.14's acceptance runs and the same one `helm test pgsi` runs from the chart's own
 test hook. That tunnel is the check's plumbing, not a browsing route: it is killed when
 verify ends. The route is the Service itself. The chart's `service.type`
-(`chart/values.yaml:128`) is `LoadBalancer`, so on the reference cluster the UI is
+(`chart/values.yaml:165`) is `LoadBalancer`, so on the reference cluster the UI is
 already up at `http://10.10.111.143:8080/` the moment `helm install` returns — open
 that.
 

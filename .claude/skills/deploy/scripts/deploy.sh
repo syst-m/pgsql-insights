@@ -256,7 +256,7 @@ step "6/9  pin the chart"
 
 # Pinning by digest is the whole point, not a formality: `pullPolicy: IfNotPresent`
 # plus a mutable tag means a node reuses its cached layer after a new push, which
-# is the 2026-11-24 failure recorded at chart/values-default.yaml:33-40.
+# is the 2026-11-24 failure recorded at chart/values-default.yaml:40-47.
 show "python3 $PIN --repository $REGISTRY/$IMAGE_REPO --tag $TAG --digest $DIGEST \\"
 show "        --chart $CHART --values $VALUES $([ "$MODE" = dry-run ] && echo --dry-run)"
 if [ "$MODE" = execute ]; then

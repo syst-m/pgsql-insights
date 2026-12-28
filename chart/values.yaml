@@ -6,7 +6,18 @@
 # values-production.yaml and values-lab.yaml, so an install with no -f produced
 # an undocumented fourth configuration.
 #
-#   values.yaml / values-default.yaml  this file — the shipped default
+#   values.yaml                        this file — the chart default; a bare
+#                                      `helm install pgsi ./chart` with no -f
+#   values-default.yaml                the shipped default profile the deploy
+#                                      uses (Makefile:355 passes -f
+#                                      values-default.yaml). Until 2026-12-28
+#                                      this was a symlink to this file; it is a
+#                                      real file now because config.namespaces
+#                                      diverges — this file keeps the empty
+#                                      allow list (today's behaviour: the
+#                                      release namespace), values-default.yaml
+#                                      carries the reference cluster's list.
+#                                      Every other key stays identical.
 #   values-production.yaml             documented delta: PVC-backed store, token
 #                                      auth on, ServiceMonitor on, tighter limits
 #   values-lab.yaml                    documented delta: in-memory store, auth
@@ -85,9 +96,35 @@ config:
   # This value was a hand-edit on the live Deployment until 2026-12-27, where the
   # next `helm upgrade` would have silently reverted it.
   store: sqlite
+  # R1.1 — explicit discovery allow list, rendered as --namespaces by
+  # templates/deployment.yaml (cmd/pgsi/main.go:429: comma-separated; empty means
+  # "every namespace the RBAC can see"). Empty here keeps the historical behaviour:
+  # deployment.yaml's rbac.allNamespaces=false branch renders
+  # --namespaces=<release namespace>. Non-empty makes the allow list THE access
+  # boundary, and RBAC follows it: discovery.go:346 (startInformers) builds one
+  # informer set per entry — a multi-namespace list is a supported shape — and
+  # templates/roles-per-namespace.yaml emits one Role+RoleBinding per namespace
+  # instead of the release-namespace pair from role.yaml/rolebinding.yaml. That
+  # pairing is the least-privilege point: the shared verb set (pgsi.rules) grants
+  # secrets [get list watch], so going cluster-wide (or Roles in every namespace)
+  # would hand pgsi's service account secrets read on every namespace, and
+  # --exclude-namespaces cannot be the boundary — it is applied in
+  # discovery.go:283-289 as a filter on what gets *watched*, not on what the SA
+  # may read. The old commented `singleNamespace: ""` placeholder used to sit in
+  # the Phase 2+ list below; it is now redundant — a one-entry `namespaces` list
+  # IS the one-namespace form (main.go:429 takes a comma-separated list), and no
+  # Go code ever read a singleNamespace key — so one key names one thing.
+  namespaces: []
+  # R1.1 — deny list, rendered as --exclude-namespaces (cmd/pgsi/main.go:430).
+  # With an allow list present it subtracts from that list (discovery.go:283-289,
+  # SelectNamespaces); the deployment template renders it under a `with` guard,
+  # so an empty value omits the flag entirely rather than passing an empty
+  # `--exclude-namespaces=`. Excluding every allow-list entry is a values error
+  # the binary refuses at startup ("--namespaces is set but every entry is
+  # excluded", discovery.go:288); the chart deliberately does not pre-empt that.
+  excludeNamespaces: []
   # Phase 2+ keys, rendered into the ConfigMap so the contract exists early:
   #   pollInterval: 60s        # R2.1
-  #   singleNamespace: ""      # R1.1 — the one-namespace form of --namespaces
   #   logSource: off           # R5.10
   #   allowActions: []         # R12.8 — named mutations, off by default
   #   maxStoreBytes: 536870912 # R13.5

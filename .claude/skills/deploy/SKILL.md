@@ -127,8 +127,8 @@ git step, so a broken build never produces a deploy commit.
    (`.claude/skills/deploy/scripts/pin_release.py:38`). Pinning is the point, not a
    formality: `pullPolicy: IfNotPresent` plus a mutable tag means a node reuses its
    cached layer after a new push — the failure recorded at
-   `chart/values-default.yaml:33-40`. The file has a second `repository:` at
-   `chart/values-default.yaml:349` (the curl sidecar) that a whole-file `sed` would
+   `chart/values-default.yaml:40-47`. The file has a second `repository:` at
+   `chart/values-default.yaml:407` (the curl sidecar) that a whole-file `sed` would
    also rewrite; the script scopes the edit to the block instead of the pattern.
 
    **Then re-render, in the same step.** `make render` (`Makefile:221`) regenerates

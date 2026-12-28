@@ -1,0 +1,82 @@
+{{- /*
+R1.1 / R12.1 — one Role + one RoleBinding per entry of config.namespaces.
+
+This is the RBAC half of the allow list deployment.yaml renders as
+--namespaces: discovery starts one informer set per allowed namespace
+(discovery.go:346), so the service account needs exactly the pgsi.rules verb
+set in each of those namespaces — no more. Least privilege is the point:
+
+  * pgsi.rules grants secrets [get list watch] (_helpers.tpl), so a
+    ClusterRole, or Roles in every namespace, would hand pgsi's service
+    account secrets read on all namespaces. --exclude-namespaces cannot
+    serve as that boundary: it filters what gets WATCHED
+    (discovery.go:283-289), not what the service account may READ.
+  * role.yaml/rolebinding.yaml are gated off when the allow list is set and
+    does not include the release namespace: the pgsi namespace holds no
+    clusters, so a Role there would be pure unbounded secret-read for nothing.
+  * The verb set is shared (pgsi.rules), so a per-namespace Role here cannot
+    drift from the release-namespace pair it replaces.
+
+The RoleBinding lives IN the target namespace, but its subject — the pgsi
+ServiceAccount — stays in .Release.Namespace: that is where the chart creates
+it (serviceaccount.yaml) and where the pod runs. A subject with the binding's
+own namespace would reference a ServiceAccount that does not exist.
+
+The release-namespace entry, when the allow list includes it, is skipped here:
+role.yaml/rolebinding.yaml render exactly that pair in that case (their gate
+keeps them alive), so this range covers only the namespaces OUTSIDE the release
+namespace — otherwise the same kind/name/namespace would render twice and the
+manifest would not apply.
+
+R11.10 — no uninstall residue: these are namespaced objects under the same
+rbac.create gate as every other RBAC object in this chart, so `helm uninstall`
+removes all of them; nothing cluster-scoped is created here.
+*/}}
+{{- if and .Values.rbac.create (not .Values.rbac.allNamespaces) .Values.config.namespaces }}
+{{- $fullName := include "pgsi.fullname" . }}
+{{- $labels := include "pgsi.labels" . }}
+{{- $saName := include "pgsi.serviceAccountName" . }}
+{{- range .Values.config.namespaces }}
+{{- if ne . $.Release.Namespace }}
+---
+# R12.1 — namespaced Role in {{ . }}: the allow-list entry this release watches.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $fullName }}
+  namespace: {{ . }}
+  labels:
+    {{- $labels | nindent 4 }}
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+rules:
+  {{- include "pgsi.rules" $ | nindent 0 }}
+---
+# R12.1 — binds the Role in {{ . }} to the pgsi ServiceAccount. The binding is
+# namespaced to {{ . }}; the SUBJECT's namespace is the release namespace
+# ({{ $.Release.Namespace }}), where the ServiceAccount exists — not this
+# binding's namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $fullName }}
+  namespace: {{ . }}
+  labels:
+    {{- $labels | nindent 4 }}
+  {{- with $.Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $fullName }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $saName }}
+    namespace: {{ $.Release.Namespace }}
+{{- end }}
+{{- end }}
+{{- end }}

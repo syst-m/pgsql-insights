@@ -185,7 +185,7 @@ func TestConfigMapKeys(t *testing.T) {
 		// would re-pad that line.
 		"disable-collector": "disableCollector",
 
-		// R11.6's store profile (chart/values.yaml:64's `store` key).
+		// R11.6's store profile (chart/values.yaml:75's `store` key).
 		"store": "store",
 	}
 	for flagName, want := range tests {

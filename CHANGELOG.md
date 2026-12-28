@@ -92,7 +92,7 @@ selector requirement), the cardinality budget documented with a measured number
 (R11.12), `values-production.yaml`, `values-lab.yaml` (R11.6, R13.6).
 
 `cf25164` — the `v0.1.1` release-prep commit — bumped `chart/Chart.yaml` to `0.1.1`
-(`appVersion` with it, per R11.3's sync rule) and re-pinned `chart/values.yaml:41`'s
+(`appVersion` with it, per R11.3's sync rule) and re-pinned `chart/values.yaml:52`'s
 image digest to `sha256:4b0dcb4e…`, and carried `[ci skip]`, so the manifests those two
 files generate were never re-rendered. That is the same gap `5f9d5e8` closed for
 `e13d120` five commits earlier, and it is why the `helm lint + template snapshots` job
@@ -180,13 +180,13 @@ containing `e13d120` — the three dispatches that day were at `3b9239f`, `dcd5f
 `9dabbee`, all its ancestors — which is why a red step sat at the branch tip unseen.
 
 **Q6's answer propagated.** `e13d120` answered the spec's open question Q6 — the image
-registry/path — by setting `chart/values.yaml:30` to
+registry/path — by setting `chart/values.yaml:41` to
 `10.10.111.134:5000/frankellis/pgsql-insights` and `chart/Chart.yaml`'s `appVersion` to
 `0.1.0`, but for five commits the answer existed only in those two files and in §1's
 milestone note (`4d8d8c6`). The eight sites in seven files that still described it as open
 are corrected here: `README.md`'s section, retitled from "Provisional image registry (open
 question Q6)" to "Image registry (Q6)" with the two references that name the heading by text
-(`CONTRIBUTING.md`'s Releasing bullet and `chart/values.yaml:29`'s comment) moved with it;
+(`CONTRIBUTING.md`'s Releasing bullet and `chart/values.yaml:40`'s comment) moved with it;
 §4-D10 and §5-D1's rows in `IMPLEMENTATION.md` and their decomposed mirrors in
 `docs/implementation/`; and `docs/implementation/phases/phase-9.md`'s R11.9 row. The three
 hand-written sites now carry their settled values — `Makefile:21` and `ci.yml:27` (A2's paths) and
@@ -210,7 +210,7 @@ remaining blocker, two days after it landed and described as "in flight as of to
 form R11.9 specifies was then run on the reference cluster: `helm install pgsi
 ./dist/pgsi-0.1.0.tgz -n pgsi-r119 --create-namespace` returned rc 0 and rolled out in 40 s, and
 `make verify NS=pgsi-r119` returned rc 0 with `/healthz`, `/api/v1/version` and `/metrics` all
-answering through the Service; the pod's image digest is `chart/values.yaml:41`'s pin, so the
+answering through the Service; the pod's image digest is `chart/values.yaml:52`'s pin, so the
 artifact that answered is the one the chart names. The run's `helm uninstall` left zero chart
 residue — the two objects still in the namespace are the ConfigMap and ServiceAccount Kubernetes
 creates with every namespace — which is R11.10's check, until now evidenced only by the render
