@@ -618,7 +618,16 @@ spec:
             # The reference install had --store=sqlite hand-patched onto the
             # Deployment and lost it to the next `helm upgrade`; this is the
             # value that stops that.
-            - --store="sqlite"
+            # `with`, not `| quote`: quoting a value inside a YAML list item does not
+            # quote it. `- --store="sqlite"` parses to the literal string --store="sqlite",
+            # quotes included, so cmd/pgsi received `"sqlite"` as the store name and tried to
+            # open a database file whose name contains double-quote characters —
+            # `store: read journal_mode on "sqlite": unable to open database file (14)`,
+            # CrashLoopBackOff. The `with` guard omits the flag entirely when the value is
+            # empty, which is the same shape --log-level uses above, and an empty value must
+            # never render as a bare `--store=` (logx_test.go:64 pins that invalid values
+            # fail loudly, and an empty store name is one).
+            - --store=sqlite
           ports:
             - name: http
               containerPort: 8080
