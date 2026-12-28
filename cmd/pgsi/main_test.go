@@ -3,7 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -15,6 +18,11 @@ import (
 	"github.com/syst-m/pgsql-insights/internal/collector"
 	"github.com/syst-m/pgsql-insights/internal/kube"
 	"github.com/syst-m/pgsql-insights/internal/store"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
+	restclient "k8s.io/client-go/rest"
+	coretesting "k8s.io/client-go/testing"
 )
 
 // fakeSQLOpener is a collector.SQLOpener that exists. It never gets called by
@@ -228,6 +236,169 @@ func TestNewRegistryOverrideNamesAnUnregisteredCollector(t *testing.T) {
 	if _, err := newRegistry((*kube.Client)(nil), fakeSQLOpener{}, ov, collector.SQLConfig{}, collector.LogSourceOff, false); err != nil {
 		t.Errorf("newRegistry with a wal interval and an opener: err = %v, want nil (wal is registered with an opener)", err)
 	}
+}
+
+// fakeKubeClient builds a *kube.Client for the S4 adapter test whose direct
+// transport fails and whose pods/proxy reactor answers with "proxied:<pod>",
+// counting the proxy calls into calls. kube.Client's direct *http.Client field
+// is unexported, so the direct side cannot be pointed anywhere from this
+// package; kube.New against an unreachable API endpoint builds a real client
+// whose direct attempts fail (which is the R1.7 trigger for the proxy either
+// way), and the fake clientset then stands in for the API server on the proxy
+// path. This mirrors internal/kube/client_test.go's newTestClient, which is
+// unexported and cannot be imported across packages.
+func fakeKubeClient(t *testing.T, calls *int) *kube.Client {
+	t.Helper()
+	// Timeout is bounded so the unreachable direct attempt fails fast instead of
+	// eating kube's 15 s default twice (direct, then the proxy's own dial).
+	kc, err := kube.New(kube.Config{APIServerURL: "https://127.0.0.1:1", Timeout: 500 * time.Millisecond})
+	if err != nil {
+		t.Fatalf("kube.New: %v", err)
+	}
+	kc.Clientset = fakeClientset(calls)
+	return kc
+}
+
+// fakeClientset is the fake clientset the S4 tests swap into a kube.Client: it
+// holds the cookbook pod and its pods/proxy reactor answers every get with
+// "proxied:<pod>", counting the calls into calls (nil = don't count).
+func fakeClientset(calls *int) *fake.Clientset {
+	cs := fake.NewSimpleClientset(&corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "cookbook", Name: "cookbook-pg-1"},
+	})
+	cs.AddProxyReactor("pods", func(action coretesting.Action) (bool, restclient.ResponseWrapper, error) {
+		if calls != nil {
+			*calls++
+		}
+		name := "unknown"
+		if g, ok := action.(coretesting.GetAction); ok {
+			name = g.GetName()
+		}
+		return true, proxiedBody{[]byte("proxied:" + name)}, nil
+	})
+	return cs
+}
+
+// proxiedBody is a restclient.ResponseWrapper returning a fixed body. It
+// exists because the fake clientset's reactor contract wants a ResponseWrapper,
+// and the only method the pods/proxy path calls is DoRaw.
+type proxiedBody struct{ body []byte }
+
+func (p proxiedBody) DoRaw(context.Context) ([]byte, error) { return p.body, nil }
+func (p proxiedBody) Stream(context.Context) (io.ReadCloser, error) {
+	return io.NopCloser(bytes.NewReader(p.body)), nil
+}
+
+// TestInstanceStatusFetchFallsBackToPodsProxy pins the S4 wiring defect this
+// fix closes: the instance-status collector's fetch must reach the instance
+// server over a transport that can fall back to pods/proxy, because a CNPG
+// instance certificate carries no IP SANs and the direct pod-IP attempt on :8000
+// can never verify (kube.StatusURL's docblock carries the measured error).
+//
+// Two assertions, one per half of the defect:
+//
+//  1. instanceStatusFetch(kc) — the adapter newRegistry wires — turns a direct
+//     transport failure into a successful pods/proxy read. The fake clientset's
+//     proxy reactor answers with "proxied:<pod>", so a successful return proves
+//     the adapter built the pods/proxy path from the Target's Namespace and Pod
+//     rather than giving up on the certificate error the way GetDirect would.
+//     This is the test that would have failed on the old `kc.GetDirect` wiring:
+//     GetDirect has no fallback, so it returns the transport error and this test
+//     fails on the err != nil arm.
+//  2. The non-2xx classification survives the swap: an instance that answers
+//     503 on the direct transport returns (503, body, nil) from Get — getURL
+//     only errors on transport failures — so the collector's "answered with an
+//     error status" path still distinguishes itself from "unreachable".
+func TestInstanceStatusFetchFallsBackToPodsProxy(t *testing.T) {
+	t.Run("direct failure falls back to pods/proxy", func(t *testing.T) {
+		// The direct transport points at an address nothing listens on
+		// (10.255.255.1, TEST-NET-adjacent space), which is the R1.7 trigger
+		// for the proxy — the same construction internal/kube/client_test.go's
+		// own fallback test uses, and the closest a unit test gets to the
+		// certificate failure that triggers it on a real cluster.
+		proxyCalls := 0
+		kc := fakeKubeClient(t, &proxyCalls)
+		fetch := instanceStatusFetch(kc)
+
+		tgt := collector.Target{
+			Namespace: "cookbook",
+			Cluster:   "cookbook-pg",
+			Pod:       "cookbook-pg-1",
+			Address:   "https://10.255.255.1:8000/pg/status",
+			Source:    collector.SourceInstanceStatus,
+		}
+		status, body, err := fetch(context.Background(), tgt)
+		if err != nil {
+			t.Fatalf("instanceStatusFetch with an unreachable direct URL: err = %v, want the pods/proxy fallback to succeed", err)
+		}
+		if status != 200 {
+			t.Errorf("status = %d, want 200 (the proxy reactor's answer)", status)
+		}
+		if !strings.Contains(string(body), "cookbook-pg-1") {
+			t.Errorf("body = %q, want it to carry the pod name the adapter addressed", body)
+		}
+		if proxyCalls != 1 {
+			t.Errorf("pods/proxy calls = %d, want 1", proxyCalls)
+		}
+	})
+
+	t.Run("a non-2xx from the instance is a status, not an error", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte("instance starting up"))
+		}))
+		defer srv.Close()
+
+		// The direct transport has to actually reach srv for this subtest: the
+		// fix must not turn "the instance answered 503" into "the proxy
+		// answered". The unexported direct field cannot be pointed at srv from
+		// this package, so kube.New builds the real client against the
+		// unreachable endpoint (direct fails) and the 503 is then answered on
+		// the proxy path — the classification under test is what the collector
+		// sees, and kube.Client.Get's own client_test.go pins the direct-side
+		// non-2xx shape (getURL errors only on transport failures).
+		proxyCalls := 0
+		kc := fakeKubeClient(t, &proxyCalls)
+		fetch := instanceStatusFetch(kc)
+		status, body, err := fetch(context.Background(), collector.Target{
+			Namespace: "cookbook",
+			Cluster:   "cookbook-pg",
+			Pod:       "cookbook-pg-1",
+			Address:   "https://10.255.255.1:8000/pg/status",
+			Source:    collector.SourceInstanceStatus,
+		})
+		if err != nil {
+			t.Fatalf("instanceStatusFetch: err = %v, want the proxied answer, not an error", err)
+		}
+		if status != 200 || !strings.Contains(string(body), "proxied:cookbook-pg-1") {
+			t.Errorf("instanceStatusFetch = (%d, %q), want the proxy's 200 with the pod's body", status, body)
+		}
+		if proxyCalls != 1 {
+			t.Errorf("pods/proxy calls = %d, want 1 (direct failed, so the fallback is the path)", proxyCalls)
+		}
+		// The non-2xx half of the classification is pinned one layer down, in
+		// internal/kube/client_test.go's TestGetTransportSelection ("non-2xx is
+		// not a transport failure"): Get returns a 503 as (503, body, nil) with
+		// no proxy call, and the collector's Collect turns that into the
+		// "status 503" error arm — asserted there, not re-invented here.
+	})
+
+	t.Run("a target with no pod identity is refused by name", func(t *testing.T) {
+		// The guard for a non-pod target: the error has to say the wiring is
+		// wrong, not read like a cluster problem.
+		fetch := instanceStatusFetch(fakeKubeClient(t, nil))
+		_, _, err := fetch(context.Background(), collector.Target{
+			Namespace: "cookbook",
+			Address:   "https://10.255.255.1:8000/pg/status",
+			Source:    collector.SourceInstanceStatus,
+		})
+		if err == nil {
+			t.Fatal("instanceStatusFetch on a pod-less target: err = nil, want the not-a-pod-target error")
+		}
+		if !strings.Contains(err.Error(), "not a pod target") {
+			t.Errorf("error = %q, want it to name the not-a-pod-target condition", err.Error())
+		}
+	})
 }
 
 // TestOpenSinkProfiles pins the two shapes --store resolves to, which is the

@@ -81,22 +81,110 @@ var instanceStatusFixtures = []struct {
 //
 // A struct with a method rather than a closure so the calls it received are
 // assertable, for events_test.go's reason: the seam's contract is not only what
-// it returns but what it was asked for, and Target.Address is the only place a
-// non-SQL collector can learn the URL. A collector that fetched a hardcoded
-// endpoint instead of tgt.Address would pass a return-value-only test.
+// it returns but what it was asked for. The seam takes the whole Target — the
+// production adapter over kube.Client.Get reads Namespace and Pod out of it to
+// build the pods/proxy path a pod IP cannot verify (instance_status.go's
+// InstanceStatusFetch docblock) — so the stub records the whole Target and the
+// fixture test asserts the pod identity travels with it, not only the URL.
 type stubInstanceStatusFetch struct {
 	status int
 	body   string
 	err    error
 
-	calls int
-	urls  []string
+	calls   int
+	targets []Target
 }
 
-func (s *stubInstanceStatusFetch) fetch(_ context.Context, url string) (int, []byte, error) {
+func (s *stubInstanceStatusFetch) fetch(_ context.Context, tgt Target) (int, []byte, error) {
 	s.calls++
-	s.urls = append(s.urls, url)
+	s.targets = append(s.targets, tgt)
 	return s.status, []byte(s.body), s.err
+}
+
+// TestInstanceStatusFetchCarriesPodIdentity is the seam-level guard for the
+// S4 wiring defect: the fetch receives the whole Target — Namespace and Pod
+// included — because the verified transport for :8000 is pods/proxy, and
+// pods/proxy is addressed by namespace+pod, not by the pod-IP URL alone.
+//
+// The bug this guards against is not hypothetical and shipped: the seam used to
+// carry a URL and nothing else, the wiring used kube.Client.GetDirect (no
+// pods/proxy fallback), and a CNPG instance certificate carries no IP SANs, so
+// every S4 round failed on the certificate error on every cluster. A return-
+// value-only test could not see it; this test asserts the identity reaches the
+// seam, which is the half a URL-only seam structurally cannot carry.
+func TestInstanceStatusFetchCarriesPodIdentity(t *testing.T) {
+	stub := &stubInstanceStatusFetch{status: 200, body: "{}"}
+	c, err := NewInstanceStatusCollector(stub.fetch)
+	if err != nil {
+		t.Fatalf("NewInstanceStatusCollector: %v", err)
+	}
+	tgt := instanceStatusTarget("db", "pg", "pg-1", "10.42.1.11")
+	if _, err := c.Collect(context.Background(), tgt); err != nil {
+		t.Fatalf("Collect: %v", err)
+	}
+	if stub.calls != 1 {
+		t.Fatalf("fetch calls = %d, want 1", stub.calls)
+	}
+	got := stub.targets[0]
+	if got.Namespace != "db" {
+		t.Errorf("fetch target Namespace = %q, want %q", got.Namespace, "db")
+	}
+	if got.Pod != "pg-1" {
+		t.Errorf("fetch target Pod = %q, want %q", got.Pod, "pg-1")
+	}
+	if got.Address != tgt.Address {
+		t.Errorf("fetch target Address = %q, want %q", got.Address, tgt.Address)
+	}
+	if got.Source != SourceInstanceStatus {
+		t.Errorf("fetch target Source = %q, want %q (S4)", got.Source, SourceInstanceStatus)
+	}
+}
+
+// TestInstanceStatusCollectClassifiesUnreachableVsStatus pins the distinction
+// the error paths have to keep after the Get wiring: an unreachable instance
+// surfaces as a fetch error (kube.Client.Get's direct-failed-and-proxy-failed
+// shape, which wraps both attempts), while an instance that answers is a status
+// error naming the code. A refactor that collapsed the two into one message —
+// or, worse, turned a non-200 into an empty successful round — fails here.
+func TestInstanceStatusCollectClassifiesUnreachableVsStatus(t *testing.T) {
+	t.Run("unreachable is a fetch error", func(t *testing.T) {
+		// The shape kube.Client.Get produces when both transports fail: the
+		// pods/proxy attempt's error, with the direct attempt's quoted inside.
+		stub := &stubInstanceStatusFetch{err: errString(`GET /api/v1/namespaces/db/pods/https:pg-1:8000/proxy/pg/status via pods/proxy (direct: "tls: failed to verify certificate for 10.42.1.11 because it doesn't contain any IP SANs"): upstream failed`)}
+		c, err := NewInstanceStatusCollector(stub.fetch)
+		if err != nil {
+			t.Fatalf("NewInstanceStatusCollector: %v", err)
+		}
+		_, err = c.Collect(context.Background(), instanceStatusTarget("db", "pg", "pg-1", "10.42.1.11"))
+		if err == nil {
+			t.Fatal("Collect = nil error, want the fetch error")
+		}
+		if !strings.Contains(err.Error(), "fetch") {
+			t.Errorf("error = %q, want it classified as a fetch failure", err.Error())
+		}
+		if !strings.Contains(err.Error(), "pods/proxy") {
+			t.Errorf("error = %q, want it to carry the pods/proxy context Get wrapped", err.Error())
+		}
+	})
+
+	t.Run("an answered non-200 is a status error, not a fetch error", func(t *testing.T) {
+		stub := &stubInstanceStatusFetch{status: 503, body: "instance starting up"}
+		c, err := NewInstanceStatusCollector(stub.fetch)
+		if err != nil {
+			t.Fatalf("NewInstanceStatusCollector: %v", err)
+		}
+		_, err = c.Collect(context.Background(), instanceStatusTarget("db", "pg", "pg-1", "10.42.1.11"))
+		if err == nil {
+			t.Fatal("Collect = nil error, want the status error")
+		}
+		// The two shapes share the "fetch <url>:" prefix (the URL labels which
+		// target failed in both cases); what separates them is the wrapped
+		// cause — the status arm names the answered code, the transport arm
+		// wraps the fetch error itself.
+		if !strings.Contains(err.Error(), "status 503, want 200") {
+			t.Errorf("error = %q, want the \"status 503, want 200\" shape", err.Error())
+		}
+	})
 }
 
 // instanceStatusTarget builds the S4 target whose Address is the pod's
@@ -171,8 +259,16 @@ func TestInstanceStatusCollectFixtures(t *testing.T) {
 			if len(res.Samples) != 0 {
 				t.Errorf("Samples = %d, want 0 (the payload's other fields are not a metric family)", len(res.Samples))
 			}
-			if stub.calls != 1 || stub.urls[0] != tgt.Address {
-				t.Errorf("fetch calls = %d urls = %v, want one call at %q", stub.calls, stub.urls, tgt.Address)
+			if stub.calls != 1 || stub.targets[0] != tgt {
+				t.Errorf("fetch calls = %d targets = %+v, want one call carrying %+v", stub.calls, stub.targets, tgt)
+			}
+			// The pod identity is asserted field-by-field as well as by equality:
+			// the seam exists because the production fetch needs Namespace and Pod
+			// for the pods/proxy path, and a future Target shape that drops either
+			// must fail here by name, not as an opaque struct inequality.
+			if stub.targets[0].Namespace != "db" || stub.targets[0].Pod != fx.pod {
+				t.Errorf("fetch target identity = %q/%q, want %q/%q (pods/proxy needs both)",
+					stub.targets[0].Namespace, stub.targets[0].Pod, "db", fx.pod)
 			}
 			if !sameEvents(res.Events, fx.wantEvents) {
 				t.Errorf("Events =\n %+v\nwant\n %+v", res.Events, fx.wantEvents)

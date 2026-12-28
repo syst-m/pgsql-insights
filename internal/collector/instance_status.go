@@ -111,10 +111,10 @@ const InstanceStatusInterval = DefaultInterval
 //
 // The fourth named fetch type in the package, for the convention the other three
 // state (pooler.go's MetricsFetch, events.go's EventsFetch, inventory.go's
-// ClusterStatusFetch): one named type per collector's read, identical signature,
-// and a production implementation that is a method value — here
-// kube.Client.GetDirect, the same one the other three take, so wiring this in
-// cmd/pgsi is `kc.GetDirect` with no adapter.
+// ClusterStatusFetch): one named type per collector's read. The signature differs
+// from those three on purpose — they take a URL, this one takes the whole Target —
+// and the difference is the defect this seam was built around, recorded here so
+// the next reader does not "simplify" it back.
 //
 // Three transport facts belong to this seam and not to the call site:
 //
@@ -123,26 +123,32 @@ const InstanceStatusInterval = DefaultInterval
 //     names, and on the reference cluster it carries no IP SANs at all, so every
 //     https://<podIP>:8000 address is unverifiable by hostname. The verified
 //     transport for 8000 is therefore pods/proxy, where the API server presents
-//     its own certificate. This seam carries a URL and nothing else, so it cannot
-//     build the pods/proxy path — it needs the pod's namespace and name — which
-//     is the same limitation the other three collectors' seams carry.
-//   - cmd/pgsi wires this collector's fetch to kube.Client.GetDirect, which has no
-//     pods/proxy fallback, so the round fails on the certificate error above.
-//     Get — the method that does have the fallback — is the other way to wire it,
-//     and its Target shape (Namespace, Pod, Port, Scheme, Path) has everything
-//     needed to address the pod both ways. The collector's Descriptor already
-//     names SourceInstanceStatus, and scheduler.Run pairs a collector with a
-//     target only when both name the same Source, so the S4 target this file's
-//     round is driven by is the one carrying the pod identity. Switching the
-//     wiring is a change to cmd/pgsi's newRegistry, not to this file.
+//     its own certificate.
+//   - A seam that carries a URL and nothing else (the other three collectors'
+//     shape) cannot build the pods/proxy path — it needs the pod's namespace and
+//     name, and it cannot reach them. That is why this collector's wiring used to
+//     be kube.Client.GetDirect, which has no fallback: every S4 round failed on
+//     the certificate error above, structurally, on every cluster. The shape is
+//     not a style choice the call site can swap: kube.Client.Get takes a
+//     kube.Target (Namespace, Pod, Port, Scheme, Path, DirectURL), and no adapter
+//     at the call site can manufacture a namespace/pod the fetch never sees.
+//   - So the seam carries the Target, and cmd/pgsi's newRegistry wires it through
+//     its instanceStatusFetch adapter: a small function in the composition root
+//     that reads Namespace/Pod/Address out of the Target it is handed and calls
+//     kube.Client.Get, the method that does direct-then-pods/proxy. scheduler.Run pairs a collector with a
+//     target only when both name the same Source (SourceInstanceStatus), so the
+//     Target this seam receives is always an S4 one — the pod identity is there by
+//     construction, and the adapter's empty-identity error below is the guard for
+//     the test and mis-wiring case, not for a reachable production shape.
 //
-// These facts are recorded rather than fixed here because the fix is cmd/pgsi's
-// wiring, not this file's, and because a collector that failed its round with a
-// certificate error is a collector reporting the truth. §3.3's
-// failure-isolation rule is what makes a failing round acceptable while it stands:
-// the error is recorded in pgsi_collector_collection_errors_total for the one
-// target and never blocks the others. It is not, however, acceptable indefinitely.
-type InstanceStatusFetch func(ctx context.Context, url string) (status int, body []byte, err error)
+// Get's selection costs one failed TLS handshake per :8000 target per round on a
+// cluster where the direct attempt cannot verify (the cost kube.Client.Get's own
+// docblock prices), and --use-proxy=true buys it away. The failure-isolation
+// rule still stands behind the seam — an error is recorded in
+// pgsi_collector_collection_errors_total for the one target and never blocks the
+// others — but the wiring no longer guarantees that every round lands in that
+// bucket, which is the difference between a recorded deviation and a fix.
+type InstanceStatusFetch func(ctx context.Context, tgt Target) (status int, body []byte, err error)
 
 // reasonLastFailedWAL is the S4 backup event's machine name.
 //
@@ -232,8 +238,15 @@ func (c *InstanceStatusCollector) Descriptor() Descriptor { return c.desc }
 //
 // Three steps — fetch, decode, project — and the interesting part at each one
 // is what it refuses to invent, in the shape events.go's Collect states them.
+//
+// The fetch takes the whole Target, not tgt.Address: the production implementation
+// (cmd/pgsi's newRegistry adapter over kube.Client.Get) needs Namespace and Pod to
+// build the pods/proxy path, which is the transport this port's certificate forces
+// — see InstanceStatusFetch's docblock. Address stays the error message's label
+// and the test seam's assertion point; the production fetch reads it as the
+// direct candidate, not as the only address.
 func (c *InstanceStatusCollector) Collect(ctx context.Context, tgt Target) (Result, error) {
-	status, body, err := c.fetch(ctx, tgt.Address)
+	status, body, err := c.fetch(ctx, tgt)
 	if err != nil {
 		return Result{}, fmt.Errorf("collector %s: fetch %s: %w", CollectorInstanceStatus, tgt.Address, err)
 	}

@@ -1586,14 +1586,21 @@ func newRegistry(kc *kube.Client, opener collector.SQLOpener, ov collector.Overr
 	if err != nil {
 		return nil, err
 	}
-	// The same method value, a fourth time, and the fourth named fetch type in
-	// collector (instance_status.go's InstanceStatusFetch). This is the S4 read
-	// R5.9's row was open on — the lastFailedWAL half of EventBackup, the class
-	// whose definition at internal/collector/sink.go names "the Cluster CR's
-	// backup status and S4's lastFailedWAL" — and it joins the non-opener set
-	// for the reason the other three are here: it needs kc.GetDirect and nothing
-	// else.
-	instanceStatus, err := collector.NewInstanceStatusCollector(kc.GetDirect)
+	// The fourth named fetch type in collector (instance_status.go's
+	// InstanceStatusFetch) joins the non-opener set like the other three, but it
+	// is not wired to the same method value, and the difference is a defect fix
+	// rather than a style choice. This is the S4 read R5.9's row was open on —
+	// the lastFailedWAL half of EventBackup, the class whose definition at
+	// internal/collector/sink.go names "the Cluster CR's backup status and
+	// S4's lastFailedWAL". Its seam takes the whole collector.Target, because the
+	// verified transport for :8000 is pods/proxy and that path needs the pod's
+	// namespace and name, which a URL-only seam cannot carry (instance_status.go's
+	// InstanceStatusFetch docblock carries the measurement). The adapter below
+	// rebuilds a kube.Target from it and calls kc.Get, which is direct-then-
+	// pods/proxy — the other three stay on kc.GetDirect because their addresses
+	// are Service addresses and API-server paths, where pods/proxy is not
+	// applicable (GetDirect's own docblock says so).
+	instanceStatus, err := collector.NewInstanceStatusCollector(instanceStatusFetch(kc))
 	if err != nil {
 		return nil, err
 	}
@@ -1649,6 +1656,58 @@ func newRegistry(kc *kube.Client, opener collector.SQLOpener, ov collector.Overr
 		)
 	}
 	return collector.NewRegistry(collectors, ov)
+}
+
+// instanceStatusFetch adapts a *kube.Client to collector.InstanceStatusFetch for
+// the S4 read: the seam's Target is translated into the kube.Target kube.Client.Get
+// addresses a pod by, and Get — not GetDirect — issues the request.
+//
+// Get is the point. On R1.10's 8000 the direct attempt cannot verify the
+// certificate (a CNPG instance certificate carries no IP SANs — measured on the
+// reference cluster, and kube.StatusURL's docblock carries the error text), so
+// Get's pods/proxy fallback is not an error path on this port, it is the path:
+// the API server presents its own certificate, which the client already trusts.
+// GetDirect has no fallback, so wiring the S4 collector to it — which is what this
+// wiring was before the fix — made every round fail on the certificate error on
+// every cluster. The other three collectors stay on GetDirect: their addresses are
+// Service addresses and API-server paths, where pods/proxy does not apply.
+//
+// The kube.Target is rebuilt from the collector.Target the scheduler pairs it with
+// (scheduler pairs a collector with a target only when both name
+// SourceInstanceStatus, so it is always an S4 target) using the same port-table
+// row targets.go's statusURL reads: kube.OwnerInstance, port 8000. That rebuild is
+// also where the R1.10 rule stays load-bearing — the scheme and the path come from
+// the table and from targets.go's one builder, not from a string this file
+// spells. DirectURL is taken from the target's Address rather than re-derived
+// because the Address is already the table's rendering of the pod IP (kube.StatusURL
+// over InstanceView.PodIP, plus the /pg/status path), and re-deriving it here
+// would give the producer and the fetch two opinions of the same URL.
+//
+// The namespace/pod emptiness check is the guard for a target that is not a pod
+// target — a test seam or a mis-wiring, not a reachable production shape, since
+// collectTargets only builds S4 targets inside its instance loop. Without it the
+// failure would surface one layer down as kube.Client.Get's "no address" error,
+// which names the missing fields but reads like a cluster problem; this error
+// names the wiring instead.
+func instanceStatusFetch(kc *kube.Client) collector.InstanceStatusFetch {
+	return func(ctx context.Context, tgt collector.Target) (int, []byte, error) {
+		if kc == nil {
+			return 0, nil, errors.New("instance-status fetch: nil kube.Client")
+		}
+		if tgt.Namespace == "" || tgt.Pod == "" {
+			return 0, nil, fmt.Errorf("instance-status fetch: target %s/%s is not a pod target (pods/proxy needs a namespace and a pod name)",
+				tgt.Namespace, tgt.Pod)
+		}
+		kt := kube.Target{
+			Namespace: tgt.Namespace,
+			Pod:       tgt.Pod,
+			Port:      8000,
+			Scheme:    "https",
+			Path:      "/pg/status",
+			DirectURL: tgt.Address,
+		}
+		return kc.Get(ctx, kt)
+	}
 }
 
 // splitList turns a comma-separated flag value into a slice, dropping empties
