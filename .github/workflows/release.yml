@@ -64,7 +64,7 @@ jobs:
     # that closes the gap is cutting the tag only on a commit whose ci.yml run is
     # green, not a setting in this file.
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # Same value the derive step below reads: the input on a dispatch, the
           # tag ref name on a push. Pinning it here is what makes the Chart.yaml
