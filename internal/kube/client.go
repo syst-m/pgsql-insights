@@ -13,6 +13,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -348,6 +349,17 @@ type Target struct {
 // 404 from the instance manager means the connection worked — so it is returned
 // rather than retried through the proxy.
 //
+// The order runs both ways, which the pre-fix code did not do: a proxy read that
+// fails falls back to the direct address when there is one. The proxy is the
+// more reliable transport for an address this process cannot verify — a pod IP
+// on R1.10's 8000 carries no IP SANs, so the direct attempt is a failed TLS
+// handshake by construction — but it is not universally available. R1.11 names
+// the case: the API server's route to the pod CIDR does not exist when the API
+// endpoint is tunnelled, and the answer there is a 502 from the proxy, not a
+// document. A target whose proxy leg fails for a reason the direct leg can
+// answer is a target this method can still serve, and reporting the proxy's
+// error instead would be reporting the wrong failure.
+//
 // R1.11's caveat, in short: the proxy path only works when the API server can
 // route to the pod CIDR. That holds in-cluster and does not reliably hold when
 // the API endpoint is tunnelled (measured: 502 through a tunnel while exec and
@@ -378,19 +390,107 @@ func (c *Client) Get(ctx context.Context, t Target) (int, []byte, error) {
 	if t.Pod == "" {
 		return 0, nil, fmt.Errorf("no address for %s/%s port %d: neither a pod IP nor a pod name", t.Namespace, t.Pod, t.Port)
 	}
+	// The identifier the API server's proxy handler will accept. SplitSchemeNamePort
+	// (k8s.io/apimachinery's pkg/util/net/port_split.go) wants at most three
+	// colon-separated segments and only accepts "http" or "https" in the scheme
+	// slot, so a Target built without a scheme — or with a scheme the API server
+	// does not know — produces an identifier that is not one, and the API server
+	// answers it with a 400 that names no field. Refused here rather than sent,
+	// because a 400 is the one answer that cannot be retried and the direct leg
+	// may still be able to serve the target.
+	if !validProxyScheme(t.Scheme) {
+		if t.DirectURL != "" {
+			return c.directFallback(ctx, t, fmt.Errorf("pods/proxy needs an http or https scheme, got %q", t.Scheme))
+		}
+		return 0, nil, fmt.Errorf("pods/proxy for %s/%s port %d: scheme %q is not http or https, and there is no direct address to fall back to",
+			t.Namespace, t.Pod, t.Port, t.Scheme)
+	}
 	// pods/proxy through the typed client, which reuses the rest.Config's
 	// TLS/auth material — so this path is authenticated and verified even where
 	// direct pod-HTTPS is not.
+	//
+	// t.Scheme goes in as the identifier's first segment, not as a hint: it is
+	// the field that tells the API server whether to speak HTTP or HTTPS to the
+	// upstream. PodsProxyURL's docblock carries the measurement — the same pod
+	// answers 200 on https:…:8000 and 400 on the bare …:8000, and 502 "tls:
+	// first record does not look like a TLS handshake" when an http upstream is
+	// addressed as https.
 	body, err := c.Clientset.CoreV1().Pods(t.Namespace).
 		ProxyGet(t.Scheme, t.Pod, strconv.Itoa(t.Port), t.Path, nil).
 		DoRaw(ctx)
 	if err != nil {
-		return 0, nil, fmt.Errorf("GET %s via pods/proxy (direct: %q): %w",
-			PodsProxyURL(t.Scheme, t.Namespace, t.Pod, t.Port, t.Path), t.DirectURL, err)
+		// R1.11's case, and the reason this is a fallback rather than the end
+		// of the line: a proxy leg that fails while a direct address exists is
+		// a target Get can still serve. The direct error, when one was tried,
+		// rides along so the reported failure is the one that matters rather
+		// than whichever transport happened to be tried last.
+		return c.directFallback(ctx, t, err)
 	}
 	// The proxy subresource answers 200 with the upstream body and surfaces an
 	// upstream non-2xx as an error, so a body here is a success.
 	return http.StatusOK, body, nil
+}
+
+// directFallback is Get's second chance: the pods/proxy leg failed, and the
+// target has a direct address to try instead. It returns the direct result when
+// the direct leg can serve the target, and otherwise an error naming both
+// transports and both failures — the shape R1.11's caveat asks for, because a
+// reader who sees only the proxy's error cannot tell a tunnelled API endpoint
+// from a pod that is down.
+func (c *Client) directFallback(ctx context.Context, t Target, proxyErr error) (int, []byte, error) {
+	proxyErr = describeStatus(proxyErr)
+	if t.DirectURL == "" {
+		return 0, nil, fmt.Errorf("GET %s via pods/proxy: %w", t.ProxyPath(), proxyErr)
+	}
+	status, body, err := c.getURL(ctx, t.DirectURL)
+	if err == nil {
+		return status, body, nil
+	}
+	return 0, nil, fmt.Errorf("GET %s via pods/proxy: %w (direct %s: %w)",
+		t.ProxyPath(), proxyErr, t.DirectURL, err)
+}
+
+// describeStatus appends the HTTP status of an API-server error to the error
+// that client-go rendered, because client-go's rendering throws the status away
+// whenever the response is not text.
+//
+// This exists because of a measured round of debugging. The API server answers
+// an RBAC denial on a subresource with a JSON Status body, and client-go's
+// newUnstructuredResponseError sets its message to the literal string "unknown"
+// unless the response's Content-Type is text/* — so a 403 arrives as
+//
+//	unknown (get pods https:open-webui-pg-2:8000)
+//
+// which names no status, no reason and nothing about authorization. It reads
+// like a malformed request, and it was read that way: the conclusion drawn from
+// it was that the proxy path was malformed, and the path was not. The server's
+// own words were in the response the whole time, discarded on the way out.
+//
+// Appending the code and the reason is the whole fix. Nothing else about the
+// error changes, so every caller's string comparison still holds; the added text
+// is what tells the next reader whether to go looking at the pod or at the Role.
+func describeStatus(err error) error {
+	var statusErr *apierrors.StatusError
+	if !errors.As(err, &statusErr) {
+		return err
+	}
+	st := statusErr.ErrStatus
+	if st.Code == 0 {
+		return err
+	}
+	reason := st.Reason
+	if reason == "" {
+		reason = "unnamed"
+	}
+	return fmt.Errorf("%w [HTTP %d %s]", err, st.Code, reason)
+}
+
+// validProxyScheme reports whether scheme is one the API server's proxy
+// identifier can carry. SplitSchemeNamePort's validSchemes set is exactly
+// {"http", "https"} plus the empty string, and the empty string is not usable
+// here: it is the two-segment identifier, which the proxy handler rejects.
+func validProxyScheme(scheme string) bool {
+	return scheme == ProtocolHTTP || scheme == ProtocolHTTPS
 }
 
 // getURL issues a plain HTTP GET against a direct URL, through the direct

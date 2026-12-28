@@ -228,24 +228,57 @@ func PoolerMetricsURL(host string) string {
 	return u
 }
 
-// PodsProxyURL builds the Kubernetes API path for one pod port — R1.7's second
-// transport, whose exact shape the requirement spells out:
+// PodsProxyURL builds the Kubernetes API path for one pod endpoint — R1.7's
+// second transport:
 //
 //	/api/v1/namespaces/<ns>/pods/<scheme>:<pod>:<port>/proxy/<path>
 //
-// The scheme is part of the path, which is why R1.10's table has to be
-// consulted to build the URL at all: asking the API server to proxy
-// http:pod:8000 gets the same "Client sent an HTTP request to an HTTPS server"
-// answer as probing it directly.
+// The identifier is "<scheme>:<pod>:<port>" and all three segments are required
+// when a scheme is given. The scheme is not decoration: it is the field that
+// tells the API server whether to speak HTTP or HTTPS to the upstream, and the
+// two-segment form "<pod>:<port>" is a different identifier, not a shorter
+// spelling of the same one.
+//
+// The rule is k8s.io/apimachinery's, in pkg/util/net/port_split.go, and it is
+// the whole of it:
+//
+//	SplitSchemeNamePort splits an identifier on ":" into at most three parts
+//	  and accepts the scheme part only when it is in validSchemes = {"http",
+//	  "https"}. A scheme outside that set is rejected, not ignored — which is
+//	  the case a pod whose name happens to contain a colon used to hit.
+//	JoinSchemeNamePort rebuilds it: "<name>", "<name>:<port>", or
+//	  "<scheme>:<name>:<port>", emitting the scheme segment only when a scheme
+//	  was given.
+//
+// client-go's typed ProxyGet calls the joiner, so every well-formed caller
+// emits the three-segment form and this function's job is to print the same
+// thing a client would. The R1.10 table is the source of the port *and* the
+// scheme, and that is what the table is for.
+//
+// Measured on the reference cluster (v1.37.4+k3s1, 2026-12-28, against
+// open-webui-pg-2 through the API server as the pgsi service account):
+//
+//	pods/https:open-webui-pg-2:8000/proxy/pg/status   200, the PodStatus document
+//	pods/open-webui-pg-2:8000/proxy/pg/status         400 BadRequest
+//	pods/https:open-webui-pg-2:8000/proxy             404 NotFound
+//	pods/open-webui-pg-2:8000/proxy                   400 BadRequest
+//
+// The last pair is what settles which form is malformed: with the scheme the
+// API server resolves the route and reports the *upstream's* 404, and without
+// it the request never reaches a route. On 9187, where the upstream speaks
+// plain HTTP, the pairing is the mirror image — "http:…:9187/proxy/metrics"
+// and the bare "…:9187/proxy/metrics" both answer 200, while
+// "https:…:9187/proxy/metrics" answers 502 "tls: first record does not look
+// like a TLS handshake", the API server dialling the pod over TLS because the
+// identifier told it to.
 //
 // R1.11's caveat is documented on Client.Get: this path works when the API
 // server can route to the pod CIDR, which is true in-cluster and unreliable
 // through a tunnelled API endpoint.
 //
-// It is also the verified path for R1.10's 8000 row, which StatusURL's docblock
-// explains: the scheme in the path has to be https: for the same reason the
-// direct address has to be https, and it is https that makes the API server's
-// own certificate — not the pod's — the certificate being checked.
+// It is also the verified path for R1.10's 8000 row, which StatusURL's
+// docblock explains: the API server presents its own certificate, not the
+// pod's, so the pod IP's missing SANs never enter the verification.
 func PodsProxyURL(scheme, namespace, pod string, port int, path string) string {
 	if path == "" {
 		path = "/"
@@ -253,6 +286,24 @@ func PodsProxyURL(scheme, namespace, pod string, port int, path string) string {
 	if path[0] != '/' {
 		path = "/" + path
 	}
+	if scheme == "" {
+		// The two-segment identifier. Built rather than refused, because the
+		// caller here is a test or a hand-built Target and a path that silently
+		// drops a field is a smaller surprise than one that panics; the
+		// refusal lives in Client.Get, which has a direct transport to fall
+		// back to and an error to report.
+		return fmt.Sprintf("/api/v1/namespaces/%s/pods/%s:%d/proxy%s",
+			namespace, pod, port, path)
+	}
 	return fmt.Sprintf("/api/v1/namespaces/%s/pods/%s:%s:%d/proxy%s",
 		namespace, scheme, pod, port, path)
+}
+
+// ProxyPath returns the pods/proxy API path for a Target — the path Client.Get
+// sends and the one its error message has to quote. The scheme comes from the
+// Target's own Scheme field, the R1.10 table's row for the port, so the printed
+// path and the sent path are built from one value rather than two opinions of
+// it.
+func (t Target) ProxyPath() string {
+	return PodsProxyURL(t.Scheme, t.Namespace, t.Pod, t.Port, t.Path)
 }

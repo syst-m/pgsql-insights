@@ -124,6 +124,16 @@ func TestURLFor(t *testing.T) {
 
 // TestPodsProxyURL pins R1.7's exact proxy path shape:
 // /api/v1/namespaces/<ns>/pods/<scheme>:<pod>:<port>/proxy/<path>
+//
+// The scheme is a required segment of the identifier, not decoration. It is the
+// field that tells the API server whether to speak HTTP or HTTPS to the
+// upstream, and the two-segment "<pod>:<port>" form is a different identifier
+// that the proxy handler rejects: measured on the reference cluster, the same
+// pod answers 200 on https:…:8000/proxy/pg/status and 400 BadRequest on the
+// bare form, and an http upstream addressed as https answers 502 "tls: first
+// record does not look like a TLS handshake". PodsProxyURL's docblock carries
+// the measurement; the cases below are the shapes the function is called with,
+// one per R1.10 row.
 func TestPodsProxyURL(t *testing.T) {
 	cases := []struct {
 		scheme, ns, pod string
@@ -131,8 +141,8 @@ func TestPodsProxyURL(t *testing.T) {
 		path, want      string
 	}{
 		{
-			"https", "freeidp", "freeidp-pg-1", 8000, "/metrics",
-			"/api/v1/namespaces/freeidp/pods/https:freeidp-pg-1:8000/proxy/metrics",
+			"https", "freeidp", "freeidp-pg-1", 8000, "/pg/status",
+			"/api/v1/namespaces/freeidp/pods/https:freeidp-pg-1:8000/proxy/pg/status",
 		},
 		{
 			"http", "ai-api-gateway", "rev-proxy-pg-1", 9187, "/metrics",
@@ -149,12 +159,43 @@ func TestPodsProxyURL(t *testing.T) {
 			"http", "cookbook", "cookbook-pg-1", 9187, "metrics",
 			"/api/v1/namespaces/cookbook/pods/http:cookbook-pg-1:9187/proxy/metrics",
 		},
+		{
+			// The two schemes render differently and have to: collapsing them
+			// would send every HTTP collector at a TLS handshake failure.
+			"http", "cookbook", "cookbook-pg-1", 8000, "/pg/status",
+			"/api/v1/namespaces/cookbook/pods/http:cookbook-pg-1:8000/proxy/pg/status",
+		},
+		{
+			// The empty scheme is the two-segment identifier. It is still built
+			// rather than refused — the refusal is Client.Get's, which has a
+			// direct leg to fall back to — but it is a distinct string, which is
+			// why it is asserted here rather than left untested.
+			"", "cookbook", "cookbook-pg-1", 8000, "/pg/status",
+			"/api/v1/namespaces/cookbook/pods/cookbook-pg-1:8000/proxy/pg/status",
+		},
 	}
 	for _, c := range cases {
 		got := PodsProxyURL(c.scheme, c.ns, c.pod, c.port, c.path)
 		if got != c.want {
 			t.Errorf("PodsProxyURL(%q,%q,%q,%d,%q)\n got %s\nwant %s", c.scheme, c.ns, c.pod, c.port, c.path, got, c.want)
 		}
+	}
+}
+
+// TestTargetProxyPath pins the accessor Client.Get's error path quotes: the
+// path it prints has to be the path it sent, which means both have to be built
+// from the Target's own Scheme field rather than from two opinions of it.
+func TestTargetProxyPath(t *testing.T) {
+	tgt := Target{Namespace: "open-webui", Pod: "open-webui-pg-2", Port: 8000, Scheme: "https", Path: "/pg/status"}
+	want := "/api/v1/namespaces/open-webui/pods/https:open-webui-pg-2:8000/proxy/pg/status"
+	if got := tgt.ProxyPath(); got != want {
+		t.Errorf("Target.ProxyPath() = %s, want %s", got, want)
+	}
+	// The scheme has to move the path, because it moves the identifier.
+	tgt.Scheme = "http"
+	wantHTTP := "/api/v1/namespaces/open-webui/pods/http:open-webui-pg-2:8000/proxy/pg/status"
+	if got := tgt.ProxyPath(); got != wantHTTP {
+		t.Errorf("Target.ProxyPath() with scheme %q = %s, want %s", tgt.Scheme, got, wantHTTP)
 	}
 }
 

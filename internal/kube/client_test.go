@@ -22,7 +22,9 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
+	"k8s.io/client-go/rest"
 	restclient "k8s.io/client-go/rest"
 	coretesting "k8s.io/client-go/testing"
 )
@@ -212,6 +214,17 @@ func (s stubProxy) Stream(context.Context) (io.ReadCloser, error) {
 	return io.NopCloser(bytes.NewReader(s.body)), s.err
 }
 
+// proxyErrorBody is the other half of stubProxy: a wrapper that fails. The fake
+// clientset's proxy reactor is the only place a test can make the pods/proxy
+// branch fail, and it can only do it by returning a wrapper, because a reactor
+// that returns an error is skipped rather than honoured.
+type proxyErrorBody struct{ err error }
+
+func (p proxyErrorBody) DoRaw(context.Context) ([]byte, error) { return nil, p.err }
+func (p proxyErrorBody) Stream(context.Context) (io.ReadCloser, error) {
+	return nil, p.err
+}
+
 // newTestClient builds a Client whose direct transport is srv (nil = an
 // unreachable address) and whose proxy transport is a fake clientset that
 // answers every pods/proxy get with "proxied:<pod>" and records the action.
@@ -258,6 +271,199 @@ func (c *capturedProxy) handle(action coretesting.Action) (bool, restclient.Resp
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// TestPodsProxyErrorNamesThePathSent pins the path a failed pods/proxy round
+// reports: it has to be the identifier the API server was asked for, scheme and
+// all, because the scheme is a required segment of that identifier and dropping
+// it is the difference between a document and a 400.
+//
+// The test forces the proxy branch to fail, because the fake clientset's
+// ProxyGetAction carries four separate fields (scheme, name, port, path) and no
+// URL — no fake assertion can see the composed path, which is the reason a
+// malformed one went unmeasured for as long as it did. The reactor's wrapper is
+// the only lever: whatever string Get formats around it is the string a live
+// round would have logged.
+//
+// Two things about the fake's contract shape this test has to work around, and
+// both are worth recording because the first is a trap:
+//
+//   - A proxy reactor that returns an error is *skipped*, not honoured
+//     (client-go's InvokesProxy: `if !handled || err != nil { continue }`), so a
+//     reactor that tries to fail falls through to the next one and, with none
+//     left, hands back a nil wrapper that panics on first use. The failure has
+//     to travel inside the wrapper.
+//   - The direct leg is exercised too, and its failure has to be reported
+//     alongside the proxy's: R1.11's case is a tunnelled API endpoint, where the
+//     proxy answers 502 and the pod is perfectly reachable by address.
+func TestPodsProxyErrorNamesThePathSent(t *testing.T) {
+	cs := fake.NewSimpleClientset(&corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "open-webui", Name: "open-webui-pg-2"},
+	})
+	cs.AddProxyReactor("pods", func(_ coretesting.Action) (bool, restclient.ResponseWrapper, error) {
+		return true, proxyErrorBody{errors.New("unknown (get pods open-webui-pg-2)")}, nil
+	})
+
+	// A real kube.Client so Get's own transport selection runs, with the direct
+	// transport pointed at an address nothing listens on — R1.11's tunnelled
+	// endpoint, in other words: the proxy fails, and so does the address.
+	direct := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("connection refused")
+	})}
+	c := &Client{cfg: Config{}, Clientset: cs, direct: direct}
+
+	_, _, err := c.Get(context.Background(), Target{
+		Namespace: "open-webui", Pod: "open-webui-pg-2", Port: 8000,
+		Scheme: "https", Path: "/pg/status", DirectURL: "https://10.42.1.115:8000/pg/status",
+	})
+	if err == nil {
+		t.Fatal("Get against a failing proxy reactor returned no error")
+	}
+	msg := err.Error()
+	// The scheme-joined identifier is what was sent, and the error has to name
+	// it — a path printed without its scheme names a request nobody made.
+	want := "/api/v1/namespaces/open-webui/pods/https:open-webui-pg-2:8000/proxy/pg/status"
+	if !strings.Contains(msg, want) {
+		t.Errorf("error = %q, want it to name %q", msg, want)
+	}
+	// Both transports named: the reader has to be able to tell a tunnelled API
+	// endpoint from a pod that is down.
+	if !strings.Contains(msg, "direct https://10.42.1.115:8000/pg/status") {
+		t.Errorf("error = %q, want it to name the direct address that was tried too", msg)
+	}
+	if !strings.Contains(msg, "connection refused") {
+		t.Errorf("error = %q, want the direct leg's own failure in it", msg)
+	}
+}
+
+// TestPodsProxySurfacesTheHTTPStatus is the diagnostic this package was missing,
+// and the reason it is here rather than in a comment: an RBAC denial on a
+// subresource arrives from client-go as
+//
+//	unknown (get pods https:open-webui-pg-2:8000)
+//
+// because client-go discards a non-text response body and keeps the literal
+// string "unknown" as the message. That rendering names no status and no
+// reason, and it was read as a malformed request path — which cost a round of
+// debugging on a path that was correct.
+//
+// The test stands up an API server that answers the way the real one answers an
+// RBAC denial: 403 with a JSON Status body. The error Get returns has to carry
+// the code and the reason, so the next reader is pointed at the Role instead of
+// at the URL.
+func TestPodsProxySurfacesTheHTTPStatus(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"kind":"Status","apiVersion":"v1","metadata":{},"status":"Failure",` +
+			`"message":"pods \"https:open-webui-pg-2:8000\" is forbidden: User \"system:serviceaccount:pgsi:pgsi\" ` +
+			`cannot get resource \"pods/proxy\" in API group \"\" in the namespace \"open-webui\"",` +
+			`"reason":"Forbidden","details":{"name":"https:open-webui-pg-2:8000","kind":"pods"},"code":403}`))
+	}))
+	defer srv.Close()
+
+	cs, err := kubernetes.NewForConfig(&rest.Config{Host: srv.URL})
+	if err != nil {
+		t.Fatalf("NewForConfig: %v", err)
+	}
+	c := &Client{cfg: Config{}, Clientset: cs}
+
+	_, _, err = c.Get(context.Background(), Target{
+		Namespace: "open-webui", Pod: "open-webui-pg-2", Port: 8000,
+		Scheme: "https", Path: "/pg/status",
+	})
+	if err == nil {
+		t.Fatal("Get against a 403 API server returned no error")
+	}
+	msg := err.Error()
+	// client-go's own rendering, which is what made this unreadable.
+	if !strings.Contains(msg, "unknown (get pods https:open-webui-pg-2:8000)") {
+		t.Errorf("error = %q, want client-go's rendering preserved inside it", msg)
+	}
+	// And the status, which is what was being thrown away.
+	if !strings.Contains(msg, "[HTTP 403 Forbidden]") {
+		t.Errorf("error = %q, want the HTTP status and reason appended", msg)
+	}
+}
+
+// TestGetFallsBackToDirectWhenProxyFails is R1.11's case as a test: the API
+// server cannot route to the pod CIDR, so the proxy leg answers an error, and
+// the pod is reachable by address. Before this the proxy's error was the end of
+// the line and the round failed on a target Get could have served.
+func TestGetFallsBackToDirectWhenProxyFails(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("from the pod"))
+	}))
+	defer srv.Close()
+
+	cs := fake.NewSimpleClientset(&corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "cookbook", Name: "cookbook-pg-1"},
+	})
+	proxyCalls := 0
+	cs.AddProxyReactor("pods", func(_ coretesting.Action) (bool, restclient.ResponseWrapper, error) {
+		proxyCalls++
+		// R1.11's measured answer: 502 from the API server, not a document.
+		return true, proxyErrorBody{errors.New("ServiceUnavailable: proxy error, code 502")}, nil
+	})
+	direct := &http.Client{Transport: http.DefaultTransport}
+	c := &Client{cfg: Config{}, Clientset: cs, direct: direct}
+
+	// --use-proxy=true so the direct leg is not tried first; the proxy is the
+	// only transport the scheduler would have chosen, and it fails.
+	c.cfg.UseProxy = true
+	status, body, err := c.Get(context.Background(), Target{
+		Namespace: "cookbook", Pod: "cookbook-pg-1", Port: 9187,
+		Scheme: "http", Path: "/metrics", DirectURL: srv.URL,
+	})
+	if err != nil {
+		t.Fatalf("Get: %v, want the direct leg to serve the target", err)
+	}
+	if status != 200 || string(body) != "from the pod" {
+		t.Errorf("Get = (%d, %q), want (200, \"from the pod\")", status, body)
+	}
+	if proxyCalls != 1 {
+		t.Errorf("proxy calls = %d, want 1 (the failing leg, not a retry)", proxyCalls)
+	}
+}
+
+// TestGetRefusesAnIdentifierTheAPIserverCannotParse is the guard beside the
+// fallback: a Target with no scheme, or one the API server's SplitSchemeNamePort
+// does not know, produces an identifier its proxy handler answers with a 400
+// that names no field. Get refuses to send one and says why, rather than
+// spending a round on an answer that cannot be retried.
+func TestGetRefusesAnIdentifierTheAPIserverCannotParse(t *testing.T) {
+	cases := []struct{ name, scheme string }{
+		{"no scheme", ""},
+		{"a scheme the API server does not know", "grpc"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cs := fake.NewSimpleClientset(&corev1.Pod{
+				ObjectMeta: metav1.ObjectMeta{Namespace: "cookbook", Name: "cookbook-pg-1"},
+			})
+			calls := 0
+			cs.AddProxyReactor("pods", func(_ coretesting.Action) (bool, restclient.ResponseWrapper, error) {
+				calls++
+				return true, stubProxy{body: []byte("proxied")}, nil
+			})
+			c := &Client{cfg: Config{}, Clientset: cs, direct: &http.Client{Transport: http.DefaultTransport}}
+
+			_, _, err := c.Get(context.Background(), Target{
+				Namespace: "cookbook", Pod: "cookbook-pg-1", Port: 8000,
+				Scheme: tc.scheme, Path: "/pg/status",
+			})
+			if err == nil {
+				t.Fatal("Get sent an identifier the API server cannot parse and returned no error")
+			}
+			if calls != 0 {
+				t.Errorf("pods/proxy was called %d times; the identifier was refused before the request", calls)
+			}
+			if !strings.Contains(err.Error(), "http or https") {
+				t.Errorf("error = %q, want it to name the accepted schemes", err.Error())
+			}
+		})
+	}
+}
 
 // TestGetTransportSelection exercises R1.7's rule: direct first, pods/proxy on
 // failure or when forced, and a non-2xx response treated as a working transport.
@@ -323,6 +529,9 @@ func TestGetTransportSelection(t *testing.T) {
 				pg.GetVerb(), pg.GetNamespace(), pg.GetName(), pg.GetPort(), pg.GetPath())
 		}
 	})
+
+	// The regression test for the defect this package carried until the commit
+	// that replaced it lives beside the test that builds the client, below.
 
 	t.Run("--use-proxy=true skips the direct attempt", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

@@ -58,7 +58,7 @@ R1.1–R1.9, R1.9b, R1.10, R1.11, R8.1, R8.7, R12.1–R12.3, R13.7, R13.8, R16.8
 - **Build, vet, lint (R11.11)** — `go build ./...` and `go vet ./...` clean; `make lint` runs the
   CI-pinned golangci-lint v1.64.8 against `.golangci.yml` (the install §5-D4 asked for, closing it)
   and exits 0 with zero findings repo-wide. The eight findings the first draft listed in A2's and
-  A4's files landed in `134206e`; two of A1's nine fixes (`kube/client.go:55` revive,
+  A4's files landed in `134206e`; two of A1's nine fixes (`kube/client.go:56` revive,
   `discovery/discovery.go:582` errcheck on `AddEventHandler`) were visible only in the full output,
   not the tail — the second fixed by making `registerHandlers` a `*Discoverer` method that logs at
   Warn, because an informer that never delivers events leaves a fleet that silently stops updating.
