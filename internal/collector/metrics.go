@@ -412,7 +412,7 @@ func LabelString(labels map[string]string) string {
 	return b.String()
 }
 
-// labelString is the original function name, kept as a shim so up.go:195 and the
+// labelString is the original function name, kept as a shim so up.go:265 and the
 // package's tests compile unchanged.
 func labelString(labels map[string]string) string { return LabelString(labels) }
 

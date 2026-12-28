@@ -40,25 +40,84 @@ const UpMetricBase = "up"
 // exporter that answers /metrics instantly while every Postgres connection times
 // out has scrape_target_up 1 and up 0, and that distinction is the whole content
 // of R9.12.
+//
+// # One series per instance, more than one writer per series
+//
+// Target.Key() is namespace/cluster/pod and carries no Source, which is correct:
+// R9.3 names the triple as *the* instance identity and R9.12's label set is
+// (namespace, cluster, pod, instance_role) with no source label. But the target
+// producer emits more than one target per Key — one instance pod yields S2, S4 and
+// (gated) S10 targets, a pooler pod yields S5 and S6, and every cluster yields
+// the cluster-scoped S1 and S11 targets whose shared Key collapses to
+// namespace/cluster (cmd/pgsi/targets.go, internal/collector/collector.go's
+// Key). buildSet makes one targetSet per target, so one instance's slot is
+// written by two or three targetSets per round, concurrently.
+//
+// A single `up bool` per slot made the last Observe to finish win, which is the
+// race runTarget's own comment rules out one layer down: a target whose
+// instance-status round failed exported 1 whenever a SQL round happened to
+// finish after it, and the cluster-scoped series exported the value of
+// whichever of inventory/events/pooler-scrape finished last. The slot is
+// therefore keyed per (instance, Source) internally, and the exported value is
+// the conjunction the docblock above has always stated: **the instance is up
+// when every source observed for it last succeeded, and down when any of them
+// failed** — and down while it has been discovered but no source has completed a
+// round yet, which is the "0 otherwise" R9.12 words and what makes
+// PGSIPrimaryDown fire on a fresh pod. A source's last result latches until
+// that source's next round: an instance whose one broken collector has not run
+// again is still a broken instance, not a recovered one.
+//
+// None of this is on the wire's label contract: the series set is still one
+// series per Key() with R9.3's four labels, and R9.12's text is unchanged. Only
+// the value's derivation moves from "whichever Observe landed last" to the rule
+// the requirement already reads as.
 type UpTracker struct {
 	mu     sync.RWMutex
 	states map[string]*upState // keyed by Target.Key()
 }
 
-// upState is one instance's row in the tracker.
+// upState is one instance's row in the tracker: the label source plus one slot
+// per Source that has been observed for it.
 type upState struct {
 	// target is kept so Render can rebuild the label set without a second map
 	// from Key() back to the fields, which would be a second place the four
 	// R9.3 labels get assembled.
 	target Target
-	// up is the exported value: true renders 1, false renders 0.
+	// rounds holds the most recent round outcome per Source. It is empty for an
+	// instance that has been discovered but never collected from, which is the
+	// state up() renders 0 for — "0 otherwise" covers it.
+	rounds map[SourceID]sourceRound
+}
+
+// sourceRound is one source's most recent round outcome for an instance.
+type sourceRound struct {
+	// up is this source's latest result: true renders toward 1, false pins the
+	// instance's conjunction at 0.
 	up bool
-	// lastSuccess is the instant of the most recent successful round, and is
-	// zero for an instance we have discovered but never collected from. It is
-	// not exported — R9.12 defines one metric, and R14.7 does not allow a second
-	// one on the strength of this struct's fields — but it is what makes
-	// IsUp answer "have we ever" separately from "did the last one work".
+	// lastSuccess is the instant of this source's most recent successful round,
+	// and is zero for a source we have observed only in failure. It is not
+	// exported — R9.12 defines one metric, and R14.7 does not allow a second one
+	// on the strength of this struct's fields — but it is what makes the row
+	// able to answer "have we ever" separately from "did the last one work".
 	lastSuccess time.Time
+}
+
+// up reports the value R9.12 exports for the instance: 1 when every observed
+// source's last round succeeded, 0 when any failed or when none has been
+// observed yet. The conjunction is the aggregation rule the UpTracker docblock
+// names — failure of any collector on the instance counts as the instance being
+// down — and an empty rounds map is the discovered-but-not-yet-collected case,
+// which R9.12's "0 otherwise" puts at 0 rather than at absence.
+func (st *upState) up() bool {
+	if len(st.rounds) == 0 {
+		return false
+	}
+	for _, r := range st.rounds {
+		if !r.up {
+			return false
+		}
+	}
+	return true
 }
 
 // NewUpTracker returns an empty tracker: no known instances, so no series.
@@ -110,13 +169,13 @@ func (u *UpTracker) Track(targets []Target) {
 			next[t.Key()] = st
 			continue
 		}
-		next[t.Key()] = &upState{target: t}
+		next[t.Key()] = &upState{target: t, rounds: map[SourceID]sourceRound{}}
 	}
 	u.states = next
 }
 
-// Observe records one instance's round outcome, and is what the scheduler calls
-// after each collector run.
+// Observe records one source's round outcome for an instance, and is what the
+// scheduler calls after each targetSet's collectors finish.
 //
 // An instance is up when its last round succeeded and down when it failed, with
 // the failure of *any* collector on the instance counting as the instance being
@@ -126,10 +185,19 @@ func (u *UpTracker) Track(targets []Target) {
 // its database collector answered fine, and a metric that said otherwise would
 // make PGSIPrimaryDown fire on a primary that is actually serving reads.
 //
+// The observation lands in the (instance, Source) slot, not in a single per-
+// instance slot, because the target producer hands the scheduler more than one
+// target per instance Key — an instance pod's S2 and S4 targets, a cluster's
+// cluster-scoped S1 and S11 targets — and a last-writer-wins slot made the
+// exported value a function of which targetSet's goroutine finished last. Each
+// source's result latches until that source's next Observe, and the exported
+// value is the conjunction over the slots (upState.up).
+//
 // An unknown target is added rather than ignored, so a scheduler that observes a
 // target it never called Track with still produces its series. Track is the
 // discovery-driven path; Observe is the collection-driven one, and the two agree
-// because both key on Target.Key().
+// because both key on Target.Key() — Track decides which series exist, Observe
+// decides what each one's sources have to say.
 func (u *UpTracker) Observe(t Target, err error, at time.Time) {
 	if u == nil || !t.Valid() {
 		return
@@ -141,13 +209,15 @@ func (u *UpTracker) Observe(t Target, err error, at time.Time) {
 	}
 	st, ok := u.states[t.Key()]
 	if !ok {
-		st = &upState{target: t}
+		st = &upState{target: t, rounds: map[SourceID]sourceRound{}}
 		u.states[t.Key()] = st
 	}
-	st.up = err == nil
+	r := st.rounds[t.Source]
+	r.up = err == nil
 	if err == nil {
-		st.lastSuccess = at
+		r.lastSuccess = at
 	}
+	st.rounds[t.Source] = r
 }
 
 // IsUp reports the exported value for one instance and whether it is known at
@@ -164,7 +234,7 @@ func (u *UpTracker) IsUp(t Target) (up bool, known bool) {
 	if !ok {
 		return false, false
 	}
-	return st.up, true
+	return st.up(), true
 }
 
 // Render returns the exposition-format body for the family: one HELP, one TYPE,
@@ -189,7 +259,7 @@ func (u *UpTracker) Render(prefix string) string {
 	lines := make([]string, 0, len(u.states))
 	for _, st := range u.states {
 		value := 0
-		if st.up {
+		if st.up() {
 			value = 1
 		}
 		lines = append(lines, prefix+UpMetricBase+labelString(IdentityLabels(st.target))+" "+itoa(value))

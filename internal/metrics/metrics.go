@@ -404,7 +404,7 @@ func (h *Hub) Render() string { return h.RenderContext(context.Background()) }
 // A source with nothing to say contributes no bytes rather than an empty family.
 // That rule is not this package's invention — collector.Stats.Render and
 // collector.UpTracker.Render both return "" for a nil receiver and for an empty
-// set, and collector/metrics.go:200 and collector/up.go:178 each document that
+// set, and collector/metrics.go:200 and collector/up.go:248 each document that
 // a family with no series is absent because promtool reports the alternative.
 // The consequence for a bare server is that its whole exposition is
 // BuildInfo(), which is what internal/api's TestBuildInfoMetricMatchesHandler

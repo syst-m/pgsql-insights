@@ -368,7 +368,7 @@ func TestRenderPerQueryEmptyStore(t *testing.T) {
 // The four topN cases pin the guard's position as well as its presence: the
 // receiver check precedes the range check, so a nil store answers "" for -1 and
 // 1001 too, where the fixture-backed TestRenderPerQueryTopN requires an error for
-// those same two values. That ordering is the documented one (up.go:179 puts its
+// those same two values. That ordering is the documented one (up.go:249 puts its
 // nil check first for the same reason), and this test is what makes it a claim
 // with a failure mode instead of a sentence.
 func TestRenderPerQueryNilStore(t *testing.T) {

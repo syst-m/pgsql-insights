@@ -332,6 +332,157 @@ func TestSchedulerUpCoversEveryTargetInAFleet(t *testing.T) {
 	}
 }
 
+// TestUpTrackerConjunctionAcrossSources pins the aggregation rule for instances
+// the target producer gives more than one target to: R9.12's "one series per
+// discovered instance" with Target.Key() carrying no Source means an instance
+// pod's S2 and S4 targets, and a cluster's cluster-scoped S1 and S11 targets,
+// share one slot. The exported value is the conjunction — 0 while any observed
+// source's last round failed, 1 only when all of them succeeded.
+func TestUpTrackerConjunctionAcrossSources(t *testing.T) {
+	sqlTgt := tgtPG("pg", "pg-1", "primary") // SourceSQL
+	statusTgt := sqlTgt
+	statusTgt.Source = SourceInstanceStatus
+	if sqlTgt.Key() != statusTgt.Key() {
+		t.Fatalf("test premise broken: keys differ (%q vs %q)", sqlTgt.Key(), statusTgt.Key())
+	}
+	u := NewUpTracker()
+	u.Track([]Target{sqlTgt, statusTgt})
+
+	// Discovered, nothing collected: "0 otherwise" already covers it.
+	if up, _ := u.IsUp(sqlTgt); up {
+		t.Error("a discovered-but-uncollected instance renders 1, want 0")
+	}
+
+	// S2 succeeds, S4 fails: the instance is down even though the SQL round worked.
+	u.Observe(sqlTgt, nil, fixedClock)
+	u.Observe(statusTgt, errors.New("fake: /pg/status refused"), fixedClock)
+	if up, _ := u.IsUp(sqlTgt); up {
+		t.Error("S4 round failed but the instance renders 1, want the conjunction at 0")
+	}
+	if got := u.Render(DefaultPrefix); !strings.Contains(got, `pod="pg-1"} 0`) {
+		t.Errorf("render with a failing source\n%s", got)
+	}
+	// One series, not one per source: R9.12's label set has no source label.
+	if n := strings.Count(u.Render(DefaultPrefix), "pgsi_up{"); n != 1 {
+		t.Errorf("render has %d series, want 1 (the source is not on the wire)\n%s", n, u.Render(DefaultPrefix))
+	}
+
+	// The failed source recovers: the conjunction is 1 again.
+	u.Observe(statusTgt, nil, fixedClock.Add(time.Minute))
+	if up, _ := u.IsUp(sqlTgt); !up {
+		t.Error("every source's last round succeeded but the instance renders 0, want 1")
+	}
+	if got := u.Render(DefaultPrefix); !strings.Contains(got, `pod="pg-1"} 1`) {
+		t.Errorf("render with all sources up\n%s", got)
+	}
+}
+
+// TestUpTrackerSourceFailureLatchesUntilItsOwnNextRound is the other half of the
+// rule: a source that failed holds the instance down until *that* source runs
+// again, so a later success from a different source cannot paper over it. This
+// is up.go's documented harshness — "an instance whose replication collector
+// cannot run is a broken instance even when its database collector answered
+// fine" — stated across rounds instead of within one.
+func TestUpTrackerSourceFailureLatchesUntilItsOwnNextRound(t *testing.T) {
+	sqlTgt := tgtPG("pg", "pg-1", "primary")
+	statusTgt := sqlTgt
+	statusTgt.Source = SourceInstanceStatus
+	u := NewUpTracker()
+	u.Observe(statusTgt, errors.New("fake: refused"), fixedClock)
+
+	// The SQL source keeps succeeding across several rounds; the instance stays 0.
+	for i := 1; i <= 3; i++ {
+		u.Observe(sqlTgt, nil, fixedClock.Add(time.Duration(i)*time.Minute))
+		if up, _ := u.IsUp(sqlTgt); up {
+			t.Fatalf("round %d: S2 success overwrote S4's failure, want the failure latched", i)
+		}
+	}
+}
+
+// TestSchedulerUpKeyCollisionAcrossSources is the wiring proof: the production
+// target shape (cmd/pgsi/targets.go) gives one instance pod both an S2 and an
+// S4 target, and buildSet runs them as two targetSets in two goroutines, each
+// Observe-ing the same instance Key. Before the per-source slot the last
+// Observe to finish won, so a target whose status round failed exported 1
+// whenever a slower SQL round happened to finish after it. The S2 collector
+// here is deliberately slower than the failing S4 one so the race is not merely
+// probable but structural: the value must be 0 whatever order the goroutines
+// finish in.
+func TestSchedulerUpKeyCollisionAcrossSources(t *testing.T) {
+	sqlTgt := tgtPG("pg", "pg-1", "primary")
+	statusTgt := sqlTgt
+	statusTgt.Source = SourceInstanceStatus
+	s := NewScheduler(Config{}, mustRegistry(t,
+		fakeCollector{
+			desc: Descriptor{Name: "database", Interval: DefaultInterval, Source: SourceSQL, Cost: CostStandard},
+			fn: func(ctx context.Context, tgt Target) (Result, error) {
+				select {
+				case <-time.After(50 * time.Millisecond):
+					return Result{Samples: samplesOf(1, 1), RoundTrips: 1}, nil
+				case <-ctx.Done():
+					return Result{}, ctx.Err()
+				}
+			},
+		},
+		fakeCollector{
+			desc: Descriptor{Name: "inststatus", Interval: DefaultInterval, Source: SourceInstanceStatus, Cost: CostCheap},
+			fn: func(context.Context, Target) (Result, error) {
+				return Result{}, errors.New("fake: /pg/status refused")
+			},
+		},
+	), nil, NewMemSink(0), NewStats())
+
+	s.RunOnce(context.Background(), []Target{sqlTgt, statusTgt})
+
+	if up, known := s.Up().IsUp(sqlTgt); !known || up {
+		t.Errorf("IsUp = %v/%v, want false/true (the S4 targetSet's failure must not be overwritten by the S2 one)", up, known)
+	}
+	if got := s.Up().Render(DefaultPrefix); !strings.Contains(got, `pod="pg-1"} 0`) {
+		t.Errorf("render with a colliding failing source\n%s", got)
+	}
+}
+
+// TestSchedulerUpClusterScopedKeyCollision is the same proof one layer down, on
+// the shape that was live on the cluster: every cluster yields a cluster-scoped
+// S1 (inventory) and S11 (k8s-events) target whose Key() collapses to
+// namespace/cluster, so both targetSets Observe the same slot. The events round
+// fails and the inventory round succeeds, and the pod="" series must read 0.
+func TestSchedulerUpClusterScopedKeyCollision(t *testing.T) {
+	s1Tgt := Target{Namespace: "db", Cluster: "pg", Source: SourceClusterStatus, PGMajor: 16}
+	s11Tgt := Target{Namespace: "db", Cluster: "pg", Source: SourceK8sEvents, PGMajor: 16}
+	if s1Tgt.Key() != s11Tgt.Key() {
+		t.Fatalf("test premise broken: keys differ (%q vs %q)", s1Tgt.Key(), s11Tgt.Key())
+	}
+	s := NewScheduler(Config{}, mustRegistry(t,
+		fakeCollector{
+			desc: Descriptor{Name: "inventory", Interval: DefaultInterval, Source: SourceClusterStatus, Cost: CostCheap},
+			fn: func(ctx context.Context, tgt Target) (Result, error) {
+				select {
+				case <-time.After(50 * time.Millisecond):
+					return Result{Samples: samplesOf(1, 1)}, nil
+				case <-ctx.Done():
+					return Result{}, ctx.Err()
+				}
+			},
+		},
+		fakeCollector{
+			desc: Descriptor{Name: "k8sevents", Interval: DefaultInterval, Source: SourceK8sEvents, Cost: CostCheap},
+			fn: func(context.Context, Target) (Result, error) {
+				return Result{}, errors.New("fake: list events: 403 forbidden")
+			},
+		},
+	), nil, NewMemSink(0), NewStats())
+
+	s.RunOnce(context.Background(), []Target{s1Tgt, s11Tgt})
+
+	if up, known := s.Up().IsUp(s1Tgt); !known || up {
+		t.Errorf("IsUp = %v/%v, want false/true (the S11 failure must hold the cluster-scoped series down)", up, known)
+	}
+	if got := s.Up().Render(DefaultPrefix); !strings.Contains(got, `pod=""} 0`) {
+		t.Errorf("render for the cluster-scoped series\n%s", got)
+	}
+}
+
 // TestSchedulerUpIsNilSafeForZeroValueScheduler covers the same nil path on the
 // scheduler side: a Scheduler built without NewScheduler has no tracker, and
 // RunOnce must not panic on it.

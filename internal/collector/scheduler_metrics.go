@@ -145,7 +145,7 @@ func (m *SchedulerMetrics) Shed(cluster string) uint64 {
 // empty prefix selects DefaultPrefix.
 //
 // Numbers go through strconv, not the package's itoa. That helper is documented
-// at up.go:210-212 as "the integer formatter for the 1/0 this family exports" —
+// at up.go:280-282 as "the integer formatter for the 1/0 this family exports" —
 // it returns "1" for every non-zero int, which is correct for pgsi_up and wrong
 // for a queue depth of 2 or a shed count of 512. metrics.go:425's FormatFloat is
 // the float half of the same split; for an integer counter family the package's

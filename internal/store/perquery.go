@@ -457,9 +457,9 @@ func (s *Store) renderPerQueryLatencies(ctx context.Context, topN int, prefix st
 // holding a nil pointer, so the hub calls this method rather than skipping it and
 // the dereference below would panic in the /metrics handler. Every other source
 // the hub composes answers a nil receiver with the empty string
-// (collector/metrics.go:198, collector/up.go:179); this one now does the same.
+// (collector/metrics.go:198, collector/up.go:249); this one now does the same.
 // The check precedes the topN range so the receiver decides before the argument
-// does, which is up.go:179's order too: a nil store renders nothing for any
+// does, which is up.go:249's order too: a nil store renders nothing for any
 // topN, including one outside R9.5's range.
 func (s *Store) RenderPerQuery(ctx context.Context, topN int, prefix string) (string, error) {
 	if s == nil {
