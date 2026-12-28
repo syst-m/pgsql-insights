@@ -24,7 +24,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
-	"k8s.io/client-go/rest"
 	restclient "k8s.io/client-go/rest"
 	coretesting "k8s.io/client-go/testing"
 )
@@ -361,7 +360,7 @@ func TestPodsProxySurfacesTheHTTPStatus(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	cs, err := kubernetes.NewForConfig(&rest.Config{Host: srv.URL})
+	cs, err := kubernetes.NewForConfig(&restclient.Config{Host: srv.URL})
 	if err != nil {
 		t.Fatalf("NewForConfig: %v", err)
 	}
