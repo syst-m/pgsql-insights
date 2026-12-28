@@ -80,9 +80,13 @@ rules:
 # 8dbe8a1) and build.go's buildPVCs renders it into the cluster row's PVCs field,
 # so a Role without it fails R8.4's namespace read — the same failure shape as the
 # poolers comment above: a missing verb looks like a broken cluster, not a missing
-# permission. Added here rather than via rbac.extraRules so the namespaced Role
-# and the ClusterRole get it from the one helper role.yaml:26 and
-# clusterrole.yaml:16 both include.
+# permission. Added here rather than via rbac.extraRules so every Role and the
+# ClusterRole inherit it from the one helper; three templates include it —
+# role.yaml:26 (the release-namespace Role), clusterrole.yaml:16 and
+# roles-per-namespace.yaml:55 (one Role per config.namespaces entry). The
+# third is the one that matters when the allow list is set: role.yaml's gate
+# closes then, so those per-namespace Roles are the only ones a watched
+# namespace ever gets.
 - apiGroups: [""]
   resources: ["pods", "services", "configmaps", "events", "secrets",
               "persistentvolumeclaims"]
