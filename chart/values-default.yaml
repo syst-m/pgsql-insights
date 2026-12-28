@@ -113,17 +113,27 @@ config:
   #   open-webui      open-webui-pg     VERIFIED — one cluster present
   #   databases       none today        included anyway: a cluster landing there
   #                                      should be picked up without a chart edit
-  #   ai-api-gateway  not verifiable    the namespace exists, but its cluster
-  #                                      list could not be read from this host's
-  #                                      service account — included because it is
-  #                                      unread, NOT because absence was proved
+  #   ai-api-gateway  EXCLUDED          the namespace exists and may hold a
+  #                                      cluster, but the deploying service account
+  #                                      cannot write RBAC there: `helm upgrade`
+  #                                      fails outright on it ("cannot get resource
+  #                                      "roles" ... in the namespace
+  #                                      "ai-api-gateway""), and `kubectl auth
+  #                                      can-i create roles -n ai-api-gateway` is
+  #                                      no for it while yes for the other four.
+  #                                      So it cannot be in this list until someone
+  #                                      with rights in that namespace applies the
+  #                                      chart's Role+RoleBinding out of band. Its
+  #                                      cluster list was also unreadable from this
+  #                                      host, so presence was never proved either
+  #                                      way — do not read its absence here as
+  #                                      evidence the namespace has no cluster.
   #
   # Deliberately excluded: ade-sandbox — its only cluster
   # (cmux-manager-web-pg) is dev-sandbox infrastructure, not a product workload.
   # Adding a namespace to this list is the only edit needed: the chart renders a
   # Role+RoleBinding for every entry.
   namespaces:
-    - ai-api-gateway
     - cookbook
     - databases
     - freeidp
