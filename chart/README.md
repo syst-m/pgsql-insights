@@ -189,6 +189,7 @@ Both CRDs expose exactly one version — `v1`, `served: true`, `storage: true` �
 | `spec.endpoints[].tlsConfig` | yes | `ca`, `caFile`, `cert`, `certFile`, `insecureSkipVerify`, `keyFile`, `keySecret`, `maxVersion`, `minVersion`, `serverName` — all accepted |
 | `spec.endpoints[].relabelings` | yes | from values |
 | `spec.endpoints[].metricRelabelings` | yes | from values |
+| `spec.endpoints[].honorLabels` | yes | **added 2026-12-29** — the scraped labels must win the collision with k8s SD's injected `namespace`/`pod`, or R9.3's `(namespace, cluster, pod)` identity is destroyed at ingest (measured live); `true` in every profile that scrapes |
 | `spec.namespaceSelector.matchNames` | yes | `any` and `matchNames` are the only two children |
 | `PodMonitor.spec.selector` | yes — **required** | `spec.required: [selector]` |
 | `PodMonitor.spec.podMetricsEndpoints` | yes | not required, always emitted |
@@ -197,21 +198,20 @@ Both CRDs expose exactly one version — `v1`, `served: true`, `storage: true` �
 | `podMetricsEndpoints[].tlsConfig` | yes | **added in Phase 4** |
 | `podMetricsEndpoints[].relabelings` | yes | **added in Phase 4** |
 | `podMetricsEndpoints[].metricRelabelings` | yes | **added in Phase 4** |
+| `podMetricsEndpoints[].honorLabels` | yes | **added 2026-12-29** — the same collision and the same knob as the ServiceMonitor's; inert while every profile keeps `enabled: false` |
 
 No field the installed CRD rejects. The two gaps this pass closed were both on the
-PodMonitor: a hardcoded `path` and a reduced knob set relative to the ServiceMonitor
-(the CRD accepts the same set on both, so the "variant" is now a variant in
-*mechanism*, not in capability).
+PodMonitor: a hardcoded `path` and a reduced knob set — the CRD accepts the same
+set on both, so the "variant" is a variant in *mechanism*, not in capability.
 
 Fields the CRD offers that the chart deliberately does **not** expose:
 `spec.jobLabel`, `spec.podTargetLabels`, `spec.targetLabels`, `spec.sampleLimit`,
 `spec.targetLimit`, `spec.bodySizeLimit`, `spec.labelLimit`, `spec.scrapeClass`,
-`spec.attachMetadata`, `spec.scrapeProtocols`, and per-endpoint `honorLabels`,
-`honorTimestamps`, `params`, `basicAuth`, `authorization`, `oauth2`, `proxyUrl`,
-`enableHttp2`, `followRedirects`, `filterRunning`, `trackTimestampsStaleness`.
-R9.9 asks for a correct ServiceMonitor, not for the whole CRD as values surface;
-`extraManifests: []` is the escape hatch for anyone who needs them, and adding a
-key here later is additive.
+`spec.attachMetadata`, `spec.scrapeProtocols`, and per-endpoint `honorTimestamps`,
+`params`, `basicAuth`, `authorization`, `oauth2`, `proxyUrl`, `enableHttp2`,
+`followRedirects`, `filterRunning`, `trackTimestampsStaleness`. R9.9 asks for
+correct monitors, not the whole CRD as values surface; `extraManifests: []` is the
+escape hatch for anyone who needs them, and adding a key later is additive.
 
 ### Making it discoverable
 

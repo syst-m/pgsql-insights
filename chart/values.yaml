@@ -311,6 +311,28 @@ metrics:
     # R9.9: scrapeTimeout must be <= interval; the CRD accepts any duration
     # string, so the chart cannot enforce it and 10s/60s is the shipped ratio.
     scrapeTimeout: 10s
+    # R9.3: instance identity is (namespace, cluster, pod), and it must survive
+    # the scrape. Kubernetes service discovery injects the target's own
+    # `namespace`/`pod` labels onto every series, and at the prometheus-operator
+    # default (target labels win) the scraped ones lose the collision: every
+    # pgsi_up series carried pgsi's own pod and namespace instead of the
+    # monitored instance's (measured live 2026-12-29, the first scrape the
+    # chart ever produced). `true` lets the scraped labels win.
+    #
+    # Why not a `relabelings` labeldrop on the injected pair instead: it would
+    # also restore the identity (nothing left to collide with), but it strips
+    # `namespace`/`pod` from the label-less families as well — build_info,
+    # store_size, queue_depth — losing the one label that says *which pgsi pod*
+    # reported the number, and breaking the `{namespace="pgsi"}` filter every
+    # k8s-scraped series is expected to answer to. With honorLabels the
+    # label-less families keep the injected pair — those are additions, not
+    # collisions, and were never affected by this key either way — and the pair
+    # reads correctly there: it names the entity the series describes, the same
+    # rule the identity families follow.
+    #
+    # This is a values-surface addition: the key did not exist before
+    # 2026-12-29, and chart/README.md's field table records it as such.
+    honorLabels: true
     # Labels your Prometheus requires to discover the ServiceMonitor.
     # kube-prometheus-stack sets serviceMonitorSelector to {release: <release>};
     # the reference environment's is `release: prom-operator`
@@ -332,8 +354,9 @@ metrics:
     relabelings: []
     metricRelabelings: []
   # R11.7 / R9.9 — the PodMonitor variant, for scraping pod IPs directly.
-  # Same knob set as the ServiceMonitor (path/tlsConfig/relabelings/
-  # metricRelabelings), because the CRD accepts the same set on both.
+  # Same knob set as the ServiceMonitor (path/honorLabels/tlsConfig/
+  # relabelings/metricRelabelings), because the CRD accepts the same set on
+  # both.
   podMonitor:
     # Stays off by design: R9.9 says exactly one of the two monitors is
     # normally on (both would scrape the same /metrics and double the
@@ -346,6 +369,9 @@ metrics:
     path: /metrics
     interval: 60s
     scrapeTimeout: 10s
+    # The same R9.3 collision and the same knob as the ServiceMonitor above —
+    # inert while `enabled: false`, correct the moment anyone flips it.
+    honorLabels: true
     additionalLabels:
       release: prom-operator
     tlsConfig: {}

@@ -44,6 +44,15 @@ spec:
       path: {{ .Values.metrics.serviceMonitor.path }}
       interval: {{ .Values.metrics.serviceMonitor.interval }}
       scrapeTimeout: {{ .Values.metrics.serviceMonitor.scrapeTimeout }}
+      # R9.3's instance identity is (namespace, cluster, pod). Kubernetes service
+      # discovery stamps the target's own `namespace`/`pod` labels onto every
+      # scraped series, and at the prometheus-operator default the target labels
+      # win a collision — so the scraped identity was destroyed at ingest
+      # (measured live 2026-12-29: every pgsi_up series carried pgsi's own pod).
+      # honorLabels: true makes the scraped labels win, restoring the documented
+      # identity. A values knob, so an install whose Prometheus deliberately keys
+      # on the injected labels can opt out with --set.
+      honorLabels: {{ .Values.metrics.serviceMonitor.honorLabels | default false }}
       {{- with .Values.metrics.serviceMonitor.tlsConfig }}
       tlsConfig:
         {{- toYaml . | nindent 8 }}

@@ -39,6 +39,11 @@ spec:
       path: {{ .Values.metrics.podMonitor.path }}
       interval: {{ .Values.metrics.podMonitor.interval }}
       scrapeTimeout: {{ .Values.metrics.podMonitor.scrapeTimeout }}
+      # The same collision the ServiceMonitor hit, and the same knob — the
+      # PodMonitor ships `enabled: false` in every profile, so the defect was
+      # latent here rather than live, but a future enable would have walked
+      # straight into it. See chart/values.yaml's serviceMonitor comment.
+      honorLabels: {{ .Values.metrics.podMonitor.honorLabels | default false }}
       {{- with .Values.metrics.podMonitor.tlsConfig }}
       tlsConfig:
         {{- toYaml . | nindent 8 }}

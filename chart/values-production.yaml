@@ -73,6 +73,9 @@ metrics:
     path: /metrics
     interval: 60s
     scrapeTimeout: 10s
+    # R9.3: the scraped (namespace, cluster, pod) identity must win the
+    # collision with k8s SD's injected pair — full argument in chart/values.yaml.
+    honorLabels: true
     additionalLabels:
       release: prom-operator
   podMonitor:
@@ -82,6 +85,8 @@ metrics:
     path: /metrics
     interval: 60s
     scrapeTimeout: 10s
+    # The same R9.3 collision and the same knob as the ServiceMonitor above.
+    honorLabels: true
     additionalLabels:
       release: prom-operator
   # R9.6 / R9.11 — the 16-rule set inlined in templates/prometheusrule.yaml,

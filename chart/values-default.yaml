@@ -334,13 +334,13 @@ metrics:
     # R9.9: scrapeTimeout must be <= interval; the CRD accepts any duration
     # string, so the chart cannot enforce it and 10s/60s is the shipped ratio.
     scrapeTimeout: 10s
-    # Labels your Prometheus requires to discover the ServiceMonitor.
-    # kube-prometheus-stack sets serviceMonitorSelector to {release: <release>};
-    # the reference environment's is `release: prom-operator`
+    # R9.3: the scraped (namespace, cluster, pod) identity must win the
+    # collision with k8s SD's injected pair — full argument in chart/values.yaml.
+    honorLabels: true
+    # Labels your Prometheus requires to discover the ServiceMonitor; the
+    # reference environment's selector is `release: prom-operator`
     # (docs/research/live-probe.md, re-read 2026-11-21 against
-    # prom-operator-kube-prometh-prometheus). See chart/README.md "Making it
-    # discoverable".
-    #
+    # prometheus-operator-kube-prometh-prometheus).
     # The reference cluster's selector ships here as the default since
     # 2026-12-29: with `additionalLabels: {}` the ServiceMonitor was created
     # (37 days on the reference cluster, measured) and never scraped — 0 of
@@ -355,20 +355,20 @@ metrics:
     relabelings: []
     metricRelabelings: []
   # R11.7 / R9.9 — the PodMonitor variant, for scraping pod IPs directly.
-  # Same knob set as the ServiceMonitor (path/tlsConfig/relabelings/
-  # metricRelabelings), because the CRD accepts the same set on both.
+  # Same knob set as the ServiceMonitor (path/honorLabels/tlsConfig/
+  # relabelings/metricRelabelings), because the CRD accepts the same set on both.
   podMonitor:
     # Stays off by design: R9.9 says exactly one of the two monitors is
     # normally on (both would scrape the same /metrics and double the
     # R9.10 cardinality bill), and the ServiceMonitor above is the one that
-    # ships. The selector label is set anyway so that flipping `enabled`
-    # later does not walk back into the same discoverability trap — a
-    # disabled surface renders nothing today, so the label is inert until
-    # someone enables it.
+    # ships. The selector label and the honorLabels pair are set anyway so
+    # that flipping `enabled` later walks into neither trap.
     enabled: false
     path: /metrics
     interval: 60s
     scrapeTimeout: 10s
+    # The same R9.3 collision and the same knob as the ServiceMonitor above.
+    honorLabels: true
     additionalLabels:
       release: prom-operator
     tlsConfig: {}
