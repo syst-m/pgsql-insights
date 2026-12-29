@@ -10,14 +10,15 @@ landing, and the file went seven landings deep (`c17aede`, `3139808`, `1d2c7d1`,
 | | |
 |---|---|
 | `refs/heads/main` | The chain in §7. This file is authored in a detached worktree and lands through the push recipe, so it cannot name its own sha — `git rev-parse refs/heads/main` is authoritative. |
-| Working branch | `phase-1a-backend` at `f2fc83f` (293 commits behind `main`; it is a historical branch, not the active one — the count was 159 in the 2026-12-18 revision and 271 in the first 2026-12-23 one, and §7 carries the same measure. Both were measured a few commits back from the tip they described. This row is recomputed as `git rev-list --count f2fc83f..HEAD` from inside the commit: 277 at `968faae`, 278 at `50b5bfc`, 279 at `1b00387`, 280 at `4119a6c`, 281 at `84972b1`, 282 at `ef35f03`, 283 at `82fc747`, 284 at the burn-down commit beside the 2026-12-18 refresh, 285 at that refresh `86d8b1e`, 286 at `bc94f0c` (A5, Phase 7's Go half — R5.4's database-count guard), 287 at `57cae7f` (A2, Phase 5 closes), 288 at `cb2f435` (A4, Phase 7's page half), 289 at `0d9026e` (A4, Phase 6b's web half — the commit the 2026-12-23 revision called "here"), 290 at `741f8b9` (A1, Phase 2 closes), 291 at the status-flip commit, 292 at this file's gates-line correction record, 293 here — the number `refs/heads/main` gives once this lands, which is the only reading that is true of the commit that carries it. and the enumeration stops at 293 rather than running to the present, because the count it carries is `git rev-list --count f2fc83f..refs/heads/main` and that command is the only reading true of the commit that runs it — **326 at `2c7fc0f`**, measured here rather than enumerated — and **342 at `09c9e2b`**, measured in the worktree this revision edits, so the numbers are readings at named revs and none claims to be the last. An enumeration that names a final value is a claim about a commit that does not exist yet, which is the one-measure-behind error the cell records, and the fix is to stop enumerating rather than to enumerate one further)  |
-| Deployed | `pgsi` **v0.1.4**, image `sha256:73ab05f741f67b5e561c95ee220a561cc7a5cef8d7450b2006dab93983ef7350`, namespace `pgsi` on the k3s reference cluster. Measured on the cluster 2026-12-28: the pod is `pgsi-76d49dbf4b-gsxp2`, 1/1 ready, running the digest above, and its container args are `serve --namespaces=open-webui --listen=:8080 --shutdown-timeout=10s --log-level=info --auth=none --auth-metrics=none --store=sqlite`. **Three of those args are not the chart's and will not survive the next `helm upgrade`:** the running `chart/templates/deployment.yaml` renders `--namespaces=<join of the allow list>` only when `config.namespaces` is non-empty and falls back to the release namespace when it is empty, so `--namespaces=open-webui` exists only because the arg list was hand-patched on the live Deployment — one of the four real CNPG clusters is being collected, and the upgrade silently replaces that with the allow list `chart/values-default.yaml` renders (five namespaces: `ai-api-gateway`, `cookbook`, `databases`, `freeidp`, `open-webui`). The row used to say v0.1.2 and a digest that appears nowhere in the tree; both readings were ten landings stale, which is the failure mode this file exists to prevent. |
-| **v0.1.5, built and not shipped** | A kaniko build exists at digest `sha256:c0267d643c552457e0f1713dba53375bbd625034679427cb5cc97da54e084b17` — **single-arch amd64, and built from a sha that predates `3139808`, `1d2c7d1`, `f08b3af` and `17d7938`**. Do not pin it and do not roll it: it carries none of the four fixes above, and its arch is the §5-D21 deviation again rather than a multi-arch index. The tree carries no `v0.1.5` reference and no trace of the digest (`grep -rn c0267d643c55` over tracked files returns nothing), so the digest lives only in the build that produced it. **A fresh build from the final sha is required before any pin**, which means a host with buildx for R11.2's multi-arch index, or the same amd64-only §5-D21 record again. |
-| Live RBAC the chart does not own | Three objects on the reference cluster were created with `kubectl apply` and carry no `meta.helm.sh/release-*` annotation, so `helm upgrade` neither updates nor prunes them: **`RoleBinding/pgsi-view` in `cookbook`, `freeidp` and `open-webui`**, each `roleRef: {kind: ClusterRole, name: pgsi}` with subject `ServiceAccount pgsi/pgsi`, and an **unbound `ClusterRole/pgsi`**. Measured 2026-12-28: `kubectl auth can-i list secrets --all-namespaces --as system:serviceaccount:pgsi:pgsi` is **no** and the same call scoped `-n cookbook` is **yes**, so there is no cluster-wide secret access today — the ClusterRole grants `secrets [get list watch]` and has no ClusterRoleBinding anywhere, and the cluster-wide binding the chart would render is gated on `rbac.allNamespaces` (`chart/templates/clusterrolebinding.yaml`). These three bindings become redundant the moment `f08b3af`'s per-namespace Roles render, because that commit mints one `Role` + one `RoleBinding` per allow-list entry from the shared `pgsi.rules` helper and gates the `pgsi`-namespace pair off when the allow list excludes the release namespace. **Removing them is the coordinator's action at roll time, not a slot's**, and it is listed here rather than in a commit message because no commit records it. |
-| Live RBAC the chart owns and the roll will rewrite | The helm-managed `Role/pgsi` and `RoleBinding/pgsi` in the `pgsi` namespace (both annotated, the only two on that namespace) were rendered from a `pgsi.rules` that predates the `pods/proxy` rule `chart/templates/_helpers.tpl` now carries, so the live Role has no `pods/proxy: [create]` rule and the chart source does. The next upgrade rewrites both; that is the intended direction, not a regression. Note what it does **not** fix: the `pgsi.rules` comment scopes `pods/proxy` to reading a pod's *metrics* surface, S4 is an HTTPS GET straight against the pod on `:8000` rather than through the API server, and the chart helper grants `pods [get list watch]` alongside it — so the missing rule is not what keeps the instance-status round broken. |
-| Release tags | `v0.1.0`, `v0.1.1`, `v0.1.2` — all published, all with GitHub Releases. Nothing past `v0.1.2` is a tag in this repo: `v0.1.3`, `v0.1.4` and the unshipped `v0.1.5` are image tags in the local registry only, so a reader who checks `git tag` and finds three is not looking at a missing release |
+| Working branch | `phase-1a-backend` at `f2fc83f` (293 commits behind `main`; it is a historical branch, not the active one — the count was 159 in the 2026-12-18 revision and 271 in the first 2026-12-23 one, and §7 carries the same measure. Both were measured a few commits back from the tip they described. This row is recomputed as `git rev-list --count f2fc83f..HEAD` from inside the commit: 277 at `968faae`, 278 at `50b5bfc`, 279 at `1b00387`, 280 at `4119a6c`, 281 at `84972b1`, 282 at `ef35f03`, 283 at `82fc747`, 284 at the burn-down commit beside the 2026-12-18 refresh, 285 at that refresh `86d8b1e`, 286 at `bc94f0c` (A5, Phase 7's Go half — R5.4's database-count guard), 287 at `57cae7f` (A2, Phase 5 closes), 288 at `cb2f435` (A4, Phase 7's page half), 289 at `0d9026e` (A4, Phase 6b's web half — the commit the 2026-12-23 revision called "here"), 290 at `741f8b9` (A1, Phase 2 closes), 291 at the status-flip commit, 292 at this file's gates-line correction record, 293 here — the number `refs/heads/main` gives once this lands, which is the only reading that is true of the commit that carries it. and the enumeration stops at 293 rather than running to the present, because the count it carries is `git rev-list --count f2fc83f..refs/heads/main` and that command is the only reading true of the commit that runs it — **326 at `2c7fc0f`**, measured here rather than enumerated — and **342 at `09c9e2b`**, measured in the worktree that revision edited — and **352 at `3a4f6e4`**, measured in the worktree this one is cut from, `git rev-list --count f2fc83f..refs/heads/main` returning the same figure as the range against the explicit ref, so the numbers are readings at named revs and none claims to be the last. An enumeration that names a final value is a claim about a commit that does not exist yet, which is the one-measure-behind error the cell records, and the fix is to stop enumerating rather than to enumerate one further)  |
+| Deployed | `pgsi` **v0.1.7**, image `sha256:5fa722ac6540406fd7e4269b5a01099300dab23d38321bd43010f3b5be2bfd5e`, chart `pgsi-0.1.7`, namespace `pgsi` on the k3s reference cluster. Measured on the cluster 2026-12-29 00:24Z: the pod is `pgsi-57fd8677c4-bd4k5`, 1/1 ready, 0 restarts, running that digest, and its container args are `serve --namespaces=cookbook,databases,freeidp,open-webui --listen=:8080 --shutdown-timeout=10s --log-level=info --auth=none --auth-metrics=none --store=sqlite`. **The hand-patched arg the previous row named is gone, and the row's larger error was the namespace count, not the patch.** `--namespaces=open-webui` did exist only because the live Deployment's arg list had been edited in place; the live list is now the chart's own render of `config.namespaces`, and that list is **four** entries — `cookbook`, `databases`, `freeidp`, `open-webui` — not the five the previous row quoted. `ai-api-gateway` came out at `08484b3`, which measured `kubectl auth can-i create roles` as `no` for that namespace against the deploying identity and `yes` for the other four: an allow-list entry the deployer cannot write RBAC in is an entry that cannot be deployed at all, so the entry was weakest exactly where it was least verified. The digest is pinned in `chart/values-default.yaml` and `chart/values.yaml` — `a12a402` moved both, and `chart/values-lab.yaml` carries no pgsi `image:` block at all, so it inherits — and rendered into the three `deploy/plain-yaml` goldens. The row before this one said v0.1.2 and a digest that appears nowhere in the tree, and the one before that said v0.1.4: both were stale by the same margin, which is the failure mode this file exists to prevent. |
+| **v0.1.5, an orphan tag, deliberately not reused** | A kaniko build exists at digest `sha256:c0267d643c552457e0f1713dba53375bbd625034679427cb5cc97da54e084b17` — **single-arch amd64, and built from a sha that predates `3139808`, `1d2c7d1`, `f08b3af` and `17d7938`**. Do not pin it and do not roll it: it carries none of those four fixes, and its arch is the §5-D21 deviation again rather than a multi-arch index. **The name was deliberately not reused for the build that did ship.** `v0.1.6` was cut and rolled instead (`13f48af`), so a published tag keeps one meaning: re-pinning `:v0.1.5` to a later build would make the registry's own history assert that the build deployed was the one that never was. The cost of that is a permanent orphan, and the orphan is measured rather than assumed — 2026-12-29, `GET /v2/frankellis/pgsql-insights/tags/list` returns `dev, v0.1.0, v0.1.1, v0.1.2, v0.1.3, v0.1.4, v0.1.5, v0.1.6, v0.1.7` with no `v0.1.8`, and `GET /v2/…/manifests/v0.1.5` returns `Docker-Content-Digest: sha256:c0267d643c55…` with `Content-Type: application/vnd.oci.image.manifest.v1+json` — a single manifest, not an index, so the amd64-only reading holds. Leave it: deleting a tag whose digest someone may have pulled makes that pull unresolvable, and the tag is harmless because no tracked file names it. **One correction to this row's own previous text**: it claimed `grep -rn c0267d643c55` over tracked files returns nothing, which was false on the face of the row that said it — the row names the digest, so the grep returns exactly this row and nothing else. **A fresh multi-arch build is still required before any further pin**, which means a host with buildx for R11.2's index, or the same §5-D21 record again. |
+| Live RBAC the chart does not own | Three objects on the reference cluster were created with `kubectl apply` and carry no `meta.helm.sh/release-*` annotation — measured 2026-12-29, all three still present, each carrying only `kubectl.kubernetes.io/last-applied-configuration` — so `helm upgrade` neither updates nor prunes them: **`RoleBinding/pgsi-view` in `cookbook`, `freeidp` and `open-webui`**, each `roleRef: {kind: ClusterRole, name: pgsi}` with subject `ServiceAccount pgsi/pgsi`, and an **unbound `ClusterRole/pgsi`**. Unbound is measured, not inferred: `kubectl get clusterrolebinding` filtered on `roleRef.name == "pgsi"` returns an empty list. The can-i pair reproduces exactly — `kubectl auth can-i list secrets --all-namespaces --as system:serviceaccount:pgsi:pgsi` is **no**, the same call scoped `-n cookbook` is **yes** — so there is no cluster-wide secret access, and the cluster-wide binding the chart would render is gated on `rbac.allNamespaces` (`chart/templates/clusterrolebinding.yaml`). **The row's own conditional has now fired and the cleanup is overdue rather than scheduled**: it said the three bindings "become redundant the moment `f08b3af`'s per-namespace Roles render", and they did render — four helm-managed `Role/pgsi` + `RoleBinding/pgsi` pairs exist, one per allow-list entry. What they add is not a privilege the chart withholds, which is the part worth stating because the previous reading implied otherwise: `chart/templates/_helpers.tpl`'s `pgsi.rules` grants `secrets [get list watch]` in the core group and every per-namespace Role inherits it, so **removing the three `pgsi-view` bindings would revoke nothing the chart does not already grant**. What they do add is a **second, untracked path to the same privilege**, and that is the hazard: an operator auditing who can read secrets in `cookbook` who checks only helm-managed objects finds the chart's grant and stops, and one who checks only `kubectl get rolebinding` finds an object no release owns and no commit records. **Removing them is the coordinator's action, not a slot's**, and it is listed here rather than in a commit message because no commit records it. |
+| Live RBAC the chart owns, and the `pods/proxy` `get` that **was** the S4 round's cause | **The previous version of this row is wrong in both halves, and it is the most dangerous sentence this file has carried: both halves are true of nothing on the cluster and the second half points a reader away from the actual cause.** What it said: that a helm-managed `Role/pgsi` in the `pgsi` namespace "has no `pods/proxy: [create]` rule and the chart source does", and therefore that "the missing rule is not what keeps the instance-status round broken". **Measured 2026-12-29, both halves false.** (1) There is **no Role in the `pgsi` namespace at all** — `kubectl -n pgsi get role` returns `No resources found` — because `f08b3af`'s gate closes the release-namespace pair when the allow list excludes that namespace, which it does. The row described an object that the commit it was written beside had already removed. (2) **All four watched namespaces carry helm-rendered `Role/pgsi` and every one of them carries the `pods/proxy` rule**, with byte-identical rules across all four (md5 of `.rules` is `f580c9cf34a1` for `cookbook`, `databases`, `freeidp` and `open-webui` alike), `verbs: ["create"]` before `2120df8` and `["create","get"]` after `a12a402`'s roll, with `3a4f6e4` now rendering `["get"]` in the chart so the next upgrade is the first in this chain to make a rendered value *less* privileged than the live object. There was never a Role missing the rule. **And the missing verb was the cause.** `c9f1384`'s evidence: client-go's `ProxyGet` issues a plain HTTP GET, which the API server's request-info mapping turns into the RBAC verb `get`, so a `create`-only rule authorises none of it and every S4 round 403s — client-go discards the JSON Status body unless it is `text/*`, which is why the 403 was rendered as `unknown (get pods …)` and named no status. `2120df8` added `get`; `a12a402` pinned it as v0.1.7; the cluster rolled. **The before/after on one variable, measured after the roll:** `pgsi_collector_errors_total{collector="instance-status"}` has **no series at all** for `open-webui-pg` or `freeidp-pg`, where before the roll the same collector failed every round on all three clusters. The one cluster that still has an `instance-status` series is `cookbook-pg`, and its text is not an authorization denial: `… via pods/proxy: the server is currently unable to handle the request … [HTTP 503 ServiceUnavailable] (direct https://10.42.3.114:8000/pg/status: … connect: connection refused)` — the `pods/proxy` leg is authorised and the pod is unreachable, which is the network-policy row below and not this one. (3) **The shadowing hypothesis is closed by measurement rather than by argument.** The row's premise was that `ClusterRole/pgsi` "may not match `pgsi.rules`" and so might have been in force instead. The two differ by **exactly one rule** — the `pods/proxy` verbs, `["create"]` in the ClusterRole against `["create","get"]` in the live Role — and the other eight of nine rules are identical as sets. The ClusterRole has zero ClusterRoleBindings, so it grants nothing to anyone and cannot have shadowed anything, and the `pods [get list watch]` rule the row pointed at as the explanation was never in play. **The rule this leaves, and it generalises past RBAC:** a rule that a chart renders into four live objects *and* into an orphan ClusterRole has to be read in all five places before anyone concludes which one is in force — and a row that names an object must first prove the object exists. |
+| `cookbook-pg` is unreachable by network policy, and no pgsi change reaches it | Measured 2026-12-29. `kubectl -n cookbook get networkpolicy` lists five; two decide this. **`default-deny-ingress`** has `podSelector: {}` and `policyTypes: [Ingress]` and **no `ingress:` rules at all** — its own `last-applied-configuration` annotation is the whole spec — so every pod in the namespace denies all ingress. **`apps-to-postgres`** selects `podSelector: {cnpg.io/cluster: cookbook-pg}` and admits exactly one rule: source pods labelled `app In [pantry, feast, cookbook-migrate]` on `port: 5432/TCP`. The pgsi pod's labels are `app.kubernetes.io/{instance,name,part-of,version}` and `helm.sh/chart` — it carries **no `app` key at all** — so it matches no admitting selector, and neither does anything else pgsi runs as. **All nine collectors fail there and every one fails as a connection failure, never an authorization failure**: `pgsi_collector_errors_total{cluster="cookbook-pg"}` carries series for `activity` 28, `locks` 28, `instance-status` 25, `statement` 25, `database`/`io`/`replication`/`wal`/`xmin` 20 each, `bloat`/`sequences` 4, `settings` 1, and the log line is `failed to connect to user=cookbook database=postgres: 10.42.3.114:5432 … connect: connection refused`. The database itself is healthy: `cookbook-pg-1` is `1/1 Running` for 11 days at that IP, declaring `containerPort` 5432, 9187 and 8000, so the thing being reached is up and the path to it is closed. Both paths are closed, not just 5432 — the S4 leg above fails on `:8000` with the same `connection refused`. **This is a permanent constraint on the product's coverage, not a bug to retry.** No grant, no chart change, no collector fix and no amount of re-rolling reaches it; the fix is an `app` label the policy admits or a new ingress rule, and both belong to whoever owns the `cookbook` namespace, which is not this repository. Two honesty notes, because the row is a diagnosis and diagnoses get over-read: the observed symptom is `connection refused`, and I did **not** measure whether the CNI drops or rejects a policy-blocked flow — a drop normally presents as a timeout, so the refusal is worth a second look by whoever owns the policy, and it does not change the conclusion, which is that pgsi matches no admitting rule either way. It is also why `pgsi_up{cluster="cookbook-pg",pod="cookbook-pg-1"}` reads `0`: §8's conjunction, working as specified, on an instance whose every source is closed. |
+| Release tags | **Five** annotated tags in this repo: `v0.1.0`, `v0.1.1`, `v0.1.2`, `v0.1.3`, `v0.1.4` — `git tag -l` returns exactly those five, the last two dated 2026-12-19 (`v0.1.3` → `85491a6`) and 2026-12-26 (`v0.1.4` → `12d2cc4`). **The previous row said three and asserted "nothing past `v0.1.2` is a tag in this repo", which was true when written and is not now**: it was the same staleness one landing at a time that the Deployed row kept, in the one place the file's own discipline does not reach because no dispatch updates it. `v0.1.6` and `v0.1.7` are image tags in the local registry only, and `v0.1.5` is the orphan described two rows above, so a reader who checks `git tag` and finds five is not looking at three missing releases. Which of the five carry a GitHub Release is **not** measured here and should not be quoted from this row: the previous row's "all with GitHub Releases" was never checked against `gh` by anyone, and a row that asserts an external system's state without reading it is the defect this file spends its length correcting. |
 | Gate | `bash scripts/check-parity-matrix.sh`, pasted verbatim as this commit's `gates:` line — read the rc there, not here: the message tier grades the very message this row sits in, so any number copied into this row goes stale the moment the message changes. `make lint` and `make render-check` used to have no rc to report on this host because `make` was not on PATH; it is on PATH now, and §5 records when, so both run as real targets — `make lint` was **red**, and red long enough to be written down here as green: `as-built-check` returns rc=2 at `22a73ed`, at `457606a` and at `6bea6dc`, failing `Makefile`'s `lint` target on `docs/architecture.md`'s as-built table, which claimed 31 files and 15 tests where git tracks 33 and 16 and whose second row's collector counts `6bea6dc` moved again. The commit that corrects both rows is the first at which the target exits 0, and the class is the one `22a73ed` deleted its two hand-maintained values for: a number no tier reads rots, and a **gate result** no tier reads rots the same way — `parity rc=0` is not `make lint rc=0`, because the parity gate reads no part of the as-built table. `make render-check` exits 0 under the helm CI pins and 2 under the v3.19.0 this host has, a pinning gap §5 records — while §5 still holds that a green `make lint` is not the recipe.  **Re-measured at `0d6d472`, and the red-that-was-recorded-as-green is closed rather than carried:** `bash scripts/check-parity-matrix.sh` **rc=0** with `5079 resolved, 0 wrong, 0 unresolvable`, and `make lint` — which is `vet lint-go openapi-check cardinality-check sha-check as-built-check palette-check dist-check`, and the parity matrix is not in it — **rc=0**. The two are two claims because the parity gate reads no part of the as-built table, and this is the first revision in four that can report both green at the same rev.
-| Agents | The cap is **one opus and two or three sonnets, the coordinator session not counted** — the fourth amendment, 2026-12-16, which raises the sonnet side above the single slot the third amendment set. **One slot is live: A3, this revision's author, dispatched 2026-12-28 for the refresh plus two rulings — the `pgsi_up` reading and the D-log question §8 rules on.** Every other slot is idle and none is being resumed: A4's and A1's three landings above (`1d2c7d1`, `f08b3af`, `17d7938`) had reported before this slot was spawned, and a6 (frontend) may land a `web/`-only commit alongside this one. The claim this row used to carry — "the roster is empty, no slot is live and none is dispatched" — was true of the round it was written in and false of the one that followed it, which is the same staleness §5's standing rule exists to prevent. The count is not written here and should not be: it is the one figure a handoff cannot carry about itself, and `git rev-list --count 741f8b9..refs/heads/main` is the only reading true of the commit that runs it. The six slots' last commits are a per-slot fact this file cannot carry about itself, and the revision that named them by sha was five landings stale the day it landed — `a1-backend` at `741f8b9`, `a2-api-metrics` at `57cae7f`, `a4-frontend` at `0d9026e`, `a5-query-store` at `bc94f0c`, `a6-insights-ui` at `bc57215` — so the durable form is the measurement, not the list: `git log -1 --format=%h -- <the slot's pathspec>` from the rev being described. Measured at `17d7938` that gives `internal/collector` and `internal/store` at `17d7938` (A1), `chart` and `cmd/pgsi` at `f08b3af` (A4), `web` at `c17aede` (A4/A6), `internal/api` at `30af305` (A2, older than every commit in this round), and A3's own last commit before this one at `49605d8` — and the two opus slots are both resumable rather than spawnable because no sonnet holds them. The previous revision named A4 as the one live spawn; that dispatch finished. Like the row above it this one cannot name itself: `git rev-parse refs/heads/main` is authoritative. §4 is the roster; the cap admits a subset of it, and which slots are live is state that §3 carries. **What the next dispatch picks up is named in §3, and it is not a phase**: Phase 8 closed ⚠️ at `0d6d472`, so §3's remaining items are R6.4(b) on a source that does not exist, Phase 7's R5.5 and R5.10, the externally blocked buildx/skill pair — and, as of this revision, **a fresh image build from the final sha before any pin** and **the roll-time RBAC cleanup** the header's four new rows name. None of the five is a dispatch a slot can pick up: three wait on a PostgreSQL view or a Post-0.1 gate, one waits on a host with buildx, and one is a coordinator action on a cluster no slot may mutate. |
+| Agents | The cap is **one opus and two or three sonnets, the coordinator session not counted** — the fourth amendment, 2026-12-16, which raises the sonnet side above the single slot the third amendment set. **Two slots were live in the 2026-12-29 round: A3, this revision's author, dispatched for the refresh, and A4, which landed `3a4f6e4` — the chart's `pods/proxy` half of `2ca1eb0`'s spec amendment — while A3 was writing.** A3's dispatch also closed the two rulings the 2026-12-28 round owed; both are prose in §8 and neither is outstanding. Every other slot is idle and none is being resumed. **The row's own lesson applies to itself and is worth stating plainly:** this sentence has named a live slot wrongly in both directions twice, saying "the roster is empty" while spawns were running and then "one slot is live" while a second was committing — so the durable form is the measurement, `git log -1 --format=%h -- <the slot's pathspec>`, and not the list. The claim this row used to carry — "the roster is empty, no slot is live and none is dispatched" — was true of the round it was written in and false of the one that followed it, which is the same staleness §5's standing rule exists to prevent. The count is not written here and should not be: it is the one figure a handoff cannot carry about itself, and `git rev-list --count 741f8b9..refs/heads/main` is the only reading true of the commit that runs it. The six slots' last commits are a per-slot fact this file cannot carry about itself, and the revision that named them by sha was five landings stale the day it landed — `a1-backend` at `741f8b9`, `a2-api-metrics` at `57cae7f`, `a4-frontend` at `0d9026e`, `a5-query-store` at `bc94f0c`, `a6-insights-ui` at `bc57215` — so the durable form is the measurement, not the list: `git log -1 --format=%h -- <the slot's pathspec>` from the rev being described. Measured at `17d7938` that gives `internal/collector` and `internal/store` at `17d7938` (A1), `chart` and `cmd/pgsi` at `f08b3af` (A4), `web` at `c17aede` (A4/A6), `internal/api` at `30af305` (A2, older than every commit in this round), and A3's own last commit before this one at `49605d8` — and the two opus slots are both resumable rather than spawnable because no sonnet holds them. The previous revision named A4 as the one live spawn; that dispatch finished. Like the row above it this one cannot name itself: `git rev-parse refs/heads/main` is authoritative. §4 is the roster; the cap admits a subset of it, and which slots are live is state that §3 carries. **What the next dispatch picks up is named in §3, and it is not a phase**: Phase 8 closed ⚠️ at `0d6d472`, so §3's remaining items are R6.4(b) on a source that does not exist, Phase 7's R5.5 and R5.10, the externally blocked buildx/skill pair — and, as of this revision, **a fresh image build from the final sha before any pin** and **the roll-time RBAC cleanup** the header's four new rows name. None of the five is a dispatch a slot can pick up: three wait on a PostgreSQL view or a Post-0.1 gate, one waits on a host with buildx, and one is a coordinator action on a cluster no slot may mutate. |
 
 **Citation convention in this file.** Every path here is written **without a line number**.
 A backticked `path:N` is a graded citation and the parity matrix resolves it on every push,
@@ -130,14 +131,70 @@ paragraph learned: **a phase status has four copies and a slot closing one has t
 
 ## 3. Open work
 
-**Live now, and the round that ran since the 2026-12-18 revision.** A3 (opus, this slot) only —
-the 2026-12-28 dispatch, for the refresh this revision is plus two rulings the spec could not
-answer; the three landings above — A1's two and A4's one — had already reported when this slot
-was spawned, so
-the "resume a slot that has reported" rule below has nobody to resume, and a6 (frontend) may land
-a `web/`-only commit alongside this one without either of them touching the other's pathspec.
-Five landings sit above the `3139808` the previous revision's prose stopped at, and all five are
-this round's fixes rather than phase work — none of them opens a phase or flips a cell in §2:
+**Live now, and the round that ran since the 2026-12-28 revision.** A3 (opus, this slot) only —
+the 2026-12-29 dispatch, for the refresh this revision is. **A4 landed `3a4f6e4` while this
+revision was being written** — the chart commit that drops the `pods/proxy` `create` verb
+`2ca1eb0`'s amendment rules out — so the divergence that commit recorded is closed, and the tip
+this file describes is `3a4f6e4`, not the `2ca1eb0` the dispatch named. The 2026-12-28 dispatch's
+two rulings were delivered in `bd66b40` and are in §8, so nothing is owed from that round.
+
+**Nine landings sit above `bd66b40`, the refresh this file's previous revision is.** The dispatch
+that sent this work named five of them, three more were already above it, and the ninth landed
+mid-write. §7's chain has to be the chain, and a chain that stops mid-stack names nothing. None
+of the nine opens a phase or flips a cell in §2 — they are fixes, two pins and one spec amendment:
+
+- **`13f48af`** — pin **v0.1.6**, digest `sha256:c8a40b66…`, in both values files, built from
+  `bd66b40`. The commit is also where the **`v0.1.5` skip** is decided and recorded: the tag
+  already existed in the registry from a build made before `3139808`, never rolled and never
+  git-tagged, and reusing a published tag is the mutable-tag hazard. The header's orphan row is
+  that decision's ledger entry.
+- **`08484b3`** — `ai-api-gateway` out of `config.namespaces`. `make deploy` aborted outright on
+  it: `kubectl auth can-i create roles` is `no` for that namespace against the deploying identity
+  and `yes` for the other four, and since `f08b3af` the chart renders a Role per allow-list
+  entry, so an entry the deployer cannot write RBAC in cannot be deployed. The allow list is
+  **four** namespaces now, which is what the Deployed row renders.
+- **`5cebc4b`** — `--store="sqlite"` passed the quote characters to the binary and the v0.1.6
+  roll CrashLoopBackOffed five times. Helm's `| quote` inside a YAML list item puts literal
+  double quotes *inside* a plain scalar rather than making them syntax, so Go's flag package
+  received `"sqlite"` with the quotes and `cmd/pgsi` tried to open a database file named that.
+  The live Deployment had never shown it because its `--store=sqlite` was an unquoted hand patch.
+- **`c9f1384`** — the S4 `pods/proxy` failure is an **authorization denial, not a malformed
+  path**. client-go discards a JSON Status body unless it is `text/*`, so a 403 was rendered as
+  `unknown (get pods …)` and named no status; the collector now names the status and runs R1.7's
+  transport selection in both directions.
+- **`2120df8`** — grant `pods/proxy: [create, get]` beside `create`. `ProxyGet` issues an HTTP
+  GET, the API server maps that to the RBAC verb `get`, and a `create`-only rule authorises none
+  of it, so every S4 round 403'd on all three clusters. **This is the commit that unblocked the
+  instance-status round**, and §8's `can-i` subsection is the artefact that hid it.
+- **`b07c109`** — `internal/kube/client_test.go` imported `k8s.io/client-go/rest` twice,
+  `ST1019`, and `make lint` was **red** at `2120df8`. This is the class §8's as-built bullet
+  records arriving by a third route: a landed commit turning `make lint` red while the parity
+  gate stayed rc=0, because the parity checker runs no linter.
+- **`a12a402`** — pin **v0.1.7**, digest `sha256:5fa722ac…`, in both values files and the three
+  goldens, built from `b07c109`. Its message is careful to call the `get` grant "a leading
+  hypothesis, not a proven fix", which was right at the time and is now settled: after the roll
+  `pgsi_collector_errors_total{collector="instance-status"}` has **no series** for `open-webui-pg`
+  or `freeidp-pg`.
+- **`2ca1eb0`** — `requirements.md`'s R12.1 and R12.9 amended: `pods/proxy` reads `get`, and
+  `create` comes out rather than staying beside it, because nothing in the tree posts, patches or
+  deletes through a pod proxy and R12.9 described the grant as a read. The commit records the
+  divergence honestly — the shipped grant is `get` plus a `create` the enumeration does not
+  authorise — and names A4's chart commit as the resolution. **It also names two claims in this
+  file as contradicted by the same measurement and leaves them uncorrected, because HANDOFF was
+  not in that commit's pathspec**; both are corrected in the header above, and the more dangerous
+  of the two is called out there as such.
+- **`3a4f6e4`** (A4) — the chart's half of that divergence, landed while this revision was being
+  written: `pods/proxy` renders `verbs: ["get"]`, `create` is gone, the `2120df8` comment that
+  had justified keeping it is rewritten rather than left to contradict the requirement it cites,
+  and the three goldens regenerate in the same commit. Chart-only, so it takes effect on the next
+  `helm upgrade` with no image rebuild and no version bump — which means **the tree and the
+  cluster disagree on one verb right now**: the chart renders `["get"]` and the live Role still
+  carries `["create","get"]`. That is the intended direction and not a regression, and it is the
+  first time in this chain where a rendered value is *less* privileged than the live object, so a
+  reader diffing the two should expect the diff to shrink rather than grow.
+
+Five landings sit above the `3139808` the 2026-12-28 revision's prose stopped at, and all five are
+that round's fixes rather than phase work:
 
 - **`1d2c7d1`** — the S4 instance-status round reached the instance server. It was wired to
   `kube.Client.GetDirect` where the port table's always-HTTPS `:8000` row says `Get`; the
@@ -164,12 +221,29 @@ this round's fixes rather than phase work — none of them opens a phase or flip
   the commit that closed `main`'s render breakage — §8's render-check bullet is the lesson, and
   it is the reason this file now names `make render-check` as a gate the recipe has to run.
 
-What is left after those five is the queue the previous revision carried, unchanged in size and
-with two items added: R6.4(b) on a source no PostgreSQL view carries, Phase 7's R5.5 and R5.10, and
-the externally blocked pair — **plus a fresh image build from the final sha before any pin**
-(the header's v0.1.5 row), **plus the roll-time RBAC cleanup** the header's two RBAC rows
-name. Neither of the two additions is a dispatch a slot can pick up: the build needs a host with
-buildx, and the RBAC cleanup is a coordinator action on a cluster no slot may mutate.
+What is left after those five is the queue the 2026-12-28 revision carried, **with one item closed
+and two added**:
+
+- **Closed: "a fresh image build from the final sha before any pin."** Two builds shipped above
+  it — `13f48af` pinned v0.1.6 from `bd66b40` and `a12a402` pinned v0.1.7 from `b07c109` — so the
+  pin is no longer waiting on a build. What is still open is the other half of the same item:
+  both are **amd64-only single manifests**, the §5-D21 deviation, and a multi-arch index still
+  needs a host with buildx. The kaniko route cannot produce one and no dispatch can.
+- **Still open: the roll-time RBAC cleanup.** The header's "Live RBAC the chart does not own" row
+  now records that the condition it was waiting for has fired — the per-namespace Roles have
+  rendered — so the three orphan `RoleBinding/pgsi-view` objects and the unbound
+  `ClusterRole/pgsi` are overdue rather than scheduled. It remains a coordinator action on a
+  cluster no slot may mutate.
+- **Added: the `chat_message` / 42P01 defect, `A3's S480`.** Filed in §8 and in the finding index,
+  not fixed: `internal/collector` is A1's pathspec and this slot does not edit it. Its severity is
+  one tier below the report that filed it and its coverage gap is one tier above, for the reason
+  §8 gives — no Prometheus scrapes pgsi and none evaluates a PGSI rule.
+- **Added: the missing scrape and rule path.** The chart renders a ServiceMonitor and a
+  PrometheusRule and the reference cluster's Prometheus loads neither. Phase 4 is ✅ in §2 on the
+  strength of the chart's rendering, and that ✅ is correct about the chart and silent about the
+  cluster, which is the same "an artefact exists and no tier reads whether it is in force" class
+  §8's `make lint` bullet records. Whoever owns the monitoring stack has to label the Service or
+  the ServiceMonitor `release: prom-operator`; no slot here can.
 
 **The previous revision's text, kept because its findings are still indexed — and its roster claim is not.** **The roster is empty** (that sentence was true of the 2026-12-26 round; §3's opening paragraph above is the current state, and the two must not be read together as one claim). No slot is live and none is dispatched, and the close-out pass this revision records is the last of the round: A5's three store-side landings, A1's four wiring landings, and A3's record of both — the closures at `0d6d472`, the Phase 8 fourth pass that turns the phase, and this refresh. Every spawn the previous version named had reported, so none is being resumed. Two of this round's outputs are not phase work and would be lost if they lived only in a commit message: the closure record, and the six stale cites into `internal/store/rollups.go` that measuring one filed row found (`A3's S470`) — reported for A2, not edited, because `internal/api/` is not this slot's pathspec.
 Two of this round's outputs are not phase work and would be lost if they lived only in a commit message. **A red gate recorded as green:** `make lint` was rc=2 at `22a73ed`, at `457606a` and at `6bea6dc`, `as-built-check` failing on two rows of the as-built table, and the Gate row above recorded the target as exiting 0 anyway. The parity gate cannot see it, because it reads no part of that table — which is why `parity rc=0` and `make lint rc=0` are two claims and not one (`A3's S453`).
@@ -415,9 +489,11 @@ Three things the flags table does not show:
 
 ## 7. Git state
 
-One branch is local — `main` — and `origin/main` sits at the same rev, which is what the push recipe's CAS `update-ref` guarantees. Measured 2026-12-28: local `main` == `origin/main` == `09c9e2b`.
+One branch is local — `main` — and `origin/main` sits at the same rev, which is what the push recipe's CAS `update-ref` guarantees. Measured 2026-12-29: local `main` == `origin/main` == `3a4f6e4`, and `git rev-list --left-right --count main...origin/main` reads `0 0`. The row above names the rev because the ref moved twice while this revision was being written — `2ca1eb0` when the dispatch was issued and `3a4f6e4` when A4's chart commit landed — which is the reason the recipe reads `<old>` immediately before committing rather than at the start of a session.
 
-**The chain from `0d6d472` to `09c9e2b`**, each link verified by ancestry and by gates rather than taken from a landing message. The five A3 landings that closed the 2026-12-23/26 round (`49605d8` → `89f621f` → `059628a` → `12d2cc4` → `5e8f6bf`) are the deploy chain, not phase work, and the middle two are the image story the header's rows carry: `059628a` is the build **v0.1.4 is running**, and `12d2cc4` is the kaniko pin of it that also carries the note that it is 91 commits behind main at the time it was cut. From there the chain is six fixes and three docs commits, newest last:
+**The chain from `bd66b40` to `3a4f6e4`**, nine links, each verified by ancestry rather than taken from a landing message. §3 carries what each one did; this is the order and the shape, newest last: `13f48af` (pin v0.1.6, and the decision to skip the `v0.1.5` name) → `08484b3` (`ai-api-gateway` out of the allow list — a deployer permission boundary, not a cluster fault) → `5cebc4b` (Helm's `| quote` inside a YAML list item put literal double quotes into the `--store` flag value) → `c9f1384` (the S4 `pods/proxy` failure named as an authorization denial) → `2120df8` (`pods/proxy: get` granted — **the commit that unblocked the instance-status round**) → `b07c109` (a duplicate import that had `make lint` red at `2120df8`) → `a12a402` (pin v0.1.7) → `2ca1eb0` (R12.1/R12.9 amended: the subresource reads `get`) → `3a4f6e4` (A4, the chart's half: `create` comes out). **Two of the nine are the shape §8 keeps recording**: `b07c109` is a landed commit turning `make lint` red while the parity gate stayed rc=0, and `3a4f6e4` is a chart change whose goldens had to regenerate in the same commit or `make render-check` would have gone red — the wiring gap §8's `render-check` bullet describes, closed by the author rather than by a gate.
+
+**The chain from `0d6d472` to `09c9e2b`**, each link verified by ancestry and by gates rather than taken from a landing message. The five A3 landings that closed the 2026-12-23/26 round (`49605d8` → `89f621f` → `059628a` → `12d2cc4` → `5e8f6bf`) are the deploy chain, not phase work, and the middle two are the image story the header's rows carry: `059628a` is the build **v0.1.4 was running** until `13f48af` pinned v0.1.6, and `12d2cc4` is the kaniko pin of it that also carries the note that it is 91 commits behind main at the time it was cut. From there the chain is six fixes and three docs commits, newest last:
 
 - `d82d5d4` (A1) — the direct transport verifies, and the CA question that went with it.
 - `625a5e9` (A3) — `9fa6cce` invalidated twelve graded cites and the gate saw one; the class `A3's S474` records, and the reason the content tier's blast radius is specified in §8 rather than assumed.
@@ -431,7 +507,7 @@ One branch is local — `main` — and `origin/main` sits at the same rev, which
 - `0fe0781` (A6) — fixture alerts are judged at the fixture's own instant rather than at `new Date()`, so a 2025/2026 fixture payload no longer renders all-firing, and a demo render's unmatched id resolves the row it was given while a live render's stays unresolved (R10.26, R10.5, R10.10).
 - `09c9e2b` (A4) — the `pgsi.rules` helper's comment cited its own include at a line the helper had left, and named two of the three templates that include it; it now names all three and says which one matters once `config.namespaces` is set. **This is the commit that closed `main`'s render breakage** — see the render-check bullet in §8.
 
-**Then the handoff refresh that carries this paragraph**, which is the one commit the chain cannot name about itself, so `git rev-parse refs/heads/main` is authoritative.
+**Then `bd66b40`, the handoff refresh that carried the 2026-12-28 revision** and the base of the chain above — which is the one commit in that position the chain it opens cannot name about itself, so `git rev-parse refs/heads/main` is authoritative for whatever sits above the newest link here.
 
 **The chain before `0d6d472`, kept because it is the record of how that rev was reached.** Every link was verified by ancestry and by gates rather than taken from a landing message: `30af305` (A5, `dimension_rollup`'s PK description gains `pod` — the four comments predate `A3's S459`'s column) → `6b3c0f1` (A5, the three `rollups.go` cites land on the assertions they name) → `f0ecd7c` (A5, the retention log line renders every `PurgeReport` field) → `7d8a8e6` (A1, `attachStatementSink` — the wiring A5's three landings reported and left unowned, and the first non-test caller `PutSnapshots` has ever had) → `ea5fa18` (A5, `pod` joins `dimension_rollup`'s PK, `A3's S459`, and retention finally deletes the table, `A3's S458`) → `3301123` (A5, the `SnapshotSink` seam and `PutSnapshots`) → `734c855` (A5, R3.7's dimension producer over the `(namespace, cluster, bucket)` batch unit, `A3's S460`) → `786f6a5` (A3, R3.7's producer contract ruled — the write half, and two of its four dimensions have no source, `A3's S461`) → `408077f` (A3, the survey that filed `A3's S457`-`A3's S462`) → `bc3c2b7` (A3, the third pass on R6.4) → `e87834a` (A3, the R6.4 ruling: half (a) measured, half (b) blocked on a write path with no producer, `§5-D22` filed) → `457606a` (A3, Phase 8 reviewed at the tree rather than at the entry) → `0d6d472` (A3, **this round's close-out**: `§5-D28` closed and `§5-D22` narrowed, the five closures recorded at the revs that closed them, and `A3's S463`-`A3's S470` filed) → **and the handoff refresh that carries this paragraph**, which is the one commit the chain cannot name about itself, so `git rev-parse refs/heads/main` is authoritative.
 The historical chain from `76b9b84` forward — `76b9b84` → `b5fc481` → … → `968faae` → `50b5bfc` → `1b00387` → `4119a6c` → `84972b1` — is superseded by the chains above and is not re-listed here: a handoff that carries two chains names neither, and the one a reader acts on is the one that ends at `main`.
@@ -448,7 +524,7 @@ project's own branches, not everything the remote holds. What each listed ref is
 | Branch | Rev | What it holds |
 |---|---|---|
 | `main` | — | The live branch. The push recipe keeps the local ref and `origin/main` equal through a CAS `update-ref`, so neither drifts without the other. |
-| `phase-1a-backend` | `f2fc83f` | The historical working branch, **342** behind `main` measured at `09c9e2b`, the tree this revision is cut from (`git rev-list --count f2fc83f..HEAD`; the ref's value once this commit lands is one more, which is why the number names its rev rather than standing alone) (the same measure as the header's, `git rev-list --count f2fc83f..refs/heads/main`, recomputed from inside this commit — the cell and the header agree at 293 here, where the 2026-12-18 revision had the cell at 271 against a header reading 279, which was the same drift in two places rather than two measures). Superseded; kept for the record. |
+| `phase-1a-backend` | `f2fc83f` | The historical working branch, **352** behind `main` measured at `3a4f6e4`, the tree this revision is cut from (`git rev-list --count f2fc83f..HEAD`; the ref's value once this commit lands is one more, which is why the number names its rev rather than standing alone) (the same measure as the header's, `git rev-list --count f2fc83f..refs/heads/main`, recomputed from inside this commit — the cell and the header agree at 293 here, where the 2026-12-18 revision had the cell at 271 against a header reading 279, which was the same drift in two places rather than two measures). Superseded; kept for the record. |
 | `pre-split-backup` | `b43fbdf` | A pre-split snapshot. Its two commits are both content-present on `main` — `b43fbdf` patch-identical, `4e10ed4` re-committed as `3c18f45` + `362e8d3` (documented at `docs/agents.md`'s over-inclusion rule). Kept as the backup its name says it is. |
 | `a4-s261-s266` | `a9b591f` | A label on a commit already in `main` (0 commits ahead). |
 | `push-a4` | `e0c88e9` | A label on a commit already in `main` (0 commits ahead). |
@@ -574,9 +650,11 @@ against a sha.
 
 ## 8. Known gotchas
 
-The failure modes that have actually cost time on this repo, in one place — and, at the foot of
-the section, the two rulings the 2026-12-28 round owes, because a ruling that lives only in a
-commit message is a ruling the next session re-derives and gets a different answer from.
+The failure modes that have actually cost time on this repo, in one place. The two rulings the
+2026-12-28 round owed were **delivered**, both as prose in this section rather than in a commit
+message — the `pgsi_up` conjunction reading, in the first subsection, and the D-log question in
+the `D`-numbered-logs subsection — which is the point: a ruling that lives only in a commit
+message is a ruling the next session re-derives and gets a different answer from.
 
 ### `pgsi_up` is a conjunction, and the harshness is the spec working
 
@@ -774,6 +852,115 @@ the whole hazard — the same token, four mentions, three of them right — so a
 find-and-replace over the token would break the correct ones. What matters is that a reader who
 follows `§5-D13` looking for the phase split lands on an OpenAPI path ruling and reasonably
 concludes the document is broken.
+
+### `kubectl auth can-i` is not a subresource probe, and the inversion it produces cost a round
+
+**The artefact, so nobody re-derives it.** `kubectl auth can-i`'s usage line is
+`VERB [TYPE | TYPE/NAME | NONRESOURCEURL]`. In the slash form the second segment is a resource
+**name**, not a subresource. No rule in this chart carries `resourceNames`, so a name the rules
+never constrain is ignored and the question degrades to *"can this identity verb the resource at
+all"* — and then to the resource's own verbs. Measured 2026-12-29 against
+`system:serviceaccount:pgsi:pgsi` in `open-webui`, whose live `Role/pgsi` grants
+`pods [get list watch]` and `pods/proxy [create, get]`:
+
+| probe | answer | why |
+|---|---|---|
+| `auth can-i get pods/proxy` | **yes** | degrades to "get the pod named `proxy`"; `pods` has `get` |
+| `auth can-i create pods/proxy` | **no** | degrades to "create the pod named `proxy`"; `pods` has no `create` |
+| `auth can-i get pods/zzz-not-a-pod` | **yes** | the same yes, for a name that is not a pod |
+| `auth can-i get pods/https:open-webui-pg-1:8000` | **yes** | the same yes again — the name is ignored |
+| `auth can-i get pods --subresource=proxy` | **yes** | the real question, answered from the `pods/proxy` rule |
+| `auth can-i create pods --subresource=proxy` | **yes** | ditto, `create` is in the live rule |
+| `auth can-i get pods/log --subresource=log` | **yes** | the `pods/log [get list]` rule |
+
+**The inversion is therefore not a cluster subtlety and was never one.** The pair
+`get → yes / create → no` reads as the exact inverse of a rules listing that grants
+`pods/proxy: [create]`, which is why it was reported as unexplained and two slots were sent to
+work around it. It is an argument-parsing artefact: the slash form asks about a *pod named
+`proxy`*, and `pods` happens to have `get` and not `create`. **The rule for this repo is
+`can-i <verb> <resource> --subresource=<sub>`.** The slash form is a valid probe only of a pod
+whose name you meant.
+
+**And the correction the round still owes, because the artefact's own write-up is stale.**
+`2ca1eb0`'s message and the first draft of the RBAC row above both record
+`can-i get pods --subresource=proxy` as answering **no**, "matching the `[create]` rule
+exactly". That was true of the cluster *before* `a12a402` rolled, when the live rule was
+`create`-only. On the cluster as it stands it answers **yes**, and so does the slash form —
+which means the artefact is now visible only on `create`, the one verb `pods` lacks. A row that
+records a measurement without naming the rev it was taken on is the defect this whole file is
+about, and it reached the file through a commit message that was correct when written.
+
+### The plan sampler re-submits captured SQL, and a missing relation aborts the round (`A3's S480`)
+
+**The defect, filed and not fixed, because `internal/` is not this slot's pathspec.** On the
+reference cluster the `statement` collector fails on `open-webui-pg` every few minutes with
+`pgxopener: query: ERROR: relation "chat_message" does not exist (SQLSTATE 42P01)`. Measured
+2026-12-29 in the live pod's logs and metrics: the failure is continuous, not occasional — the
+error text repeats at 23:52:24, 23:57:26, 00:03:25, 00:08:26, 00:13:26, 00:18:28 and 00:24:25Z,
+seven lines with `repeated` attrs of 0/4/5/4/4/4/5, and
+`pgsi_collector_errors_total{cluster="open-webui-pg",collector="statement"}` climbed
+monotonically 36 → 44 across a 7.5-minute sampling window.
+
+**The mechanism is in the tree and is not mysterious once you know to look for it.** The
+statement round reads `pg_stat_statements`, and `PlanSampler.sample` then re-submits the captured
+statement text to the server — `EXPLAIN (FORMAT JSON) <raw>`, or `PREPARE` + `EXPLAIN EXECUTE`
+for a parameterised one — so the collector executes application SQL that the target database
+happened to run at some point. When that text names a relation the session cannot resolve, the
+server raises 42P01. `PlanSampler.failed` is the single place the two outcomes are told apart,
+and it classifies on one string: `isPermissionDenied` returns true only when the error text
+contains `permission denied`, which is SQLSTATE 42501. **42P01 does not match**, so the capture
+falls through to `return nil, count, err`, `sample` propagates it, and `CollectStatements`
+rolls the transaction back and returns the error — the whole round is lost, not the one plan.
+`sample`'s own docblock states the contract: the error is "only for a failure R3.10 does not
+turn into a state … a query that fails for a reason other than a missing table privilege", and
+"the caller in `CollectStatements` treats it like any other query failure and aborts the round".
+The classification is therefore correct against its own spec and wrong against the cluster: the
+spec anticipated a privilege problem and the cluster produced a catalogue problem, and the two
+are the same shape — the captured text names something the pgsi session cannot see.
+
+**What I could not establish, and it is part of the finding rather than a gap in it.**
+`chat_message` appears **nowhere in this tree** — `grep -rn chat_message` over the whole
+worktree returns zero hits, so the reference comes from the target database's own object graph,
+not from any SQL pgsi writes. The likeliest reading is a `pg_stat_statements` row whose table was
+dropped or renamed after the statement was recorded, since the view retains statement text until
+it is reset; I did not verify that, because verifying it means connecting to a user database.
+What is verified is the consequence, and the consequence does not depend on the cause.
+
+**The consequence, measured rather than argued.** `pgsi_up` is a conjunction over an instance's
+source slots, so a failing source holds the instance at `0` — §8's first subsection, and
+`upState.up` is exactly that loop. Sampled every 5 s for 7.5 minutes,
+`pgsi_up{cluster="open-webui-pg",instance_role="primary",pod="open-webui-pg-1"}` read `0` in 69
+samples and `1` in 21, flipping six times, while the replica `open-webui-pg-2` and the
+cluster-scoped `pod=""` series read `1` in every sample. So the primary of a **healthy** cluster
+is held down by a collector that cannot read one database's plan samples. `pgsi_collector_errors_total`
+is keyed `(collector, cluster, namespace)` and does not separate the two pods, so which pod's
+round fails is not measured here; the up flip is on the primary's series and that is the fact
+that matters.
+
+**And the half that is not true, which is the reason this is worth a row.** The dispatch that
+filed this described the failure as firing `PGSIPrimaryUnreachable` as a `critical` alert
+against a healthy primary. **No alert can fire, because nothing evaluates one.** Measured
+2026-12-29 against the reference cluster's Prometheus: `pgsi_up` returns an empty vector, the
+metric-name index holds 2363 names and not one contains `pgsi`, the 55 active targets span eight
+namespaces with **none in `pgsi`**, and `/api/v1/rules` returns 275 rules across 50 groups with
+**zero** `PGSI` rules. The `pgsi` Service's labels are `app.kubernetes.io/*` and
+`helm.sh/chart` while the Prometheus CR's `serviceMonitorSelector` is
+`{release: prom-operator}`, so the chart's `metrics.serviceMonitor` block and its PrometheusRule
+are both outside what this Prometheus loads. Two ServiceMonitor and PodMonitor listings were
+attempted and both came back `Forbidden` for this host's identity — **and the first pass read
+that empty output as "there is no ServiceMonitor", which is the `cmd 2>/dev/null | head` trap in
+the bullet list below reached by a different route**: the empty output was an error being
+filtered by a grep. The effect is established by the Prometheus API rather than by the RBAC
+listing, which is the stronger evidence anyway.
+
+**So the severity is one tier lower than reported and the coverage gap is one tier higher.** The
+primary is held at `0` by a real defect and no one is told, because the scrape path and the rule
+path are both missing — which is a Phase 4 item (ServiceMonitor, PrometheusRule, live scrape,
+marked ✅) whose ✅ is true of the chart's rendering and says nothing about the reference
+cluster's Prometheus. That is the same class §8's `make lint` bullet records: **an artefact
+exists, and no tier reads whether it is in force.** Filed as `A3's S480`; the fix belongs to A1
+(`internal/collector`) and the scrape gap to whoever owns the reference cluster's monitoring
+stack, and neither is a slot's to make here.
 
 ### The gotchas themselves
 
