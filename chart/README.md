@@ -60,7 +60,7 @@ with the value it overrides.
 | Auth (R8.8) | off | **on**, `pgsi-api-token` secret | off |
 | `metrics.serviceMonitor` | on | on | **off** |
 | `metrics.podMonitor` | off | off | off |
-| `metrics.prometheusRule` | off | off | off |
+| `metrics.prometheusRule` | **on** (since 2026-12-29) | **on** | **off** |
 | RBAC (R12.3) | namespaced | **`allNamespaces: true`** → ClusterRole | namespaced |
 | Resources | 50m/96Mi → 500m/256Mi | 100m/128Mi → 1 CPU/512Mi | 25m/64Mi → 200m/128Mi |
 | Ingress | off | on (`pgsi.example.com`) | off |
@@ -231,23 +231,23 @@ spec:
 
 kube-prometheus-stack's convention is `{release: <release-name>}`; this cluster's
 release is named `prom-operator`, so the label is `release: prom-operator`. The
-chart's default `additionalLabels: {}` produces a ServiceMonitor carrying only the
-`app.kubernetes.io/*` and `helm.sh/chart` labels — which that Prometheus ignores.
-On the reference cluster, install with:
+shipped profiles carry it as the default in the serviceMonitor and prometheusRule
+`additionalLabels` since 2026-12-29 — before that, `{}` produced a ServiceMonitor
+carrying only the `app.kubernetes.io/*` and `helm.sh/chart` labels, which that
+Prometheus ignores: measured, it existed 37 days outside the cluster's 55 active
+scrape targets, so every `pgsi_*` series went uncollected and no rule ever fired.
+The lab profile keeps `{}` everywhere — no `monitoring.coreos.com` objects render,
+and R13.6's lab install may run where no operator exists. The label is an
+environment value, in values and never in a template; on a cluster whose Prometheus
+release is named differently, override the key with the `--set` below:
 
 ```bash
 helm install pgsi ./chart -n pgsi \
-  --set metrics.serviceMonitor.additionalLabels.release=prom-operator
+  --set metrics.serviceMonitor.additionalLabels.release=<their-release>
 ```
 
-`{}` is the right default and not a bug: it is correct on a cluster with a
-permissive selector, and the correct label is a property of *their* Prometheus
-release name, which the chart cannot know. It is, however, the difference between
-R9.9 passing and failing in the reference environment, which is why it is written
-down here rather than only in a values comment.
-
-The same selector applies to `PrometheusRule` (R9.11) — an alert set with no
-`release: prom-operator` label loads nothing.
+The same selector applies to `PrometheusRule` (R9.11): an alert set without the
+`release: prom-operator` label loads nothing, which is why the rule set below carries it.
 
 ---
 
@@ -350,13 +350,12 @@ a scrape of a running pod, which is what this endpoint is now shaped to answer.
 
 ## Alert rules (R9.11) and runbooks (R14.4)
 
-`templates/prometheusrule.yaml` renders `metrics.prometheusRule.groups` verbatim and
-is off in all three profiles. R9.11's rule set (≥10 rules, a `critical` tier CNPG's
-own `cnpg-default-alerts` lacks, each rule carrying `summary` / `description` /
-`runbook_url`) is authored in `chart/values.yaml` by the Phase 4 Go half; the
-`runbook_url` values resolve to `docs/runbooks/` (R14.4), where the runbooks
-themselves live. Remember the `release: prom-operator` label above — a rule set
-without it loads nothing.
+`templates/prometheusrule.yaml` inlines R9.11's rule set — 16 rules across a
+`critical` tier CNPG's own `cnpg-default-alerts` lacks and a `warning` tier, each
+carrying `summary` / `description` / `runbook_url`, the URLs resolving to
+`docs/runbooks/` (R14.4); `metrics.prometheusRule.groups` appends to that set.
+`enabled: false` in every profile until 2026-12-29 — the rules existed and were never
+loaded; default and production now enable it, carrying the label above, lab stays off.
 
 ---
 
@@ -370,10 +369,11 @@ helm install pgsi ./chart -n pgsi --create-namespace
 helm package chart -d dist/
 helm install pgsi dist/pgsi-0.1.0.tgz -n pgsi --create-namespace
 
-# production profile, on the reference cluster
+# production profile, on the reference cluster — the shipped profiles already
+# carry `release: prom-operator`, so no --set is needed here (see "Making it
+# discoverable" for clusters whose Prometheus release is named differently)
 helm install pgsi ./chart -n pgsi --create-namespace \
-  -f chart/values-production.yaml \
-  --set metrics.serviceMonitor.additionalLabels.release=prom-operator
+  -f chart/values-production.yaml
 ```
 
 `Chart.yaml`'s `version` is the chart version and `appVersion` the binary version

@@ -254,8 +254,10 @@ kustomize:
 	@kubectl kustomize deploy/kustomize --load-restrictor=LoadRestrictionsNone > /dev/null
 
 ## rules-check: promtool check rules on the rendered PrometheusRule (R9.11).
-## The rule set is disabled in all three profiles, so `make render` never renders
-## it — this renders it with the flag that turns it on. promtool cannot parse the
+## The default and production profiles have enabled the rule set since 2026-12-29,
+## so `make render` does render it; the explicit --set below stays so this target
+## checks the rules on every chart revision regardless of what any profile enables.
+## promtool cannot parse the
 ## monitoring.coreos.com/v1 envelope itself (it wants a bare {groups: [...] }
 ## document), so spec.groups is extracted first: same rules, the shape promtool
 ## accepts. Uses $(PROMTOOL) when set, otherwise $(PROMTOOL_IMAGE) via docker.

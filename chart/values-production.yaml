@@ -62,9 +62,10 @@ persistence:
 
 # --- Monitoring on (overrides metrics, same values, kept explicit) -----------
 # R11.6 names "ServiceMonitor on" as part of the production profile, and R9.9 is
-# the requirement that makes it real. Set additionalLabels to whatever your
-# Prometheus selects on; the reference environment needs `release: prom-operator`
-# (chart/README.md "Making it discoverable").
+# the requirement that makes it real. additionalLabels carries the reference
+# environment's selector (`release: prom-operator`, chart/README.md "Making it
+# discoverable") — with `{}` the objects are created and silently ignored; on a
+# cluster whose Prometheus release is named differently, override the key.
 metrics:
   enabled: true
   serviceMonitor:
@@ -72,18 +73,24 @@ metrics:
     path: /metrics
     interval: 60s
     scrapeTimeout: 10s
-    additionalLabels: {}
+    additionalLabels:
+      release: prom-operator
   podMonitor:
+    # Off by design — exactly one of the two monitors scrapes /metrics (R9.9);
+    # the label is set so enabling it later does not re-hit the selector trap.
     enabled: false
     path: /metrics
     interval: 60s
     scrapeTimeout: 10s
-    additionalLabels: {}
-  # R9.6 — the alert set lands in Phase 4; production turns the template on once
-  # the rules exist so the chart contract is exercised in CI now.
+    additionalLabels:
+      release: prom-operator
+  # R9.6 / R9.11 — the 16-rule set inlined in templates/prometheusrule.yaml,
+  # now enabled (since 2026-12-29) so the reference Prometheus loads it;
+  # `groups` appends to the inlined set, it does not replace it.
   prometheusRule:
-    enabled: false
-    additionalLabels: {}
+    enabled: true
+    additionalLabels:
+      release: prom-operator
     groups: []
 
 # --- RBAC (overrides rbac, kept explicit) ------------------------------------
