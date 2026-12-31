@@ -459,10 +459,10 @@ dist-check: web
 # its output is the verdict. The block lives at EOF because the note at the target
 # cites `Makefile:234-236`, and every insertion above a cited line moves it; this is
 # the same rule the `dist-check:` block above states for this file (:450-451).
-## Target's body, quoted so the cite at :241 resolves wherever the file sits.
+## Target's body, quoted to read — and commented out on purpose, not inert by adjacency: make appends a tab-indented line to the recipe above it, which here is `dist-check:` (:448), so uncommented this block made `make lint` run the golden check too and report a stale golden as `Makefile:450: dist-check`.
 ##   render-check: render
-	@test -z "$$(git status --porcelain -- deploy/plain-yaml)" || \
-		{ echo "FAIL: deploy/plain-yaml is stale or untracked — run 'make render' and commit (R11.13)"; exit 1; }
+##	@test -z "$$(git status --porcelain -- deploy/plain-yaml)" || \
+##		{ echo "FAIL: deploy/plain-yaml is stale or untracked — run 'make render' and commit (R11.13)"; exit 1; }
 
 ## web-fixture-note: the reasoning behind the VITE_PGSI_FIXTURE=0 pin at the `web:`
 ## target, kept at the EOF so the insertion moves no cited line above it — the
