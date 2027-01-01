@@ -532,13 +532,28 @@ func DefaultCatalogue() *Catalogue {
 		Unit:   derivedUnits[FamilySystem+".pgbouncer_pools_client_server_ratio"],
 		// The ruling's expression is `pgsi_pgbouncer_pools_cl_waiting /
 		// pgsi_pgbouncer_pools_sv_active`, "the two series the row itself names,
-		// in the order it names them". clamp_min on the denominator is the
-		// cache_hit_ratio precedent below, and for the same reason: a pool with no
-		// active server and no waiting client is otherwise 0/0, which Prometheus
-		// drops instead of answering, where 0/1 answers 0 -- the correct answer,
-		// and the finite one a chart needs. The by clause repeats on both sides
-		// because a vector division matches series by label set, so the two sides
-		// have to carry the same one (io_time below has the same shape).
+		// in the order it names them" (R6.2's ruling, requirements.md), with
+		// clamp_min on the denominator. The clamp does NOT rest on the
+		// cache_hit_ratio precedent: adf5d23 un-clamped that entry because
+		// clamp_min there fabricated a measured-looking 0 out of no traffic --
+		// a zero *rate* numerator means nothing was measured. Both operands here
+		// are gauges, and the asymmetry is what saves the clamp: a zero
+		// cl_waiting is a measured state ("nobody is waiting"), so in the idle
+		// pool (0/0) the clamped 0/1 = 0 answers something true about the side
+		// the metric is named for, where the unclamped NaN gaps every idle
+		// pool's chart line. The one state the clamp distorts is the maximally
+		// saturated one, sv_active = 0 with cl_waiting > 0: unclamped it
+		// answers +Inf (Prometheus v2.55.1's own corpus -- positive/0 is +Inf,
+		// 0/0 is NaN, not the NaN an earlier reading of this ruling claimed),
+		// and clamped it answers the raw waiter count, which understates the
+		// unboundedness. Which wrongness is worse is A3's to rule, not this
+		// comment's to settle; the expression stays as pinned until then, and
+		// R6.2's saturation rendering (min_over_time(cl_waiting[5m]) > 0 below)
+		// is the artefact that covers that state either way -- no alert rule in
+		// prometheusrule.yaml reads this ratio. The by clause repeats on both
+		// sides because a vector division matches series by label set, so the
+		// two sides have to carry the same one (io_time below has the same
+		// shape).
 		Query: "sum by (namespace, cluster, pod, instance_role, database, user) (pgsi_pgbouncer_pools_cl_waiting)" +
 			" / clamp_min(sum by (namespace, cluster, pod, instance_role, database, user) (pgsi_pgbouncer_pools_sv_active), 1)",
 		ResultType:  ResultTypeVector,
