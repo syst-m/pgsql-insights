@@ -40,7 +40,7 @@ image:
   # README's `Image registry (Q6)` section (:120) and IMPLEMENTATION.md §5-D10.
   repository: 10.10.111.134:5000/frankellis/pgsql-insights
   # Empty → Chart.AppVersion. CI sets this to the git SHA tag (R11.16).
-  tag: "v0.1.7"
+  tag: "v0.1.8"
   # Set to pin by digest (sha256:…). When set, pgsi.image renders
   # `repository@digest` and tag is ignored — the only immutable form of an image
   # reference, and therefore the only one pullPolicy: IfNotPresent below can
@@ -49,7 +49,7 @@ image:
   # 2026-11-24, where a fresh :dev push could not be rolled out until the pod
   # spec carried the digest, because the tag it named still resolved to the old
   # cached layer.
-  digest: sha256:5fa722ac6540406fd7e4269b5a01099300dab23d38321bd43010f3b5be2bfd5e
+  digest: sha256:a847a98d81aec047a3f809019b789a82f3472868d7e53587fdb2c11bd34daa4f
   pullPolicy: IfNotPresent
   # R11.4: the amd64 image is ~3.3 MB compressed (distroless + a static Go binary),
   # far under the < 60 MB target. The SPA's gzipped JS is reported separately in CI.

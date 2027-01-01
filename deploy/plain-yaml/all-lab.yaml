@@ -6,10 +6,10 @@ metadata:
   name: pgsi
   namespace: pgsi
   labels:
-    helm.sh/chart: pgsi-0.1.7
+    helm.sh/chart: pgsi-0.1.8
     app.kubernetes.io/name: pgsi
     app.kubernetes.io/instance: pgsi
-    app.kubernetes.io/version: "0.1.7"
+    app.kubernetes.io/version: "0.1.8"
     app.kubernetes.io/part-of: pgsql-insights
 automountServiceAccountToken: true
 ---
@@ -20,10 +20,10 @@ metadata:
   name: pgsi
   namespace: pgsi
   labels:
-    helm.sh/chart: pgsi-0.1.7
+    helm.sh/chart: pgsi-0.1.8
     app.kubernetes.io/name: pgsi
     app.kubernetes.io/instance: pgsi
-    app.kubernetes.io/version: "0.1.7"
+    app.kubernetes.io/version: "0.1.8"
     app.kubernetes.io/part-of: pgsql-insights
 data:
   # R11.8: the ConfigMap layer of the precedence chain (CLI flags > PGSI_* env >
@@ -51,10 +51,10 @@ kind: ClusterRole
 metadata:
   name: pgsi
   labels:
-    helm.sh/chart: pgsi-0.1.7
+    helm.sh/chart: pgsi-0.1.8
     app.kubernetes.io/name: pgsi
     app.kubernetes.io/instance: pgsi
-    app.kubernetes.io/version: "0.1.7"
+    app.kubernetes.io/version: "0.1.8"
     app.kubernetes.io/part-of: pgsql-insights
 rules:
 # --- CNPG clusters and their subresources (R1.2, R11.1) -------------------
@@ -135,10 +135,10 @@ kind: ClusterRoleBinding
 metadata:
   name: pgsi
   labels:
-    helm.sh/chart: pgsi-0.1.7
+    helm.sh/chart: pgsi-0.1.8
     app.kubernetes.io/name: pgsi
     app.kubernetes.io/instance: pgsi
-    app.kubernetes.io/version: "0.1.7"
+    app.kubernetes.io/version: "0.1.8"
     app.kubernetes.io/part-of: pgsql-insights
 roleRef:
   apiGroup: rbac.authorization.k8s.io
@@ -156,10 +156,10 @@ metadata:
   name: pgsi
   namespace: pgsi
   labels:
-    helm.sh/chart: pgsi-0.1.7
+    helm.sh/chart: pgsi-0.1.8
     app.kubernetes.io/name: pgsi
     app.kubernetes.io/instance: pgsi
-    app.kubernetes.io/version: "0.1.7"
+    app.kubernetes.io/version: "0.1.8"
     app.kubernetes.io/part-of: pgsql-insights
 spec:
   type: LoadBalancer
@@ -181,15 +181,15 @@ metadata:
   name: pgsi
   namespace: pgsi
   labels:
-    helm.sh/chart: pgsi-0.1.7
+    helm.sh/chart: pgsi-0.1.8
     app.kubernetes.io/name: pgsi
     app.kubernetes.io/instance: pgsi
-    app.kubernetes.io/version: "0.1.7"
+    app.kubernetes.io/version: "0.1.8"
     app.kubernetes.io/part-of: pgsql-insights
   annotations:
     # R11.8: a ConfigMap change must roll the pod, since Phase 0's binary reads
     # its configuration at start.
-    checksum/config: d371475cd5e7c4980c6f0d69d181401371fc4f5eed4bc528da64457e7ba26255
+    checksum/config: 744fa00f693bf4011f9338e18458564bd389c82664e3e7e269ccd7bfb93777a6
 spec:
   replicas: 1
   revisionHistoryLimit: 3
@@ -205,13 +205,13 @@ spec:
   template:
     metadata:
       labels:
-        helm.sh/chart: pgsi-0.1.7
+        helm.sh/chart: pgsi-0.1.8
         app.kubernetes.io/name: pgsi
         app.kubernetes.io/instance: pgsi
-        app.kubernetes.io/version: "0.1.7"
+        app.kubernetes.io/version: "0.1.8"
         app.kubernetes.io/part-of: pgsql-insights
       annotations:
-        checksum/config: d371475cd5e7c4980c6f0d69d181401371fc4f5eed4bc528da64457e7ba26255
+        checksum/config: 744fa00f693bf4011f9338e18458564bd389c82664e3e7e269ccd7bfb93777a6
     spec:
       serviceAccountName: pgsi
       # R12.7: pod-level securityContext (runAsNonRoot/runAsUser/seccompProfile/fsGroup).
@@ -225,7 +225,7 @@ spec:
       terminationGracePeriodSeconds: 30
       containers:
         - name: pgsi
-          image: "10.10.111.134:5000/frankellis/pgsql-insights@sha256:5fa722ac6540406fd7e4269b5a01099300dab23d38321bd43010f3b5be2bfd5e"
+          image: "10.10.111.134:5000/frankellis/pgsql-insights@sha256:a847a98d81aec047a3f809019b789a82f3472868d7e53587fdb2c11bd34daa4f"
           imagePullPolicy: IfNotPresent
           # R12.7: container-level hardening — readOnlyRootFilesystem,
           # allowPrivilegeEscalation: false, capabilities drop [ALL], seccomp.
@@ -373,10 +373,10 @@ metadata:
   name: pgsi-test-connection
   namespace: pgsi
   labels:
-    helm.sh/chart: pgsi-0.1.7
+    helm.sh/chart: pgsi-0.1.8
     app.kubernetes.io/name: pgsi
     app.kubernetes.io/instance: pgsi
-    app.kubernetes.io/version: "0.1.7"
+    app.kubernetes.io/version: "0.1.8"
     app.kubernetes.io/part-of: pgsql-insights
   annotations:
     "helm.sh/hook": test
