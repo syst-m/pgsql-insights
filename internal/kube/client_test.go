@@ -952,9 +952,31 @@ func TestDirectTransportVerifiesAgainstTheClusterCA(t *testing.T) {
 	srv := newTestTLSServer(t)
 
 	t.Run("an untrusted authority is refused", func(t *testing.T) {
-		c := newDirectClient(t, Config{})
-		if _, _, err := c.GetDirect(context.Background(), srv.URL); err == nil {
+		// A no-CA kubeconfig, not an empty Config. An empty Config means "resolve
+		// the ambient kubeconfig", which makes this subtest's outcome a property of
+		// the machine it runs on: on a dev box ~/.kube/config supplies a pool that
+		// does not sign the test server's leaf, so the call fails for the intended
+		// reason while proving nothing about the transport, and where there is no
+		// kubeconfig at all BuildConfig fails before the assertion is reached. The
+		// pool built here is empty by construction, which is also the case that
+		// matters — an in-cluster client whose CAFile is unreadable.
+		c := newDirectClient(t, Config{Kubeconfig: writeNoCAKubeconfig(t, srv.URL)})
+		_, _, err := c.GetDirect(context.Background(), srv.URL)
+		if err == nil {
 			t.Error("GetDirect against an untrusted server returned no error; the direct transport is not verifying")
+			return
+		}
+		// Why it failed, not only that it did. An empty pool makes Go reject the
+		// chain as signed by an unknown authority, and anything else — a dial error,
+		// a hostname mismatch — would pass the check above while leaving
+		// verification untested, which is a worse test than the one it replaces.
+		// The subtest below is the control: the same server, reachable and
+		// answering "ok", once its authority is in the kubeconfig.
+		var certVerif *tls.CertificateVerificationError
+		var unknownAuth x509.UnknownAuthorityError
+		if !errors.As(err, &certVerif) && !errors.As(err, &unknownAuth) {
+			t.Errorf("GetDirect failed with %v (%T), which is not a certificate-trust error; "+
+				"the refusal must come from verifying the chain, not from failing to reach the server", err, err)
 		}
 	})
 	t.Run("the cluster CA is trusted", func(t *testing.T) {
