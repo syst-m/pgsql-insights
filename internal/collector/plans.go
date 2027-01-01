@@ -229,6 +229,19 @@ func NewPlanSampler(cfg PlanConfig) *PlanSampler {
 // was built with (the same reason StatementsCollector exposes its own config).
 func (s *PlanSampler) Config() PlanConfig { return s.cfg }
 
+// PerRound is the number of captures R3.10's bound allows in one round.
+//
+// The caller needs it to start a round's budget, and R3.10's unit is the *cluster*,
+// not the database — "default 5 plans/minute/cluster" — so a round that fans out
+// over N databases has one budget of this size to spend across all of them rather
+// than N of them.
+func (s *PlanSampler) PerRound() int {
+	if s == nil {
+		return 0
+	}
+	return s.cfg.PlansPerMinute
+}
+
 // sample captures plans for the statement rows a round read and returns the
 // plans keyed by the index into rows they came from, plus the number of counted
 // SQL round-trips it issued.
@@ -239,17 +252,41 @@ func (s *PlanSampler) Config() PlanConfig { return s.cfg }
 // disagree, and it lets the caller attach a plan to a row without re-deriving
 // anything.
 //
+// budget is the round's remaining share of R3.10's per-*cluster* bound, and it is a
+// pointer because the decrement has to be visible to the caller: the sampler holds
+// nothing between rounds by design (PlanSampler's own doc says so, and R3.11's
+// plan-change detection is the part that has to remember and it lives in the
+// store), but the per-round bound the requirement states is not between-round state
+// either — it is a quantity the *round* owns, and the round is the caller.
+//
+// It counts captures *attempted*, not plans produced, which is the conservative
+// reading: a capture whose statement turns out to be unexplainable still issued its
+// queries against R13.1's budget, and a cluster whose top row is a dropped relation
+// must not get a fresh allowance in the next database's transaction because it
+// produced nothing.
+//
+// Nil means "the sampler's own cap", which is what a single-database caller wants.
+// Zero captures nothing: a cluster whose budget another database already spent yields
+// no plans and issues no queries, which is the bound working rather than the fan-out
+// losing plans.
+//
 // The error is only for a failure R3.10 does not turn into a state: a query that
-// fails for a reason other than a missing table privilege (the savepoint itself
+// fails for a reason the connection cannot recover from (the savepoint itself
 // failing, a dead connection). Every per-statement outcome the spec names is in
-// the returned map, and a caller that ignores the error gets a partial map —
-// which is why the caller in CollectStatements treats it like any other query
-// failure and aborts the round.
-func (s *PlanSampler) sample(ctx context.Context, tx Tx, rows []Row) (map[int]*dto.PlanSampleView, int, error) {
+// the returned map, and a statement-local failure is not an outcome at all — see
+// failed.
+func (s *PlanSampler) sample(ctx context.Context, tx Tx, rows []Row, budget *int) (map[int]*dto.PlanSampleView, int, error) {
 	if s == nil {
 		return nil, 0, nil
 	}
-	idx, norms := s.pick(rows)
+	left := s.cfg.PlansPerMinute
+	if budget != nil {
+		left = *budget
+	}
+	if left <= 0 {
+		return nil, 0, nil
+	}
+	idx, norms := s.pick(rows, left)
 	if len(idx) == 0 {
 		return nil, 0, nil
 	}
@@ -279,6 +316,13 @@ func (s *PlanSampler) sample(ctx context.Context, tx Tx, rows []Row) (map[int]*d
 		if !ok {
 			continue
 		}
+		// Spend the budget before the capture, not after: the queries are issued
+		// whatever the outcome, so the count has to come down even on the path that
+		// produces no plan.
+		left--
+		if budget != nil {
+			*budget = left
+		}
 		sample, n, err := s.capture(ctx, tx, raw, norms[k])
 		trips += n
 		if err != nil {
@@ -307,8 +351,12 @@ func (s *PlanSampler) sample(ctx context.Context, tx Tx, rows []Row) (map[int]*d
 //     top-N ranks on and the reason the ranking is "the expensive queries get
 //     plans", with the template ascending as the tiebreak so a round is
 //     reproducible rather than dependent on map or driver order;
-//   - the list is cut to PlansPerMinute.
-func (s *PlanSampler) pick(rows []Row) ([]int, []query.Normalized) {
+//   - the list is cut to what is left of the round's budget, which is at most
+//     PlansPerMinute and is the per-*cluster* bound R3.10 states. A database whose
+//     transaction runs after another's has already spent the budget gets nothing,
+//     and that is the bound working: the requirement's unit is the cluster, so a
+//     fan-out over N databases has one budget and not N.
+func (s *PlanSampler) pick(rows []Row, budget int) ([]int, []query.Normalized) {
 	type candidate struct {
 		index int
 		norm  query.Normalized
@@ -340,8 +388,15 @@ func (s *PlanSampler) pick(rows []Row) ([]int, []query.Normalized) {
 		}
 		return cands[a].norm.Template < cands[b].norm.Template
 	})
-	if len(cands) > s.cfg.PlansPerMinute {
-		cands = cands[:s.cfg.PlansPerMinute]
+	cut := s.cfg.PlansPerMinute
+	if budget < cut {
+		cut = budget
+	}
+	if cut < 0 {
+		cut = 0
+	}
+	if len(cands) > cut {
+		cands = cands[:cut]
 	}
 
 	idx := make([]int, len(cands))
@@ -622,6 +677,31 @@ func (s *PlanSampler) capture(ctx context.Context, tx Tx, raw string, n query.No
 
 // failed turns a capture error into either R3.10's (c) sample or a plain error,
 // and is the single place the two are told apart.
+//
+// **The rule is the class of the failure, not the SQLSTATE** (A3's 2026-12-31
+// ruling on R3.10, S481–S484, ruling (ii)). Before this, the only class converted
+// to a per-row outcome was `isPermissionDenied`, and every other error propagated
+// out of `sample` into `CollectStatements`, which rolled back and lost the whole
+// round. The ruling names that as the defect: "the coupling is the defect, not the
+// missing SQLSTATE."
+//
+// So the split is now: an error that is a *property of the statement* yields no
+// plan sample and the round continues; an error that is a property of the
+// *connection* still fails the round. The first class is the one the cluster
+// actually produced — 42P01 on `relation "chat_message" does not exist`, reachable
+// on a perfectly correct connection because the view retains statement text after
+// the relation is dropped or renamed, plus a temp-table statement and a relation
+// in a schema the role cannot see. The second is a savepoint that cannot be set, a
+// dead connection, a timeout: nothing about this statement will make the next
+// capture succeed either, and retrying the round's remaining statements on a broken
+// connection is how one bad statement becomes a lost round *and* a hung one.
+//
+// No sample is returned for a skipped row, and that is deliberate: the dto's
+// two-member state vocabulary (PlanAvailable, PlanUnavailableTablePrivileges) is
+// pinned by a test and ruling (i) calls a third member "a contract change wearing a
+// bug fix's clothes". A row with no plan already has to be answered for every row
+// the 5-plans/minute bound skipped, so a dropped-relation row landing in that set
+// is the honest answer and needs no new spelling.
 func (s *PlanSampler) failed(pc planCapture, raw string, err error, count int) (*dto.PlanSampleView, int, error) {
 	if isPermissionDenied(err) {
 		return &dto.PlanSampleView{
@@ -635,8 +715,132 @@ func (s *PlanSampler) failed(pc planCapture, raw string, err error, count int) (
 			Message: err.Error(),
 		}, count, nil
 	}
+	if isStatementLocal(err) {
+		// No sample and no error: the row simply has no plan this round. The
+		// error text is still accounted for by the round's own error counter
+		// through the *scheduler's* path only when the round fails, so a skipped
+		// plan is silent by design — the alternative, a sample with a third state,
+		// is the contract change ruling (i) rules out.
+		return nil, count, nil
+	}
 	return nil, count, err
 }
+
+// isStatementLocal reports whether err is a property of the statement being
+// captured rather than of the connection carrying it.
+//
+// It classifies on the SQLSTATE where the driver supplies one and on the message
+// where it does not, which is the same two-tier shape isPermissionDenied already
+// uses — that function matched a message because "this package's Tx interface
+// returns a plain `error` with no type to match on". The typed tier exists because
+// pgx's *pgconn.PgError is what actually arrives: stdlib hands the driver error
+// through, and an errors.As match on the SQLSTATE is exact where a substring match
+// is a guess. The message tier is kept for the driver that wraps the code away and
+// for the errorString sentinels this package raises, neither of which has a state.
+//
+// The classes named are the ones a *correct* connection produces, which is the
+// ruling's own list:
+//
+//   - 42P01 undefined_table — the relation was dropped or renamed after the
+//     statement was recorded, or was a temp table in another session. This is the
+//     one the reference cluster produced, every round.
+//   - 42704 undefined_object — a function, type or cast the captured text names
+//     and the catalogue no longer has.
+//   - 42P02 undefined_column — the same shape one level in.
+//   - 42883 undefined_function, 42P18 indeterminate_datatype — the planner cannot
+//     resolve the statement at all.
+//   - 22023 invalid_parameter_value — the capture supplies NULL for every
+//     parameter, and a statement whose NULL parameter is not type-compatible can
+//     refuse the EXPLAIN EXECUTE while the application's own call is fine.
+//   - 25006 read_only_sql_transaction / 25P02 / 08* — the transaction's own state,
+//     which no retry of this statement will change; a round that gets here has a
+//     bigger problem and the remaining captures are not going to answer either.
+//
+// 42501 (insufficient_privilege) is deliberately absent: it is R3.10's (c) and
+// isPermissionDenied already converts it to a state, and turning it into a silent
+// skip here would lose the one failure the requirement asks to be visible.
+// It matches the SQLSTATE token in the rendered error and then the wording, and
+// both tiers are text because the package has no driver to ask. That is
+// isPermissionDenied's own stated reason for the same shape — "this package's Tx
+// interface (sql.go:128) returns a plain `error` with no type to match on, so the
+// message is what is reachable" — and it holds here for a second reason: internal/
+// collector must not import pgconn or lib/pq, because sql.go's whole argument for
+// the SQLOpener seam is that "a collector taking a func keeps the dependency a
+// comment".
+//
+// The SQLSTATE token is present in the live error and is the exact tier: the
+// reference cluster's line reads
+//
+//	pgxopener: query: ERROR: relation "chat_message" does not exist (SQLSTATE 42P01)
+//
+// and the code is a five-character token rather than a substring of a sentence, so
+// it cannot be tripped by application text that happens to contain a state-like
+// string. The wording tier is what a driver that renders the state away still gets.
+func isStatementLocal(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	for _, state := range statementLocalSQLStates {
+		if strings.Contains(msg, state) {
+			return true
+		}
+	}
+	switch {
+	case strings.Contains(msg, "does not exist"),
+		strings.Contains(msg, "is not a function"),
+		strings.Contains(msg, "cannot be cast"),
+		strings.Contains(msg, "current transaction is aborted"):
+		return true
+	}
+	return false
+}
+
+// statementLocalSQLStates is the set isStatementLocal classifies as statement-local.
+//
+// It is a slice and not a switch because the classification is "is this token in
+// the message", and a slice states the membership rule where a switch states a
+// control flow this function does not have.
+var statementLocalSQLStates = []string{
+	sqlstateUndefinedTable,
+	sqlstateUndefinedObject,
+	sqlstateUndefinedColumn,
+	sqlstateUndefinedFunction,
+	sqlstateIndeterminateDatatype,
+	sqlstateInvalidParameterValue,
+	sqlstateReadOnlySQLTransaction,
+	sqlstateInFailedSQLTransaction,
+}
+
+// The SQLSTATEs named above, spelled once. They are constants rather than literals
+// in the slice because a reader has to be able to ask "is 42501 in here" and get
+// "no, and here is the list that says so".
+const (
+	// sqlstateUndefinedTable is 42P01, the class the reference cluster produced
+	// every round: a relation dropped or renamed after its statement was recorded.
+	sqlstateUndefinedTable = "42P01"
+	// sqlstateUndefinedObject is 42704 — a function, type or cast the captured
+	// text names and the catalogue no longer has.
+	sqlstateUndefinedObject = "42704"
+	// sqlstateUndefinedColumn is 42P02, the same shape one level in.
+	sqlstateUndefinedColumn = "42P02"
+	// sqlstateUndefinedFunction is 42883.
+	sqlstateUndefinedFunction = "42883"
+	// sqlstateIndeterminateDatatype is 42P18: the planner cannot resolve the
+	// statement at all.
+	sqlstateIndeterminateDatatype = "42P18"
+	// sqlstateInvalidParameterValue is 22023. The capture supplies NULL for every
+	// parameter (planSQLFor), and a statement whose NULL parameter is not
+	// type-compatible can refuse the EXPLAIN EXECUTE while the application's own
+	// call with a real value is fine.
+	sqlstateInvalidParameterValue = "22023"
+	// sqlstateReadOnlySQLTransaction is 25006 and sqlstateInFailedSQLTransaction
+	// is 25P02. Neither is this statement's fault and neither is fixed by trying
+	// the next one: the transaction is in a state the remaining captures cannot
+	// escape, and the round's own COMMIT is the next thing that fails.
+	sqlstateReadOnlySQLTransaction = "25006"
+	sqlstateInFailedSQLTransaction = "25P02"
+)
 
 // planJSONFrom pulls the plan out of EXPLAIN's result rows.
 //

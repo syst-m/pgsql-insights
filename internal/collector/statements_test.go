@@ -11,12 +11,12 @@ package collector
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/syst-m/pgsql-insights/internal/api/dto"
 	"github.com/syst-m/pgsql-insights/internal/collector/pgversion"
 	"github.com/syst-m/pgsql-insights/internal/query"
 )
@@ -37,6 +37,20 @@ var _ Collector = (*StatementsCollector)(nil)
 // and assert the FROM follows it — which is also what makes
 // TestStatementsQueriesAreSchemaQualified worth reading.
 const stmtSchema = "extensions"
+
+// stmtDB is the database the fixtures' rows belong to, and it is the name the
+// per-database dbid filter (R3.10's ruling (iii)) is scoped to.
+//
+// It matches the `datname` the row builders below set, so a fixture's rows and its
+// WHERE agree. The dbid filter is the other half of the fan-out: without it a
+// round opened on one database returns the whole cluster's rows, which is the
+// defect TestStatementsRoundFansOutPerDatabase is about.
+const stmtDB = "app"
+
+// stmtCfg is the SQLConfig the fixtures build their specs from. The database is
+// the one field of it the statements collector's spec depends on, so the helper
+// exists rather than every call site spelling SQLConfig{Database: stmtDB}.
+func stmtCfg() SQLConfig { return SQLConfig{Database: stmtDB} }
 
 // stmtTarget is a SQL target at an explicit major.
 //
@@ -60,9 +74,16 @@ func stmtTarget(major int) Target {
 // projections() the round itself runs. The fixture needs it to key the fake
 // transaction's rows by query text, which is the only way the fake can answer the
 // right query with the right rows.
+//
+// The cfg is an argument because the projection is no longer a function of the view
+// alone: specFor builds a `dbid` filter from cfg.Database (R3.10's ruling (iii)),
+// so a fixture that built its queries for one database and served them to a round
+// opened on another got an empty answer — the fake keys on query text, and the
+// mismatch is silent. Every fixture passes stmtCfg() and every collector it builds
+// is given the same database, so the two halves of a fixture agree.
 func stmtProjections(t *testing.T, tgt Target) []viewProjection {
 	t.Helper()
-	pps, err := NewStatementsCollector(nil, SQLConfig{}).projections(tgt, stmtSchema)
+	pps, err := NewStatementsCollector(nil, stmtCfg()).projections(tgt, stmtCfg(), stmtSchema)
 	if err != nil {
 		t.Fatalf("projections(PG%d): %v", tgt.PGMajor, err)
 	}
@@ -79,7 +100,7 @@ func stmtProjections(t *testing.T, tgt Target) []viewProjection {
 // full projection result, and uninteresting, so no test accidentally depends on it.
 func stmtRow(t *testing.T, tgt Target, over map[string]string) Row {
 	t.Helper()
-	spec := NewStatementsCollector(nil, SQLConfig{}).specFor(pgversion.ViewStatStatements, stmtSchema)
+	spec := NewStatementsCollector(nil, SQLConfig{}).specFor(pgversion.ViewStatStatements, stmtCfg(), stmtSchema)
 	p, ok := Project(pgversion.ViewStatStatements, tgt.PGMajor, spec)
 	if !ok {
 		t.Fatalf("PG%d: no projection for pg_stat_statements", tgt.PGMajor)
@@ -116,7 +137,7 @@ func stmtRow(t *testing.T, tgt Target, over map[string]string) Row {
 // is nothing to leave out: the builder takes the two values plus the datname Extra.
 func stmtInfoRow(t *testing.T, tgt Target, datname, statsReset string) Row {
 	t.Helper()
-	spec := NewStatementsCollector(nil, SQLConfig{}).specFor(pgversion.ViewStatStatementsInfo, stmtSchema)
+	spec := NewStatementsCollector(nil, SQLConfig{}).specFor(pgversion.ViewStatStatementsInfo, stmtCfg(), stmtSchema)
 	p, ok := Project(pgversion.ViewStatStatementsInfo, tgt.PGMajor, spec)
 	if !ok {
 		t.Fatalf("PG%d: no projection for pg_stat_statements_info", tgt.PGMajor)
@@ -142,8 +163,17 @@ func stmtInfoRow(t *testing.T, tgt Target, datname, statsReset string) Row {
 // questions and every interesting case is a disagreement between them: a database
 // with an epoch and no statements, a statement row whose database has no info row,
 // two databases in one round.
+//
+// cfg.Database has to be stmtDB for the served rows to be the rows the round asks
+// for, because specFor's dbid filter is built from it. A cfg with a different
+// database produces a different query text, the fake keys on query text, and the
+// round reads nothing — silently, which is the failure mode this comment exists to
+// name.
 func stmtFixtureWith(t *testing.T, tgt Target, cfg SQLConfig, stmts, info []Row) (*StatementsCollector, *fakeOpener, *fakeTx) {
 	t.Helper()
+	if cfg.Database != stmtDB {
+		t.Fatalf("stmtFixtureWith got cfg.Database %q, want %q: the fixture's rows and its dbid filter have to name the same database", cfg.Database, stmtDB)
+	}
 	tx := &fakeTx{rows: map[string][]Row{}}
 	for _, pv := range stmtProjections(t, tgt) {
 		switch pv.view {
@@ -160,7 +190,15 @@ func stmtFixtureWith(t *testing.T, tgt Target, cfg SQLConfig, stmts, info []Row)
 // stmtFixture is the common case: the fixed clock and one database's worth of rows.
 func stmtFixture(t *testing.T, tgt Target, stmts, info []Row) (*StatementsCollector, *fakeOpener, *fakeTx) {
 	t.Helper()
-	return stmtFixtureWith(t, tgt, SQLConfig{Now: func() time.Time { return fixedClock }}, stmts, info)
+	return stmtFixtureWith(t, tgt, stmtClockCfg(), stmts, info)
+}
+
+// stmtClockCfg is the fixture's SQLConfig: the fixture's database and the fixed
+// clock, and nothing else. It exists because the fixture's default is now two
+// values rather than one and a caller that spells SQLConfig{Now: …} silently drops
+// the database half.
+func stmtClockCfg() SQLConfig {
+	return SQLConfig{Database: stmtDB, Now: func() time.Time { return fixedClock }}
 }
 
 // collectStatements is the typed entry point with the error already checked.
@@ -324,14 +362,17 @@ func TestStatementsOneTransactionPerRound(t *testing.T) {
 	if opener.calls != 1 {
 		t.Errorf("Begin called %d times, want 1 (R2.7: one transaction per view group, and this collector has one group)", opener.calls)
 	}
-	if len(tx.queries) != 3 {
-		t.Errorf("%d queries issued, want 3 (the extension-schema resolution plus one per view in the group)", len(tx.queries))
+	// +1 against the two views: the pg_database enumeration the fan-out reads in
+	// this same transaction (R3.10's ruling (iii)). One query, no extra
+	// connection -- the configured database's transaction is already open.
+	if len(tx.queries) != 4 {
+		t.Errorf("%d queries issued, want 4 (the extension-schema resolution, one per view in the group, and the pg_database enumeration)", len(tx.queries))
 	}
 	if tx.queries[0] != extensionSchemaQuery {
 		t.Errorf("first query issued was %q, want the extension-schema resolution: R2.5's resolved schema has to be known before the FROM that uses it is written", tx.queries[0])
 	}
-	if res.RoundTrips != 3 {
-		t.Errorf("Result.RoundTrips = %d, want 3", res.RoundTrips)
+	if res.RoundTrips != 4 {
+		t.Errorf("Result.RoundTrips = %d, want 4 (resolution + 2 views + the pg_database enumeration)", res.RoundTrips)
 	}
 	if tx.commits != 1 || tx.rollbacks != 0 {
 		t.Errorf("commits=%d rollbacks=%d, want 1/0", tx.commits, tx.rollbacks)
@@ -381,7 +422,7 @@ func TestStatementsQueryErrorRollsBackAndReportsRoundTrips(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tx := &fakeTx{rows: map[string][]Row{}, failOn: queries[tc.view]}
 			opener := &fakeOpener{tx: tx}
-			c := NewStatementsCollector(opener, SQLConfig{Now: func() time.Time { return fixedClock }})
+			c := NewStatementsCollector(opener, stmtClockCfg())
 
 			snaps, res, err := c.CollectStatements(context.Background(), tgt)
 			if err == nil {
@@ -412,14 +453,14 @@ func TestStatementsCommitErrorRollsBack(t *testing.T) {
 		tx.rows[pv.Query] = nil
 	}
 	opener := &fakeOpener{tx: tx}
-	c := NewStatementsCollector(opener, SQLConfig{Now: func() time.Time { return fixedClock }})
+	c := NewStatementsCollector(opener, stmtClockCfg())
 
 	_, res, err := c.CollectStatements(context.Background(), tgt)
 	if err == nil {
 		t.Fatal("want error, got nil")
 	}
-	if res.RoundTrips != 3 {
-		t.Errorf("RoundTrips = %d, want 3 (the resolution and both views were issued before the commit failed)", res.RoundTrips)
+	if res.RoundTrips != 4 {
+		t.Errorf("RoundTrips = %d, want 4 (the resolution, both views and the pg_database enumeration were issued before the commit failed)", res.RoundTrips)
 	}
 	if tx.rollbacks != 1 {
 		t.Errorf("rollbacks = %d, want 1 (Rollback after a failed Commit)", tx.rollbacks)
@@ -438,7 +479,7 @@ func (e errString) Error() string { return string(e) }
 func TestStatementsBeginErrorIssuesNothing(t *testing.T) {
 	tgt := stmtTarget(16)
 	opener := &fakeOpener{beginErr: errString("fake: begin failed")}
-	c := NewStatementsCollector(opener, SQLConfig{Now: func() time.Time { return fixedClock }})
+	c := NewStatementsCollector(opener, stmtClockCfg())
 
 	snaps, res, err := c.CollectStatements(context.Background(), tgt)
 	if err == nil {
@@ -706,8 +747,8 @@ func TestStatementsEmptyDatabaseStillMakesASnapshot(t *testing.T) {
 	if len(res.Samples) != 0 {
 		t.Errorf("got %d samples from an empty database, want 0 (the info view's own columns are not R9.5 members)", len(res.Samples))
 	}
-	if res.RoundTrips != 3 {
-		t.Errorf("RoundTrips = %d, want 3 (the round ran; only its export is empty)", res.RoundTrips)
+	if res.RoundTrips != 4 {
+		t.Errorf("RoundTrips = %d, want 4 (the round ran; only its export is empty)", res.RoundTrips)
 	}
 }
 
@@ -1040,8 +1081,8 @@ func TestStatementsTopNZeroDisablesTheFamilyNotTheRound(t *testing.T) {
 	if len(res.Samples) != 0 {
 		t.Errorf("got %d samples with N=0, want 0", len(res.Samples))
 	}
-	if res.RoundTrips != 3 {
-		t.Errorf("RoundTrips = %d, want 3 (the round ran; only its export is disabled)", res.RoundTrips)
+	if res.RoundTrips != 4 {
+		t.Errorf("RoundTrips = %d, want 4 (the round ran; only its export is disabled)", res.RoundTrips)
 	}
 	snaps, _, err := col.CollectStatements(context.Background(), tgt)
 	if err != nil {
@@ -1200,12 +1241,19 @@ func TestStatementsQueryIDLabelIsOmittedWhenUnset(t *testing.T) {
 // is on the view with a `query` column and only there. This pins the second: a
 // configured role is added in front of the text filter, parenthesised, and the
 // info view (which has no `query` column to filter) never gets it.
+// stmtScopedWhere is the whole expected WHERE for one database, spelled out here
+// once rather than recomputed from the implementation. It is a literal because the
+// point of the test is to notice when either half of it moves.
+func stmtScopedWhere() string {
+	return statementsWhere(stmtSchema) + " AND " + statStatementsScope
+}
+
 func TestStatementsExcludeRoleIsTheBelt(t *testing.T) {
 	t.Run("no role configured leaves the const alone", func(t *testing.T) {
 		c := NewStatementsCollector(nil, SQLConfig{})
-		spec := c.specFor(pgversion.ViewStatStatements, stmtSchema)
-		if spec.Where != statementsWhere(stmtSchema) {
-			t.Errorf("spec.Where changed without a role being set:\n got %q\nwant %q", spec.Where, statementsWhere(stmtSchema))
+		spec := c.specFor(pgversion.ViewStatStatements, stmtCfg(), stmtSchema)
+		if spec.Where != stmtScopedWhere() {
+			t.Errorf("spec.Where changed without a role being set:\n got %q\nwant %q", spec.Where, stmtScopedWhere())
 		}
 		if spec.Schema != stmtSchema {
 			t.Errorf("spec.Schema = %q, want the resolved %q (S471)", spec.Schema, stmtSchema)
@@ -1218,8 +1266,8 @@ func TestStatementsExcludeRoleIsTheBelt(t *testing.T) {
 
 	t.Run("a configured role is added in front of the parenthesised text filter", func(t *testing.T) {
 		c := NewStatementsCollector(nil, SQLConfig{}).WithExcludeRole("appuser")
-		want := "pg_catalog.pg_get_userbyid(userid) <> 'appuser' AND (" + statementsWhere(stmtSchema) + ")"
-		if got := c.specFor(pgversion.ViewStatStatements, stmtSchema).Where; got != want {
+		want := "pg_catalog.pg_get_userbyid(userid) <> 'appuser' AND (" + stmtScopedWhere() + ")"
+		if got := c.specFor(pgversion.ViewStatStatements, stmtCfg(), stmtSchema).Where; got != want {
 			t.Errorf("role filter:\n got %q\nwant %q", got, want)
 		}
 	})
@@ -1229,7 +1277,7 @@ func TestStatementsExcludeRoleIsTheBelt(t *testing.T) {
 	// the projection builder just assembled.
 	t.Run("the role value is quoted, not interpolated", func(t *testing.T) {
 		c := NewStatementsCollector(nil, SQLConfig{}).WithExcludeRole("o'brien")
-		got := c.specFor(pgversion.ViewStatStatements, stmtSchema).Where
+		got := c.specFor(pgversion.ViewStatStatements, stmtCfg(), stmtSchema).Where
 		if !strings.Contains(got, "<> 'o''brien'") {
 			t.Errorf("role name not SQL-quoted:\n%s", got)
 		}
@@ -1240,115 +1288,810 @@ func TestStatementsExcludeRoleIsTheBelt(t *testing.T) {
 	// TestStatementsQueriesAreSchemaQualified refuses a `query` filter on it.
 	t.Run("the info view never carries the role filter", func(t *testing.T) {
 		c := NewStatementsCollector(nil, SQLConfig{}).WithExcludeRole("appuser")
-		if got := c.specFor(pgversion.ViewStatStatementsInfo, stmtSchema).Where; got != "" {
+		if got := c.specFor(pgversion.ViewStatStatementsInfo, stmtCfg(), stmtSchema).Where; got != "" {
 			t.Errorf("pg_stat_statements_info carries a WHERE (%q); the view has no query column to filter", got)
 		}
 	})
 }
 
 // ---------------------------------------------------------------------------
-// The SnapshotSink seam (A3's S462's wiring): the round's typed rows reach the
-// store through Collect when a sink is attached, the whole fan-out in one call,
-// and a sink failure fails the round the way R2.2 says a failed round must.
+// R3.10's ruling (iii) and R3.2's S484: the per-database fan-out and the `dbid`
+// filter that makes it a split rather than a duplication.
+//
+// These tests are the regression suite for the defect the reference cluster was
+// live with. The statement collector opened one connection, on the configured
+// database, and read pg_stat_statements — which tracks statistics across *all*
+// databases of the server, verbatim on all six majors' documentation pages, while
+// the view objects are per-database. Three consequences, and each one has a test:
+//
+//   - a row whose dbid named another database was EXPLAINed on a connection that
+//     could not resolve it, which raises 42P01 and loses the whole round
+//     (TestStatementsRoundDoesNotExplainACrossDatabaseRow);
+//   - every row reported the *connection's* database as its `datname`, so R3.2's
+//     Database column and R9.4's per-(cluster, db, user) identity were wrong on
+//     every cross-database row — all 30 API rows on the reference cluster read
+//     `postgres` (TestStatementsFanOutSplitsTheClusterNotCopiesIt);
+//   - and the fan-out *without* the filter would have made it worse, not better: N
+//     transactions each returning the whole cluster's rows, each labelled with its
+//     own connection's database.
+//
+// A fourth test covers ruling (ii): a 42P01 that reaches the sampler anyway — a
+// relation dropped on a *correct* connection — costs the row its plan and not the
+// round (TestStatementsStatementLocalExplainErrorCostsThePlanNotTheRound).
+//
+// **The fixture models the server, not the query text, and that is the whole reason
+// these tests are worth having.** An earlier version of this block keyed the fake on
+// the query string, which made every test here pass with the dbid filter removed:
+// two databases issued the same text, so the second registration overwrote the
+// first and both transactions read one database's rows — a duplication no
+// query-keyed fake can show. stmtServer holds one row set per database and answers
+// a pg_stat_statements query with the rows *its WHERE* selects: the connection's
+// own when the query is scoped, and the whole cluster when it is not. That is what
+// the extension does, and it is why removing the filter fails these tests.
 // ---------------------------------------------------------------------------
 
-// recordingSink is a SnapshotSink that records every hand-off it receives.
-type recordingSink struct {
-	calls int
-	got   []Snapshot
-	err   error
+// stmtServer is the fixture's model of one server: every connectable database's
+// pg_stat_statements rows in one place, one info row per database, and the
+// pg_database enumeration the round reads to learn which databases exist.
+type stmtServer struct {
+	// order names the databases, in the order the fan-out should reach them.
+	order []string
+	// rows holds each database's pg_stat_statements rows.
+	rows map[string][]Row
+	// info holds each database's pg_stat_statements_info row.
+	info map[string]Row
+	// enum is the pg_database enumeration's answer.
+	enum []Row
+	// plans answers every EXPLAIN whose text contains one of these with a valid
+	// plan. A substring match rather than an exact key, because the sampler
+	// assembles the EXPLAIN text from the row's raw SQL and its parameter count —
+	// a normalised literal takes the PREPARE path, so the EXPLAIN names the
+	// prepared statement and not the table.
+	plans []string
 }
 
-func (r *recordingSink) PutSnapshots(ctx context.Context, snaps []Snapshot) error {
-	r.calls++
-	r.got = append(r.got, snaps...)
-	return r.err
+func (s *stmtServer) add(db string, stmts []Row, info Row) {
+	s.order = append(s.order, db)
+	s.rows[db] = stmts
+	if info != nil {
+		s.info[db] = info
+	}
 }
 
-// TestStatementsSnapshotSinkReceivesTheWholeRound pins the hand-off: one Collect
-// call, one PutSnapshots call, every database's snapshot in it.
+func (s *stmtServer) planFor(sub string) { s.plans = append(s.plans, sub) }
+
+// stmtServerTx is one connection's transaction against stmtServer.
 //
-// The whole-round shape is the point rather than an implementation detail:
-// R5.4's collapse counts distinct databases within one batch (A3's S460), so a
-// per-snapshot hand-off would hand the store a batch of one database every time
-// and the 500-database collapse could never fire.
-func TestStatementsSnapshotSinkReceivesTheWholeRound(t *testing.T) {
-	tgt := stmtTarget(16)
-	rows := []Row{
-		stmtRow(t, tgt, map[string]string{"datname": "app", "queryid": "1", "query": "SELECT 1"}),
-		stmtRow(t, tgt, map[string]string{"datname": "analytics", "queryid": "2", "query": "SELECT 2"}),
-	}
-	info := []Row{
-		stmtInfoRow(t, tgt, "app", "2026-11-01 00:00:00+00"),
-		stmtInfoRow(t, tgt, "analytics", "2026-11-01 00:00:00+00"),
-	}
-	c, _, _ := stmtFixture(t, tgt, rows, info)
-	sink := &recordingSink{}
-	c.WithSnapshotSink(sink)
+// It knows the database it opened on, which is what lets it answer the two queries
+// that cannot be answered from the query text alone: pg_stat_statements_info is a
+// per-database view, so a connection in D reads D's row, and an unscoped
+// pg_stat_statements read returns the whole cluster.
+type stmtServerTx struct {
+	srv     *stmtServer
+	db      string
+	failSub []struct{ sub, msg string }
+	queries []string
+	commits int
+	rolls   int
+}
 
-	res, err := c.Collect(context.Background(), tgt)
+// failOn makes every query whose text contains sub fail with msg, which is how a
+// test arms one connection to raise 42P01 for a relation it cannot resolve.
+func (f *stmtServerTx) failOn(sub, msg string) {
+	f.failSub = append(f.failSub, struct{ sub, msg string }{sub, msg})
+}
+
+func (f *stmtServerTx) Query(_ context.Context, query string) ([]Row, error) {
+	f.queries = append(f.queries, query)
+	for _, fs := range f.failSub {
+		if strings.Contains(query, fs.sub) {
+			return nil, errString(fs.msg)
+		}
+	}
+	switch {
+	case query == extensionSchemaQuery:
+		return []Row{{"nspname": stmtSchema}}, nil
+
+	// The two extension views are matched *before* the enumeration, and the order is
+	// load-bearing rather than tidiness: R3.10's scope clause is a subquery against
+	// `pg_catalog.pg_database`, so the pg_stat_statements read contains the very
+	// string the enumeration is recognised by. Matching the enumeration first answered
+	// the statements query with the database list, which reads as "the collector got
+	// no rows" rather than as the fixture bug it is.
+	case strings.Contains(query, stmtSchema+"."+string(pgversion.ViewStatStatementsInfo)):
+		// The info view is per-database: a connection reads the one for the
+		// database it is in. No query text says which, and that is exactly why the
+		// fan-out needs a transaction per database and not one query per group.
+		return []Row{f.srv.info[f.db]}, nil
+
+	case strings.Contains(query, stmtSchema+"."+PGStatStatements):
+		// The scope clause is the difference between the two answers, and reading it
+		// off the query is the honest way for a fake to model a WHERE.
+		//
+		// The clause does not name a database — it names `current_database()`, because
+		// the connection's database *is* the scope — so the discriminator is whether
+		// the read was scoped at all, and the rows it gets are this connection's.
+		if strings.Contains(query, stmtScopeClause) {
+			return f.srv.rows[f.db], nil
+		}
+		// Unscoped: the whole cluster, which is what the pre-fix read returned and
+		// what a fan-out without the dbid filter would return N times over.
+		var out []Row
+		for _, db := range f.srv.order {
+			out = append(out, f.srv.rows[db]...)
+		}
+		return out, nil
+
+	case strings.Contains(query, "FROM pg_catalog.pg_database "):
+		return f.srv.enum, nil
+	}
+	for _, sub := range f.srv.plans {
+		if strings.Contains(query, sub) {
+			return []Row{{planJSONColumn: `[{"Plan": {"Node Type": "Index Scan", "Relation Name": "orders"}}]`}}, nil
+		}
+	}
+	return nil, nil
+}
+
+func (f *stmtServerTx) Commit() error   { f.commits++; return nil }
+func (f *stmtServerTx) Rollback() error { f.rolls++; return nil }
+
+// issued returns the queries this transaction ran.
+func (f *stmtServerTx) issued() []string { return append([]string(nil), f.queries...) }
+
+// stmtServerOpener hands out one transaction per Begin, each bound to the database
+// the SQLConfig named. The database is the axis the fan-out is on, so a fake that
+// could not tell two connections apart could not test it.
+type stmtServerOpener struct {
+	srv   *stmtServer
+	calls int
+	dbs   []string
+	// txs retains every transaction it handed out, in Begin order, so a test can
+	// count what each *connection* issued. The per-cluster plan budget is only
+	// observable that way: the plans themselves are attached to rows, and a row with
+	// no plan is indistinguishable from a row whose capture was never attempted.
+	txs []*stmtServerTx
+}
+
+func (o *stmtServerOpener) Begin(_ context.Context, _ Target, cfg SQLConfig) (Tx, error) {
+	o.calls++
+	db := cfg.Database
+	if db == "" {
+		db = DefaultDatabase
+	}
+	o.dbs = append(o.dbs, db)
+	tx := &stmtServerTx{srv: o.srv, db: db}
+	o.txs = append(o.txs, tx)
+	return tx, nil
+}
+
+// stmtSingleOpener is the one-connection opener the two sampler tests use: they are
+// about what the sampler does inside one database's round, not about which database
+// the round opened, and a server with one database in it needs no fan-out axis.
+type stmtSingleOpener struct{ tx *stmtServerTx }
+
+func (o *stmtSingleOpener) Begin(context.Context, Target, SQLConfig) (Tx, error) {
+	return o.tx, nil
+}
+
+// stmtInfoAt builds one database's info row.
+func stmtInfoAt(t *testing.T, tgt Target, db, statsReset string) Row {
+	t.Helper()
+	return stmtInfoRow(t, tgt, db, statsReset)
+}
+
+// stmtEnumerationQuery is the pg_database projection the collector's enumeration
+// runs, built the way the collector builds it so the fake can recognise it.
+func stmtEnumerationQuery(t *testing.T, tgt Target) string {
+	t.Helper()
+	p, ok := Project(pgversion.ViewDatabase, tgt.PGMajor, viewSpecs[pgversion.ViewDatabase])
+	if !ok {
+		t.Fatalf("PG%d: no projection for pg_database", tgt.PGMajor)
+	}
+	if err := ValidateProjection(p); err != nil {
+		t.Fatalf("pg_database projection: %v", err)
+	}
+	return p.Query
+}
+
+// stmtDatabaseRow builds one pg_database row for that enumeration.
+//
+// probedDatabases reads `datname` and, when present, `datallowconn`; both are named
+// here rather than defaulted so a test that wants a database it cannot connect to
+// has somewhere to say so.
+func stmtDatabaseRow(datname string, allowConn bool) Row {
+	row := Row{"datname": datname, "datallowconn": "t"}
+	if !allowConn {
+		row["datallowconn"] = "f"
+	}
+	return row
+}
+
+// stmtScopeClause is the dbid scope clause, spelled out here so the fixture and
+// the pin test both read it off the query rather than recomputing it from the
+// implementation.
+//
+// It names `current_database()` and not a database name, and that is the property
+// under test: the fan-out opens a connection to the database it is reading, so the
+// scope and the `datname` Extra have to be one answer.
+const stmtScopeClause = statStatementsScope
+
+// TestStatementsDbidFilterPinsThePerDatabaseRead pins the filter itself, on the
+// query text rather than on a round.
+//
+// What it pins is the *shape* of the scope, and the reason it is a shape and not a
+// per-database string is the finding behind it: the clause cannot name a database,
+// because `pg_database_oid` is not a SQL-callable function on any major and the
+// connection's database is the scope anyway. Two databases therefore issue one
+// query text and differ only in which connection runs it — which is why the
+// per-database split is asserted in the round test below rather than here.
+//
+// Three assertions, one per way this can go wrong: the clause is on the statements
+// view, it scopes on the connection's database rather than on a literal, and it is
+// absent from pg_stat_statements_info, which has no `dbid` column and would make
+// the query invalid SQL rather than a narrower read.
+func TestStatementsDbidFilterPinsThePerDatabaseRead(t *testing.T) {
+	tgt := stmtTarget(16)
+	cfg := stmtCfg()
+	pps, err := NewStatementsCollector(nil, cfg).projections(tgt, cfg, stmtSchema)
 	if err != nil {
-		t.Fatalf("Collect: %v", err)
+		t.Fatalf("projections: %v", err)
 	}
-	if sink.calls != 1 {
-		t.Fatalf("PutSnapshots called %d times, want 1 (the whole round is one batch)", sink.calls)
+
+	var stmts, info string
+	for _, pv := range pps {
+		switch pv.view {
+		case pgversion.ViewStatStatements:
+			stmts = pv.Query
+		case pgversion.ViewStatStatementsInfo:
+			info = pv.Query
+		}
 	}
-	if len(sink.got) != 2 {
-		t.Fatalf("sink received %d snapshots, want 2 (one per database)", len(sink.got))
+	if stmts == "" || info == "" {
+		t.Fatalf("got a pg_stat_statements projection = %q and an info one = %q; both are needed", stmts, info)
 	}
-	names := map[string]bool{}
-	for _, s := range sink.got {
-		names[s.Source.Datname] = true
+
+	if !strings.Contains(stmts, stmtScopeClause) {
+		t.Errorf("the pg_stat_statements read is unscoped:\n%s\nWithout the scope clause N transactions each return the whole cluster's rows, every one labelled with its own connection's database.", stmts)
 	}
-	if !names["app"] || !names["analytics"] {
-		t.Errorf("sink received datnames %v, want app and analytics", names)
+	if !strings.Contains(stmts, "pg_catalog.current_database()") {
+		t.Errorf("the scope clause does not name the connection's database:\n%s\nA literal would make the filter and the `datname` Extra two answers that have to agree, and R3.2's S484 is what happens when they do not.", stmts)
 	}
-	// The metrics plane still renders: the sink hand-off does not replace the
-	// samples, it accompanies them.
-	if len(res.Samples) == 0 {
-		t.Errorf("Collect returned no samples with a sink attached, want the R9.5 family")
+	if strings.Contains(info, "dbid") || strings.Contains(info, "pg_database") {
+		t.Errorf("pg_stat_statements_info carries a dbid filter; the view has no dbid column:\n%s", info)
 	}
 }
 
-// TestStatementsSnapshotSinkFailureFailsTheRound pins the error path: a store
-// that cannot take the round's rows makes the round fail, so the scheduler's
-// R2.2 rule (a failed round does not publish) keeps the last-good sample set
-// and the store's rows and /metrics cannot drift apart.
-func TestStatementsSnapshotSinkFailureFailsTheRound(t *testing.T) {
+// TestStatementsFanOutSplitsTheClusterNotCopiesIt is the shape the ruling asked
+// for: one transaction per connectable database, one snapshot per database, and
+// every row in a snapshot belonging to that snapshot's database.
+//
+// The server model is what makes the second sentence testable. Remove the dbid
+// filter and both transactions are served the whole cluster — three rows each, both
+// labelled with whichever connection read them — and this test fails on the row
+// identities, which a snapshot count alone would not catch.
+func TestStatementsFanOutSplitsTheClusterNotCopiesIt(t *testing.T) {
 	tgt := stmtTarget(16)
-	rows := []Row{stmtRow(t, tgt, map[string]string{"datname": "app", "queryid": "1", "query": "SELECT 1"})}
-	info := []Row{stmtInfoRow(t, tgt, "app", "2026-11-01 00:00:00+00")}
-	c, _, _ := stmtFixture(t, tgt, rows, info)
-	sink := &recordingSink{err: errors.New("disk on fire")}
-	c.WithSnapshotSink(sink)
 
-	res, err := c.Collect(context.Background(), tgt)
-	if err == nil {
-		t.Fatal("Collect = nil error with a failing sink, want the sink's failure")
+	const (
+		rootDB = "postgres"
+		appDB  = "open_webui"
+	)
+	srv := &stmtServer{rows: map[string][]Row{}, info: map[string]Row{}}
+	srv.add(rootDB,
+		[]Row{stmtRow(t, tgt, map[string]string{"datname": rootDB, "queryid": "p1", "query": "SELECT config.key FROM config", "total_exec_time": "100"})},
+		stmtInfoAt(t, tgt, rootDB, "2026-11-01 00:00:00+00"))
+	srv.add(appDB,
+		[]Row{
+			stmtRow(t, tgt, map[string]string{"datname": appDB, "queryid": "a1", "query": "SELECT chat_message.id FROM chat_message", "total_exec_time": "900"}),
+			stmtRow(t, tgt, map[string]string{"datname": appDB, "queryid": "a2", "query": "SELECT auth.user_id FROM auth", "total_exec_time": "800"}),
+		},
+		stmtInfoAt(t, tgt, appDB, "2026-11-02 00:00:00+00"))
+	// The enumeration: what `SELECT … FROM pg_catalog.pg_database WHERE
+	// has_database_privilege(oid, 'CONNECT')` returns on a cluster with two
+	// connectable databases and no template0.
+	srv.enum = []Row{stmtDatabaseRow(rootDB, true), stmtDatabaseRow(appDB, true)}
+
+	opener := &stmtServerOpener{srv: srv}
+	cfg := SQLConfig{Database: rootDB, Now: func() time.Time { return fixedClock }}
+	c := NewStatementsCollector(opener, cfg)
+
+	snaps, res, err := c.CollectStatements(context.Background(), tgt)
+	if err != nil {
+		t.Fatalf("CollectStatements: %v", err)
 	}
-	if !strings.Contains(err.Error(), "disk on fire") {
-		t.Errorf("error = %v, want it to carry the sink's failure", err)
+	if opener.calls != 2 {
+		t.Errorf("Begin called %d times, want 2 (one per connectable database); opened for %v", opener.calls, opener.dbs)
 	}
-	if len(res.Samples) != 0 {
-		t.Errorf("failed round returned %d samples, want 0 (the scheduler discards a failed round's Result; returning samples invites a half-publish)", len(res.Samples))
+	if len(snaps) != 2 {
+		t.Fatalf("got %d snapshots, want 2 (one per connectable database)", len(snaps))
+	}
+
+	byDB := map[string]Snapshot{}
+	for _, s := range snaps {
+		byDB[s.Source.Datname] = s
+	}
+	for _, want := range []struct {
+		db  string
+		ids []string
+	}{
+		{rootDB, []string{"p1"}},
+		{appDB, []string{"a1", "a2"}},
+	} {
+		s, ok := byDB[want.db]
+		if !ok {
+			t.Errorf("no snapshot for database %q", want.db)
+			continue
+		}
+		if len(s.Rows) != len(want.ids) {
+			t.Errorf("database %q has %d rows, want %d — a cross-database row leaked into this snapshot", want.db, len(s.Rows), len(want.ids))
+			continue
+		}
+		for i, r := range s.Rows {
+			if r.QueryID != want.ids[i] {
+				t.Errorf("database %q row %d is queryid %q, want %q", want.db, i, r.QueryID, want.ids[i])
+			}
+		}
+	}
+
+	// R3.14: a database whose stats_reset the info view reports still yields a
+	// snapshot, and each snapshot's StatsReset is its own database's, not one
+	// transaction's answer for all of them.
+	for _, want := range []struct {
+		db   string
+		want string
+	}{{rootDB, "2026-11-01"}, {appDB, "2026-11-02"}} {
+		if got := byDB[want.db].StatsReset.Format("2006-01-02"); got != want.want {
+			t.Errorf("database %q StatsReset = %s, want %s", want.db, got, want.want)
+		}
+	}
+
+	if res.RoundTrips < 4 {
+		t.Errorf("RoundTrips = %d, want at least 4 (two transactions plus the enumeration)", res.RoundTrips)
 	}
 }
 
-// TestStatementsCollectWithoutSinkIsUnchanged pins that the seam is optional:
-// a collector built the way the registry builds one (no WithSnapshotSink call)
-// behaves exactly as it did before the sink existed — rows collected, samples
-// rendered, no panic on the nil interface.
-func TestStatementsCollectWithoutSinkIsUnchanged(t *testing.T) {
+// TestStatementsRoundDoesNotExplainACrossDatabaseRow is the regression test for the
+// live failure, and it fails on the pre-fix code.
+//
+// Pre-fix: one transaction on `postgres`, one unfiltered read, so the round saw
+// `open_webui`'s `SELECT chat_message.id FROM chat_message` row, chose it as a
+// plan candidate (it is the most expensive statement in the store at 4,888,049 ms),
+// EXPLAINed it on a connection that cannot resolve a relation in another database,
+// got `relation "chat_message" does not exist (SQLSTATE 42P01)`, and lost the
+// round. That is the error the reference cluster logged every 60 s, and the
+// statement-error counter that climbed 730 → 731 over 70 s while the round failed
+// every time.
+//
+// Post-fix the row is not in the `postgres` transaction's candidate set at all: the
+// read is scoped by dbid. The test says so twice — once by asserting the root
+// transaction issued no query touching the relation, and once by arming that
+// connection to raise 42P01 if it ever does, so the assertion cannot pass by the
+// EXPLAIN simply not being reached.
+func TestStatementsRoundDoesNotExplainACrossDatabaseRow(t *testing.T) {
 	tgt := stmtTarget(16)
-	rows := []Row{stmtRow(t, tgt, map[string]string{"datname": "app", "queryid": "1", "query": "SELECT 1"})}
-	info := []Row{stmtInfoRow(t, tgt, "app", "2026-11-01 00:00:00+00")}
-	c, _, _ := stmtFixture(t, tgt, rows, info)
 
-	res, err := c.Collect(context.Background(), tgt)
+	const (
+		rootDB = "postgres"
+		appDB  = "open_webui"
+	)
+	srv := &stmtServer{rows: map[string][]Row{}, info: map[string]Row{}}
+	srv.add(rootDB, nil, stmtInfoAt(t, tgt, rootDB, "2026-11-01 00:00:00+00"))
+	srv.add(appDB,
+		// The dropped relation's row: the most expensive statement on the server,
+		// which is exactly the row the sampler picks first.
+		[]Row{stmtRow(t, tgt, map[string]string{
+			"datname": appDB, "queryid": "chat1",
+			"query": "SELECT chat_message.id FROM chat_message WHERE chat_message.parent_id = 1",
+			"dbid":  "16385", "total_exec_time": "4888049",
+		})},
+		stmtInfoAt(t, tgt, appDB, "2026-11-02 00:00:00+00"))
+	srv.enum = []Row{stmtDatabaseRow(rootDB, true), stmtDatabaseRow(appDB, true)}
+	srv.planFor("EXPLAIN (FORMAT JSON")
+
+	// The connection opened on `postgres` cannot resolve a relation in
+	// `open_webui`, which is what 42P01 is here.
+	//
+	// The opener has to arm one connection and not the other, so it builds the
+	// transactions itself rather than taking a prepared map: the arming is a
+	// property of the connection, and a fixture that could not express that could
+	// not express the failure.
+	armRoot := true
+
+	cfg := SQLConfig{Database: rootDB, Now: func() time.Time { return fixedClock }}
+	c := NewStatementsCollector(&armingOpener{srv: srv, rootDB: rootDB, arm: &armRoot}, cfg).
+		WithPlanSampler(NewPlanSampler(PlanConfig{PlansPerMinute: 5, Normalizer: query.Options{}}))
+
+	snaps, _, err := c.CollectStatements(context.Background(), tgt)
 	if err != nil {
-		t.Fatalf("Collect: %v", err)
+		t.Fatalf("CollectStatements: %v", err)
 	}
-	if len(res.Samples) != len(statementMembers) {
-		t.Errorf("got %d samples, want %d (one per S25 member)", len(res.Samples), len(statementMembers))
+	if len(snaps) != 2 {
+		t.Errorf("got %d snapshots, want 2 — the round lost rows it had read", len(snaps))
+	}
+}
+
+// armingOpener is the opener that raises 42P01 on one named connection's captures,
+// standing in for "this session cannot resolve a relation in another database".
+//
+// It exists because the fact is a property of a *connection* and the plain
+// stmtServerOpener hands out connections without opinions.
+type armingOpener struct {
+	srv    *stmtServer
+	rootDB string
+	arm    *bool
+	txs    map[string]*stmtServerTx
+}
+
+func (o *armingOpener) Begin(_ context.Context, _ Target, cfg SQLConfig) (Tx, error) {
+	db := cfg.Database
+	if db == "" {
+		db = DefaultDatabase
+	}
+	tx := &stmtServerTx{srv: o.srv, db: db}
+	if *o.arm && db == o.rootDB {
+		tx.failOn("chat_message", `ERROR: relation "chat_message" does not exist (SQLSTATE 42P01)`)
+		*o.arm = false
+	}
+	if o.txs == nil {
+		o.txs = map[string]*stmtServerTx{}
+	}
+	o.txs[db] = tx
+	return tx, nil
+}
+
+// TestStatementsStatementLocalExplainErrorCostsThePlanNotTheRound is R3.10's
+// ruling (ii), and it fails on the pre-fix code.
+//
+// 42P01 is reachable on a *correct* connection: the view retains statement text
+// until it is reset, so a relation dropped or renamed after its statement was
+// recorded is still in the view and still unexplainable. Pre-fix, `failed`
+// converted exactly one error class — `isPermissionDenied` — to a per-row outcome
+// and returned every other one, `sample` propagated it, and CollectStatements
+// rolled the transaction back and lost the round for one bad statement.
+//
+// The ruling names the coupling rather than the SQLSTATE as the defect: "the row
+// yields no plan sample, the round continues". So this asserts three things at
+// once — the round survives, the unexplainable row keeps its place with no plan,
+// and the *other* row still gets one.
+func TestStatementsStatementLocalExplainErrorCostsThePlanNotTheRound(t *testing.T) {
+	tgt := stmtTarget(16)
+	const db = stmtDB
+
+	srv := &stmtServer{rows: map[string][]Row{}, info: map[string]Row{}}
+	srv.add(db,
+		[]Row{
+			stmtRow(t, tgt, map[string]string{
+				"queryid": "chat1", "query": "SELECT chat_message.id FROM chat_message",
+				"total_exec_time": "4888049",
+			}),
+			stmtRow(t, tgt, map[string]string{
+				"queryid": "cfg1", "query": "SELECT config.key FROM config WHERE config.key = 'x'",
+				"total_exec_time": "100",
+			}),
+		},
+		stmtInfoAt(t, tgt, db, "2026-11-01 00:00:00+00"))
+	srv.planFor("EXPLAIN (FORMAT JSON")
+
+	tx := &stmtServerTx{srv: srv, db: db}
+	// The relation is gone: this connection's capture of that statement raises 42P01
+	// while the other statement's capture succeeds.
+	tx.failOn("chat_message", `ERROR: relation "chat_message" does not exist (SQLSTATE 42P01)`)
+
+	cfg := SQLConfig{Database: db, Now: func() time.Time { return fixedClock }}
+	c := NewStatementsCollector(&stmtSingleOpener{tx: tx}, cfg).
+		WithPlanSampler(NewPlanSampler(PlanConfig{PlansPerMinute: 5, Normalizer: query.Options{}}))
+
+	snaps, _, err := c.CollectStatements(context.Background(), tgt)
+	if err != nil {
+		t.Fatalf("CollectStatements: a statement-local EXPLAIN error must not lose the round: %v", err)
+	}
+	if len(snaps) != 1 || len(snaps[0].Rows) != 2 {
+		n := 0
+		if len(snaps) > 0 {
+			n = len(snaps[0].Rows)
+		}
+		t.Fatalf("got %d snapshots / %d rows, want 1 / 2 — the round lost rows it had read", len(snaps), n)
+	}
+	plans := map[string]*dto.PlanSampleView{}
+	for _, r := range snaps[0].Rows {
+		plans[r.QueryID] = r.Plan
+	}
+	if p := plans["chat1"]; p != nil {
+		t.Errorf("the unexplainable row got a plan (%+v); the ruling's answer is no sample, and a third state is the contract change ruling (i) rules out", p)
+	}
+	if p := plans["cfg1"]; p == nil || p.Availability != dto.PlanAvailable {
+		t.Errorf("the healthy row's plan is %+v, want an available one: one bad statement must not cost the round its other captures", p)
+	}
+	if tx.rolls != 0 || tx.commits != 1 {
+		t.Errorf("commits=%d rollbacks=%d, want 1/0 (the round completed)", tx.commits, tx.rolls)
+	}
+}
+
+// TestStatementsConnectionLocalExplainErrorStillFailsTheRound is the boundary
+// ruling (ii) leaves in place, and the reason the fix is a classification and not
+// `err == nil`. A savepoint that cannot be set, or a dead connection, is not a
+// property of the statement and retrying the remaining captures on it is how one
+// bad statement becomes a lost round *and* a hung one.
+func TestStatementsConnectionLocalExplainErrorStillFailsTheRound(t *testing.T) {
+	tgt := stmtTarget(16)
+
+	srv := &stmtServer{rows: map[string][]Row{}, info: map[string]Row{}}
+	srv.add(stmtDB,
+		[]Row{stmtRow(t, tgt, map[string]string{"query": "SELECT config.key FROM config"})},
+		stmtInfoAt(t, tgt, stmtDB, "2026-11-01 00:00:00+00"))
+	srv.planFor("EXPLAIN (FORMAT JSON")
+
+	tx := &stmtServerTx{srv: srv, db: stmtDB}
+	// 08006 is the driver's own connection failure, and the message is the
+	// connection's rather than the statement's.
+	tx.failOn("EXPLAIN", `error: connection reset by peer`)
+
+	cfg := SQLConfig{Database: stmtDB, Now: func() time.Time { return fixedClock }}
+	c := NewStatementsCollector(&stmtSingleOpener{tx: tx}, cfg).
+		WithPlanSampler(NewPlanSampler(PlanConfig{PlansPerMinute: 5, Normalizer: query.Options{}}))
+
+	if _, _, err := c.CollectStatements(context.Background(), tgt); err == nil {
+		t.Error("CollectStatements: want an error for a connection-local failure; ruling (ii) decouples the round from statement-local errors, not from every error")
+	}
+}
+
+// TestStatementsPlanBudgetIsPerClusterNotPerDatabase pins R3.10's bound at the unit
+// the requirement states it in: "default 5 plans/minute/cluster".
+//
+// The fan-out makes this a real question rather than a theoretical one. The bound is
+// enforced inside the sampler, and the sampler runs once per database, so a sampler
+// that read its own PlansPerMinute as a per-transaction allowance would give a
+// five-database cluster 25 plans a minute — and, because a parameterised capture
+// costs three queries, 76 of the 40 round-trips R13.1 budgets for a whole cluster.
+//
+// So: five databases, a budget of 2, every database holding two explainable
+// statements. The round captures two plans in total, and the transactions after the
+// first issue no EXPLAIN at all. The second half of the assertion counts the queries
+// per connection rather than the plans on the rows, because a row with no plan is
+// indistinguishable from a row whose capture was never attempted.
+func TestStatementsPlanBudgetIsPerClusterNotPerDatabase(t *testing.T) {
+	tgt := stmtTarget(16)
+
+	srv := &stmtServer{rows: map[string][]Row{}, info: map[string]Row{}}
+	var dbs []string
+	for i := 0; i < 5; i++ {
+		db := fmt.Sprintf("db%d", i)
+		dbs = append(dbs, db)
+		srv.add(db,
+			[]Row{
+				stmtRow(t, tgt, map[string]string{"datname": db, "queryid": db + "-a", "query": "SELECT a FROM t"}),
+				stmtRow(t, tgt, map[string]string{"datname": db, "queryid": db + "-b", "query": "SELECT b FROM t"}),
+			},
+			stmtInfoAt(t, tgt, db, "2026-11-01 00:00:00+00"))
+	}
+	for _, db := range dbs {
+		srv.enum = append(srv.enum, stmtDatabaseRow(db, true))
+	}
+	srv.planFor("EXPLAIN (FORMAT JSON")
+
+	const perRound = 2
+	opener := &stmtServerOpener{srv: srv}
+	cfg := SQLConfig{Database: dbs[0], Now: func() time.Time { return fixedClock }}
+	c := NewStatementsCollector(opener, cfg).
+		WithPlanSampler(NewPlanSampler(PlanConfig{PlansPerMinute: perRound, Normalizer: query.Options{}}))
+
+	snaps, _, err := c.CollectStatements(context.Background(), tgt)
+	if err != nil {
+		t.Fatalf("CollectStatements: %v", err)
+	}
+	plans := 0
+	for _, snap := range snaps {
+		for _, r := range snap.Rows {
+			if r.Plan != nil {
+				plans++
+			}
+		}
+	}
+	if plans != perRound {
+		t.Errorf("the round captured %d plans, want %d — R3.10's bound is per cluster, not per database in the fan-out", plans, perRound)
+	}
+
+	// Both statements in each database are parameterless SELECTs, so one capture is
+	// one EXPLAIN. Ten candidates and two captures means eight of them were never
+	// asked about, and the two that were both belong to the first transaction.
+	explains := 0
+	for _, tx := range opener.txs {
+		for _, q := range tx.issued() {
+			if strings.HasPrefix(q, "EXPLAIN") {
+				explains++
+			}
+		}
+	}
+	if explains != perRound {
+		t.Errorf("the round issued %d EXPLAINs, want %d", explains, perRound)
+	}
+	first := opener.txs[0]
+	firstExplain := 0
+	for _, q := range first.issued() {
+		if strings.HasPrefix(q, "EXPLAIN") {
+			firstExplain++
+		}
+	}
+	if firstExplain != perRound {
+		t.Errorf("the first database captured %d of the %d plans, want all of them: the fan-out spends the budget in order and the configured database's transaction runs first", firstExplain, perRound)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// R2.8's second consequence: the exclusion has to match on the alias Project
+// appends, and the test matches the shipped pattern against a real projection
+// rather than against a hand-written sentence.
+// ---------------------------------------------------------------------------
+
+// TestStatementsR28ExcludesOurOwnProjectionNotTheApplicationsReadOfTheView is
+// R2.8 as A3's 2026-12-31 ruling states it, and both halves are asserted because
+// they pull in opposite directions.
+//
+// The old pattern `SELECT%FROM <schema>.pg\_stat\_statements.%` matched nothing the
+// collector itself issued — Project puts no dot after the view name — so the
+// exclusion excluded nothing, and the collector's own projection was the top
+// loadByTotalTime row on the reference cluster at 62.14. The widening that fixes it
+// naively — `…pg\_stat\_statements%` — would also exclude a legitimate application
+// query that reads the view, and this cluster's application does. The marker that
+// separates the two is Project's `pgsi_source_now` alias.
+//
+// The projection is built with Project rather than written out, because the ordering
+// trap is real and was hit twice on the way here: the alias sits immediately *left*
+// of the FROM, so a pattern that puts the view first and the alias after matches
+// nothing, which is the identical failure to the missing dot one revision earlier.
+//
+// **The two patterns are asserted separately and that is load-bearing.** The first
+// draft of this test matched the whole projection against "either pattern" and passed
+// with the extension pattern reverted to the pre-fix form — because the projection
+// reads `pg_catalog.pg_database` in its own scope subquery and so matched R2.8's
+// *first* pattern, the over-excluding one, whichever way the second was written. A
+// test that cannot tell the two patterns apart is not testing the fix; it was
+// caught by mutating the pattern and watching nothing fail, which is the same class
+// of mistake as the query-keyed fixture above.
+func TestStatementsR28ExcludesOurOwnProjectionNotTheApplicationsReadOfTheView(t *testing.T) {
+	cfg := stmtCfg()
+	pps, err := NewStatementsCollector(nil, cfg).projections(stmtTarget(16), cfg, stmtSchema)
+	if err != nil {
+		t.Fatalf("projections: %v", err)
+	}
+	var ourProjection string
+	for _, pv := range pps {
+		if pv.view == pgversion.ViewStatStatements {
+			ourProjection = pv.Query
+		}
+	}
+	if ourProjection == "" {
+		t.Fatal("no pg_stat_statements projection")
+	}
+
+	patterns := likePatternsFrom(statementsWhere(stmtSchema))
+	if len(patterns) != 2 {
+		t.Fatalf("statementsWhere produced %d LIKE patterns, want 2 (R2.8's pg_catalog half and the extension half):\n%s", len(patterns), statementsWhere(stmtSchema))
+	}
+	// Order is part of the contract: statementsWhere emits the pg_catalog pattern
+	// first and the extension pattern second, and this test indexes them.
+	catalogPattern, extensionPattern := patterns[0], patterns[1]
+
+	// The application's own read of the view: same FROM, no pgsi alias, and the
+	// shape the reference cluster's `open_webui` database actually runs.
+	appRead := "SELECT query, calls FROM " + stmtSchema + "." + PGStatStatements + " ORDER BY calls DESC LIMIT 10"
+
+	// The extension half. This is the half the ruling is about, and it is asserted
+	// on its own so a change to either pattern cannot hide behind the other.
+	for _, tc := range []struct {
+		name string
+		q    string
+		want bool
+	}{
+		{"our own projection", ourProjection, true},
+		{"the application's read of the view", appRead, false},
+	} {
+		if got := likeFullMatch(tc.q, extensionPattern); got != tc.want {
+			t.Errorf("extension pattern %q vs %s (%q):\n%s\nexcluded = %v, want %v",
+				extensionPattern, tc.name, tc.q, tc.q, got, tc.want)
+		}
+	}
+
+	// The alias has to be *in* the extension pattern, and on the left of the FROM.
+	// Both are asserted because the ordering is the bug that was hit twice: a
+	// pattern with the view before the alias matches nothing and reads as correct.
+	if !strings.Contains(extensionPattern, likeEscapePattern(SourceNowColumn)) {
+		t.Errorf("the extension pattern no longer matches on %s, the marker that separates our sessions from the application's:\n%s", SourceNowColumn, extensionPattern)
+	}
+	if i := strings.Index(extensionPattern, likeEscapePattern(SourceNowColumn)); i >= 0 {
+		if j := strings.Index(extensionPattern, likeEscapePattern(PGStatStatements)); j >= 0 && j < i {
+			t.Errorf("the extension pattern puts the view name before the %s alias; Project emits the alias immediately left of the FROM, so this ordering matches nothing:\n%s", SourceNowColumn, extensionPattern)
+		}
+	}
+
+	// The pg_catalog half, asserted last because it is the one the ruling records as
+	// over-excluding and leaves alone. An application read of pg_catalog is excluded
+	// as though it were ours; that is R2.8 read in the other direction, and it is
+	// here so the next reader knows it is known and not missed. It also catches this
+	// collector's own projection, which reads pg_catalog in its scope subquery —
+	// harmless, the row is ours either way, but it is why the two halves have to be
+	// told apart above.
+	appCatalogRead := "SELECT datname FROM pg_catalog.pg_database"
+	if !likeFullMatch(appCatalogRead, catalogPattern) {
+		t.Errorf("the pg_catalog pattern no longer excludes an application's pg_catalog read (the recorded over-exclusion, R2.8):\n%s", catalogPattern)
+	}
+}
+
+// likePatternsFrom pulls the quoted LIKE patterns out of a WHERE clause, so the
+// test matches against the patterns the code ships rather than against a re-typed
+// copy of them. It reads the literals in order and assumes no escaped quote inside
+// one, which holds: the patterns are assembled from likeEscapePattern, which escapes
+// only `\`, `%` and `_`.
+func likePatternsFrom(where string) []string {
+	var out []string
+	for {
+		i := strings.Index(where, "'")
+		if i < 0 {
+			return out
+		}
+		where = where[i+1:]
+		j := strings.Index(where, "'")
+		if j < 0 {
+			return out
+		}
+		out = append(out, where[:j])
+		where = where[j+1:]
+	}
+}
+
+// likeAnyMatch reports whether text is matched by any of the patterns. The WHERE is
+// a conjunction of NOT LIKEs, so a row is excluded when it matches any one.
+func likeAnyMatch(text string, patterns []string) bool {
+	for _, p := range patterns {
+		if likeFullMatch(text, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// likeFullMatch is a minimal LIKE matcher over `%`, `_` and `\`, anchored at both
+// ends as Postgres's LIKE is.
+//
+// It exists here rather than being approximated by strings.Contains because both
+// shipped patterns are anchored and the whole question is whether a pattern
+// over-matches: a substring test would report the application's read of the view as
+// excluded when the pattern ends in `%`, and the test would pass for the wrong
+// reason.
+func likeFullMatch(text, pattern string) bool {
+	return likeFrom(text, pattern)
+}
+
+func likeFrom(text, pattern string) bool {
+	if pattern == "" {
+		return text == ""
+	}
+	switch pattern[0] {
+	case '%':
+		for i := 0; i <= len(text); i++ {
+			if likeFrom(text[i:], pattern[1:]) {
+				return true
+			}
+		}
+		return false
+	case '_':
+		if text == "" {
+			return false
+		}
+		return likeFrom(text[1:], pattern[1:])
+	case '\\':
+		if len(pattern) < 2 {
+			return text != "" && likeFrom(text[1:], "")
+		}
+		if text == "" || text[0] != pattern[1] {
+			return false
+		}
+		return likeFrom(text[1:], pattern[2:])
+	default:
+		if text == "" || text[0] != pattern[0] {
+			return false
+		}
+		return likeFrom(text[1:], pattern[1:])
 	}
 }

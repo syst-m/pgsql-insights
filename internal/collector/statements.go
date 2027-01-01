@@ -161,11 +161,93 @@ var extensionSchemaQuery = "SELECT n.nspname FROM pg_catalog.pg_extension AS e "
 //
 // The filter is on the pg_stat_statements spec only. The info view has no `query`
 // column, so a WHERE naming it would be invalid SQL there.
+//
+// **The extension pattern must match on the source alias, not on the bare view
+// name** (A3's 2026-12-31 ruling on this row, S482/S485). Two defects and one
+// refusal, and they are not the same kind of thing:
+//
+//   - The pattern was `SELECT%FROM <schema>.pg\_stat\_statements.%` — a literal
+//     dot after the view name — while Project builds `SELECT … FROM <schema>.<view>
+//     WHERE …` and puts no dot there (sql.go's Project appends ` WHERE` directly
+//     after the FROM). **The collector's own projection query did not match its own
+//     exclusion.** Measured on the reference cluster, which is what made this worth
+//     a row rather than a code comment: the top stored row for `open-webui-pg` was
+//     the collector's own projection at loadByTotalTime 62.14, and of 24 stored rows
+//     every one was pgsi's own session. On that cluster the exclusion excluded
+//     nothing and the product's headline page ranked the monitor as the database's
+//     top query.
+//   - The fix is not the widening the pattern invites (`…pg\_stat\_statements%`),
+//     which also excludes a legitimate application query that reads the view — and
+//     this cluster's application *does*: `open-webui` is the query whose table
+//     `chat_message` names. R2.8's rule is that *our* sessions are excluded, not
+//     that monitoring queries are. The marker that separates them already exists:
+//     Project appends `now() AS pgsi_source_now` to every query it builds
+//     (SourceNowColumn), an alias no application produces and which the live rows
+//     carry. So the pattern requires the alias, and the view name stays as a belt:
+//     `SELECT%pgsi\_source\_now%FROM <schema>.<view>%`.
+//   - **The alias comes before the FROM, not after it**, and getting that backwards
+//     is the second half of the same defect. Project assembles
+//     `SELECT <cols>, <extras>, now() AS pgsi_source_now FROM <schema>.<view>
+//     [WHERE …]` — the source column is the last item in the select list, so it
+//     sits immediately left of the keyword. A pattern written as
+//     `…<view>%pgsi\_source\_now` — the view first, the alias after — matches
+//     nothing, which is the identical failure to the missing dot one revision
+//     earlier: an exclusion that reads right and excludes nothing. The order in the
+//     pattern is the order Project emits, and TestStatementsR28ExcludesOurOwnProjectionNotTheApplicationsReadOfTheView
+//     matches the shipped pattern against a real projection rather than against a
+//     hand-written sentence, so the ordering cannot drift back.
+//   - **The first pattern is left alone and recorded as over-excluding.**
+//     `SELECT%FROM pg\_catalog.%` excludes an application query that reads
+//     pg_catalog as though it were ours — R2.8 read in the other direction, and a
+//     real one: `SELECT%FROM pg\_catalog.%pgsi\_source\_now` would not fix it
+//     either, because an application has no reason to alias the column that way.
+//     Narrowing it needs a rule R2.8 does not state, so it is flagged rather than
+//     taken here.
+//
+// LIKE's wildcards are greedy but the pattern has to match the whole string, so the
+// trailing `%` is what lets a projection's own WHERE clause (which carries this very
+// pattern's text as a string literal) still match.
 func statementsWhere(extSchema string) string {
 	return `query NOT LIKE 'SELECT%FROM pg\_catalog.%' ` +
-		`AND query NOT LIKE 'SELECT%FROM ` + likeEscapePattern(extSchema) +
-		`.` + likeEscapePattern(PGStatStatements) + `.%'`
+		`AND query NOT LIKE 'SELECT%` + likeEscapePattern(SourceNowColumn) +
+		`%FROM ` + likeEscapePattern(extSchema) +
+		`.` + likeEscapePattern(PGStatStatements) + `%'`
 }
+
+// statStatementsScope is R3.10's ruling (iii) as SQL: the read is scoped to the
+// database this connection opened on.
+//
+// It is a constant because two places need the identical string and a divergence
+// between them is a scope that silently stops scoping — specFor builds the query
+// with it, and the test fixture's server model recognises a scoped read by it.
+//
+// The right-hand side is `pg_catalog.current_database()` and not a database name,
+// and that is deliberate rather than a shortcut: the fan-out opens a connection to
+// the database it is reading, so the connection's database *is* the scope. That
+// makes the scope and the `datname` Extra one answer instead of two that have to
+// agree, which is what R3.2's S484 mislabelling was — every cross-database row
+// reporting the connection's database, all 30 API rows on the reference cluster
+// reading `postgres`.
+//
+// **It is a subquery against pg_database and not
+// `pg_catalog.pg_database_oid(name)`, because the latter does not exist.** That is
+// a measurement, not a preference: `pg_database_oid` is an internal backend
+// function and not SQL-callable, and on the reference cluster's PG 16.15
+// `select oid::regprocedure from pg_proc where proname ilike 'pg_database%'`
+// returns exactly three functions — pg_database_size(oid), pg_database_size(name)
+// and pg_database_collation_actual_version(oid). Asking for the fourth produced
+// `ERROR: function pg_catalog.pg_database_oid(unknown) does not exist (SQLSTATE
+// 42883)` — which is the error this collector was about to ship. A future revision
+// that reaches for the name should read this paragraph before debugging it.
+//
+// The subquery stays inside QuerySpec.Where's contract: the field is a clause
+// appended to one FROM, so a *joined* second relation would make it a query rather
+// than a filter, while a scalar subquery remains a predicate.
+//
+// A database the catalogue does not hold makes the subquery return no rows, which
+// makes the comparison yield no rows — the honest answer, and not an error.
+const statStatementsScope = "dbid = (SELECT oid FROM pg_catalog.pg_database " +
+	"WHERE datname = pg_catalog.current_database())"
 
 // likeEscapePattern escapes s for embedding in a LIKE pattern, which Postgres
 // reads with a backslash escape character by default. The escape character itself
@@ -525,10 +607,17 @@ func (c *StatementsCollector) checkTarget(tgt Target) error {
 // a different transaction, possibly a different database, and possibly a different
 // minute). checkTarget is the half that still runs before Begin, so a target with
 // no major or no applicability costs zero round-trips.
-func (c *StatementsCollector) projections(tgt Target, extSchema string) ([]viewProjection, error) {
+//
+// cfg travels in because the round fans out per database (R3.10's ruling (iii)) and
+// the projection is no longer a function of the view alone: the dbid filter is built
+// from cfg.Database, so one collector with two databases in its fan-out has two
+// different pg_stat_statements queries. Building the projections inside the
+// per-database transaction is what makes them match the transaction they run in, and
+// settings.go's runTx refuses the pairing when the two disagree for the same reason.
+func (c *StatementsCollector) projections(tgt Target, cfg SQLConfig, extSchema string) ([]viewProjection, error) {
 	out := make([]viewProjection, 0, len(statementViews))
 	for _, v := range statementViews {
-		p, ok := Project(v, tgt.PGMajor, c.specFor(v, extSchema))
+		p, ok := Project(v, tgt.PGMajor, c.specFor(v, cfg, extSchema))
 		if !ok {
 			return nil, fmt.Errorf("collector %s: no projection for %s on PostgreSQL %d", CollectorStatement, v, tgt.PGMajor)
 		}
@@ -597,18 +686,43 @@ func (c *StatementsCollector) Collect(ctx context.Context, tgt Target) (Result, 
 	return res, nil
 }
 
-// CollectStatements runs one round and returns one Snapshot per database the
-// round covered, plus the round's accounting.
+// CollectStatements runs one round and returns one Snapshot per connectable
+// database, plus the round's accounting.
 //
-// The return is a slice because pg_stat_statements is per-database and a Target is
-// per-pod. Today the opener connects to one database and the slice has one
-// element; when the round loop fans out (A1's SQLConfig.Database), each
-// transaction's rows name their own database through the datname Extra and the
-// slice grows without this signature changing. That is the reason the database is
-// read from the rows rather than from the config.
+// **The round fans out per database** (A3's R3.10 ruling (iii), 2026-12-31), and
+// this is the shape the file's header said it was already written for: "when the
+// round loop fans out (A1's SQLConfig.Database), each transaction's rows name
+// their own database through the datname Extra and the slice grows without this
+// signature changing." The reason the fan-out is here and not in the caller is the
+// one settings.go's extension probe gives for the same loop: `EXPLAIN` cannot
+// resolve a relation in another database, so a plan for database D can only be
+// captured on a connection to D, and no scoping rule substitutes for that.
 //
-// The error paths return the round-trips issued so far, because the Collector
-// contract requires it and R13.1's budget is measured from Result.RoundTrips.
+// Three things the fan-out has to get right, and each one is a defect it fixes:
+//
+//   - **The enumeration.** `pg_database` is read once, in the configured database's
+//     own transaction, filtered on the credential's CONNECT privilege and
+//     `datallowconn` — settings.go's `probedDatabases`, reused verbatim rather than
+//     re-derived, because the two rules have to agree or a database can be probed by
+//     one collector and invisible to the other. That transaction *is* the
+//     configured database's, so it costs no connection and no extra trip beyond the
+//     enumeration query itself.
+//   - **The `dbid` filter.** Without it, N transactions each return the whole
+//     cluster's rows and every snapshot holds a copy of the cluster's workload
+//     labelled with its own connection's database. specFor carries the filter.
+//   - **The `datname`.** With the filter, `pg_catalog.current_database()` is
+//     correct by construction and the Extra stays as it is (R3.2's S484).
+//
+// The error paths return the round-trips issued so far *and* the snapshots and
+// setup samples the databases that did answer produced, because the Collector
+// contract requires RoundTrips and settings.go's runTx already established that a
+// partial round's work is returned intact rather than discarded: the scheduler
+// publishes nothing on a failed round (R2.2's last-good rule), so handing the work
+// back costs nothing, and a caller that logs the result has something to log.
+//
+// The fan-out is also what makes R3.16's setup answer per database rather than per
+// round: a cluster where the extension is in `postgres` and not in `open-webui` now
+// reports both facts, where before one transaction answered for the whole cluster.
 func (c *StatementsCollector) CollectStatements(ctx context.Context, tgt Target) ([]Snapshot, Result, error) {
 	if err := c.checkTarget(tgt); err != nil {
 		// Zero is correct: nothing was issued, and the guard is what tells us
@@ -616,12 +730,102 @@ func (c *StatementsCollector) CollectStatements(ctx context.Context, tgt Target)
 		return nil, Result{}, err
 	}
 
-	tx, err := c.opener.Begin(ctx, tgt, c.cfg)
-	if err != nil {
-		return nil, Result{}, fmt.Errorf("collector %s: begin read-only transaction: %w", CollectorStatement, err)
+	var (
+		snaps   []Snapshot
+		trips   int
+		setup   []Sample
+		seenSet = make(map[string]bool)
+	)
+	// addSetup dedupes the R3.16 setup samples across the fan-out. The key is
+	// (metric, state, datname) — the sample's whole identity — so two databases
+	// cannot collapse into one answer and one database cannot report twice, which is
+	// the same duplicate-series argument R9.2's prefix exists for.
+	addSetup := func(s Sample) {
+		key := s.Metric + "|" + s.Labels["state"] + "|" + s.Labels["datname"]
+		if seenSet[key] {
+			return
+		}
+		seenSet[key] = true
+		setup = append(setup, s)
 	}
 
-	trips := 1
+	absorb := func(r dbRound) {
+		trips += r.trips
+		snaps = append(snaps, r.snapshots...)
+		for _, s := range r.setup {
+			addSetup(s)
+		}
+	}
+
+	// R3.10's bound is per *cluster* — "default 5 plans/minute/cluster" — so the
+	// fan-out spends one budget across every database rather than giving each
+	// database its own. Without this the bound is 5×N plans a minute, which is also
+	// the number that decides whether the round fits R13.1's <40 round-trips: a
+	// parameterised capture costs three queries, so 5×3+1 per database is 16 and a
+	// three-database cluster would spend 48 on plans alone.
+	planBudget := c.plans.PerRound()
+
+	root := c.collectDatabase(ctx, tgt, c.cfg, true, &planBudget)
+	absorb(root)
+	if root.err != nil {
+		return snaps, Result{RoundTrips: trips, Samples: setup}, root.err
+	}
+
+	// Every remaining connectable database gets its own transaction and its own
+	// snapshot. The configured one is skipped because the round above already ran
+	// there — the same skip and the same reason settings.go's extension loop gives.
+	for _, db := range root.databases {
+		if db == c.cfg.Database {
+			continue
+		}
+		cfg := c.cfg
+		cfg.Database = db
+		r := c.collectDatabase(ctx, tgt, cfg, false, &planBudget)
+		absorb(r)
+		if r.err != nil {
+			return snaps, Result{RoundTrips: trips, Samples: setup}, r.err
+		}
+	}
+	return snaps, Result{RoundTrips: trips, Samples: setup}, nil
+}
+
+// dbRound is what one database's statements transaction produced.
+//
+// It is a struct rather than three return values because the caller has to carry
+// four things across the fan-out loop and a fourth tuple return is how a caller
+// ends up pairing the wrong one with the wrong one. `databases` is the
+// `pg_database` enumeration read in the transaction, which only the configured
+// database's round has; every other database's round leaves it empty.
+type dbRound struct {
+	snapshots []Snapshot
+	setup     []Sample
+	trips     int
+	err       error
+
+	// databases names the connectable databases the enumeration found, *including*
+	// the one this transaction opened on. The caller skips its own.
+	databases []string
+}
+
+// collectDatabase runs one database's statements round: resolve the extension's
+// schema, read both views scoped to this database, capture plans on this
+// connection, commit, and turn the rows into one snapshot.
+//
+// cfg.Database is the database it opens on, and everything this function produces
+// is about that database — the dbid filter, the datname Extra, the R3.16 setup
+// sample's label, and the plans, which can only be captured here.
+//
+// enumerate is true for exactly one call per round, the configured database's: the
+// pg_database read is an input to the *round*, not to a database, and reading it N
+// times would be N extra queries against a budget R13.1 measures. Only the round's
+// first transaction carries the answer in dbRound.databases.
+func (c *StatementsCollector) collectDatabase(ctx context.Context, tgt Target, cfg SQLConfig, enumerate bool, planBudget *int) dbRound {
+	tx, err := c.opener.Begin(ctx, tgt, cfg)
+	if err != nil {
+		return dbRound{err: fmt.Errorf("collector %s: begin read-only transaction: %w", CollectorStatement, err)}
+	}
+
+	trips := 0
 	// R2.5's resolved-schema half (S471): the extension's schema comes out of
 	// this transaction's own catalogue read, before any FROM that needs it is
 	// written. R2.7 is what forbids taking the answer from the settings
@@ -629,29 +833,35 @@ func (c *StatementsCollector) CollectStatements(ctx context.Context, tgt Target)
 	// transaction belongs to one database, so the schema this round qualifies
 	// with has to be the schema in the database this transaction opened.
 	extSchema, installed, err := c.extensionSchema(ctx, tx)
+	trips++
 	if err != nil {
 		_ = tx.Rollback()
-		return nil, Result{RoundTrips: trips}, err
+		return dbRound{trips: trips, err: err}
 	}
 	if !installed {
 		// R3.16: no pg_extension row in this database, so the views are not
 		// here. This is the state the collector used to reach by reading the
 		// view query's error message, and the message could not tell it apart
 		// from a wrong-schema failure — S472's whole case. The catalogue can.
-		// The database is the one this transaction opened on (R2.8's
-		// SQLConfig.Database): the round ran there, so it is the database whose
-		// setup is being reported not-ready.
+		// The database is cfg.Database, which under the fan-out is the database
+		// *this* transaction opened on and not the configured one: that is the
+		// difference between "somewhere on this cluster the extension is missing"
+		// and "this database is missing it", and R3.16 asks for the second.
+		//
+		// This is also the branch cookbook-pg and freeidp-pg take on the reference
+		// cluster, where neither the extension nor shared_preload_libraries has it:
+		// one sample, no error, and no louder than it was before the fan-out.
 		_ = tx.Rollback()
-		return nil, Result{
-			RoundTrips: trips,
-			Samples:    []Sample{statementsSetupSample(SetupNotInstalled, c.cfg.Database, c.cfg.Now())},
-		}, nil
+		return dbRound{
+			trips: trips,
+			setup: []Sample{statementsSetupSample(SetupNotInstalled, cfg.Database, cfg.Now())},
+		}
 	}
 
-	projections, err := c.projections(tgt, extSchema)
+	projections, err := c.projections(tgt, cfg, extSchema)
 	if err != nil {
 		_ = tx.Rollback()
-		return nil, Result{RoundTrips: trips}, err
+		return dbRound{trips: trips, err: err}
 	}
 
 	var (
@@ -675,36 +885,73 @@ func (c *StatementsCollector) CollectStatements(ctx context.Context, tgt Target)
 			// settings collector still names the cause (not preloaded vs not
 			// created) once it has read the GUC.
 			if state, ok := statementsSetupGap(qerr, installed); ok {
-				// The database is the one this transaction opened on
-				// (R2.8's SQLConfig.Database): the query that failed ran
-				// there, so it is the database whose setup is being reported
-				// not-ready. R3.16 asks for "a state label and datname when
-				// the database was probed", and the settings collector's
-				// sample for the same metric already carries both.
-				return nil, Result{
-					RoundTrips: trips,
-					Samples:    []Sample{statementsSetupSample(state, c.cfg.Database, c.cfg.Now())},
-				}, nil
+				// The database is cfg.Database, the one this transaction opened on:
+				// the query that failed ran there, so it is the database whose
+				// setup is being reported not-ready. R3.16 asks for "a state label
+				// and datname when the database was probed", and the settings
+				// collector's sample for the same metric already carries both.
+				return dbRound{
+					trips: trips,
+					setup: []Sample{statementsSetupSample(state, cfg.Database, cfg.Now())},
+				}
 			}
-			return nil, Result{RoundTrips: trips},
-				fmt.Errorf("collector %s: query %s: %w", CollectorStatement, pv.view, qerr)
+			return dbRound{trips: trips,
+				err: fmt.Errorf("collector %s: query %s: %w", CollectorStatement, pv.view, qerr)}
 		}
 		rowsByView[pv.view] = rows
 	}
-	// R3.10: plans are captured here, on this transaction and before the commit; plans.go owns the strategy.
-	plans, planTrips, err := c.plans.sample(ctx, tx, rowsByView[pgversion.ViewStatStatements])
+	out := dbRound{}
+
+	// The enumeration, read in this database's own transaction before the commit —
+	// the same shape settings.go's extension group uses, and for the same reason:
+	// the query that reads pg_database has to be in a transaction, and the
+	// configured database's transaction is already open, so the enumeration costs
+	// one query and no connection.
+	//
+	// It is settings.go's projection and settings.go's rule, reused rather than
+	// re-derived: the CONNECT privilege filter is database.go's databaseSpecs entry
+	// reached through viewSpecs, and probedDatabases applies datallowconn and
+	// template0 on top. Two collectors enumerating databases under two rules is how
+	// a database ends up probed by one and invisible to the other.
+	//
+	// A failure here is *not* a round failure and does not abort this database's
+	// round. The rows this transaction read are correct and are what the round is
+	// for; what the failure costs is the discovery of the databases this one does
+	// not name, which is a smaller loss than discarding the read, and a much
+	// smaller one than an error the operator cannot act on. The collector package
+	// has no log sink of its own — logging is the scheduler's, R13.7 — so the fact
+	// is carried in the round's own accounting: an empty `databases` reads as
+	// "this cluster has one database", which is the honest answer for a round that
+	// read this database's statements successfully.
+	if enumerate {
+		names, enumTrips, err := c.enumerateDatabases(ctx, tx, tgt)
+		trips += enumTrips
+		if err == nil {
+			out.databases = names
+		}
+	}
+
+	// R3.10: plans are captured here, on this transaction and before the commit;
+	// plans.go owns the strategy. The connection is this database's, which is what
+	// makes the captured plans resolvable at all (R3.10's ruling (iii)).
+	plans, planTrips, err := c.plans.sample(ctx, tx, rowsByView[pgversion.ViewStatStatements], planBudget)
 	trips += planTrips
 	if err != nil {
 		_ = tx.Rollback()
-		return nil, Result{RoundTrips: trips}, err
+		return dbRound{trips: trips, err: err}
 	}
 	if cerr := tx.Commit(); cerr != nil {
 		_ = tx.Rollback()
-		return nil, Result{RoundTrips: trips},
-			fmt.Errorf("collector %s: commit: %w", CollectorStatement, cerr)
+		return dbRound{trips: trips,
+			err: fmt.Errorf("collector %s: commit: %w", CollectorStatement, cerr)}
 	}
 
-	// The info view is the database list, so a database with no statements yet still yields a snapshot (R3.14).
+	// The info view has exactly one row per database — the one this connection is
+	// in — so under the fan-out there is one datname here and the map-and-order
+	// machinery below collapses to it. It is kept rather than simplified because
+	// the "no statements yet still yields a snapshot" rule (R3.14) is what the
+	// empty-info-row case is about, and a reader comparing this to a previous
+	// revision should see that the rule did not move.
 	resets := make(map[string]time.Time)
 	order := make([]string, 0, len(rowsByView[pgversion.ViewStatStatementsInfo]))
 	for _, r := range rowsByView[pgversion.ViewStatStatementsInfo] {
@@ -719,7 +966,11 @@ func (c *StatementsCollector) CollectStatements(ctx context.Context, tgt Target)
 		order = append(order, dn)
 	}
 
-	// Group the statement rows by the database they came from.
+	// Group the statement rows by the database they came from. Under the dbid
+	// filter (specFor) there is exactly one group and it is cfg.Database; the
+	// grouping stays because the datname Extra is the source the snapshot's identity
+	// is built from and a row that lost the Extra still has to be reported rather
+	// than silently attributed to the connection's database.
 	grouped := make(map[string][]StatementRow, len(order))
 	for i, r := range rowsByView[pgversion.ViewStatStatements] {
 		dn, ok := r.Get("datname")
@@ -759,7 +1010,35 @@ func (c *StatementsCollector) CollectStatements(ctx context.Context, tgt Target)
 		}
 		snapshots = append(snapshots, snap)
 	}
-	return snapshots, Result{RoundTrips: trips}, nil
+	out.snapshots = snapshots
+	out.trips = trips
+	return out
+}
+
+// enumerateDatabases reads pg_database in an already-open transaction and returns
+// the databases the statements round can fan out to.
+//
+// It is called inside the configured database's own transaction, before its commit,
+// and it costs one round-trip — the second return value is that count, or zero when
+// the projection could not be built and no query was issued. It returns the
+// enumeration *including* the configured database; the caller skips that one,
+// because its round already ran.
+//
+// The failure is returned to the caller rather than raised, and the caller does not
+// treat it as a round failure — see the call site for why.
+func (c *StatementsCollector) enumerateDatabases(ctx context.Context, tx Tx, tgt Target) ([]string, int, error) {
+	p, ok := Project(pgversion.ViewDatabase, tgt.PGMajor, viewSpecs[pgversion.ViewDatabase])
+	if !ok {
+		return nil, 0, fmt.Errorf("collector %s: no projection for %s on PostgreSQL %d", CollectorStatement, pgversion.ViewDatabase, tgt.PGMajor)
+	}
+	if err := ValidateProjection(p); err != nil {
+		return nil, 0, err
+	}
+	rows, err := tx.Query(ctx, p.Query)
+	if err != nil {
+		return nil, 1, fmt.Errorf("collector %s: query %s: %w", CollectorStatement, pgversion.ViewDatabase, err)
+	}
+	return probedDatabases(rows), 1, nil
 }
 
 // statementMember is one member of R9.5's per-query family.
@@ -1089,7 +1368,7 @@ func (c *StatementsCollector) WithExcludeRole(role string) *StatementsCollector 
 // The expression is schema-qualified per R2.5, which is what ValidateProjection
 // checks on the assembled WHERE; the same function the spec's usename Extra
 // already uses, so the filter compares on the value the row carries in `usename`.
-func (c *StatementsCollector) specFor(v pgversion.View, extSchema string) QuerySpec {
+func (c *StatementsCollector) specFor(v pgversion.View, cfg SQLConfig, extSchema string) QuerySpec {
 	spec := statementSpecs[v]
 	// Both views are the extension's, so both are qualified with the schema the
 	// round resolved. An empty extSchema cannot reach here: the round returns
@@ -1098,6 +1377,21 @@ func (c *StatementsCollector) specFor(v pgversion.View, extSchema string) QueryS
 	spec.Schema = extSchema
 	if v == pgversion.ViewStatStatements {
 		spec.Where = statementsWhere(extSchema)
+		// R3.10's ruling (iii): the read is scoped to this database, and without
+		// the scope the fan-out multiplies the cluster's rows instead of splitting
+		// them. `dbid` is a column on every major 13–18 (pgversion's six
+		// StatStatements* sets all carry it second), so the filter needs no per-major
+		// column set — it is a WHERE, not a projection.
+		//
+		// The whole argument for this clause — why a subquery and not
+		// pg_database_oid, why current_database() and not a name — is on
+		// statStatementsScope, and it is measured on the reference cluster rather
+		// than reasoned. What belongs here is only the part specific to this call.
+		//
+		// An empty cfg.Database cannot reach this line: SQLConfig.withDefaults
+		// resolves the zero to DefaultDatabase, and the collector's own defaulted
+		// config is the only source of the spec.
+		spec.Where += " AND " + statStatementsScope
 		if c.excludeRole != "" {
 			spec.Where = "pg_catalog.pg_get_userbyid(userid) <> " + quoteSQLLiteral(c.excludeRole) +
 				" AND (" + spec.Where + ")"

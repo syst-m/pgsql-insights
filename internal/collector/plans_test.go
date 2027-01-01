@@ -155,7 +155,7 @@ func TestPlanPickRanksSkipsAndCaps(t *testing.T) {
 			stmtRow(t, tgt, map[string]string{"query": "SELECT b FROM t2", "total_exec_time": "90"}),
 			stmtRow(t, tgt, map[string]string{"query": "SELECT c FROM t3", "total_exec_time": "50"}),
 		}
-		idx, norms := NewPlanSampler(PlanConfig{PlansPerMinute: 5}).pick(rows)
+		idx, norms := NewPlanSampler(PlanConfig{PlansPerMinute: 5}).pick(rows, 1000)
 		want := []int{1, 2, 0}
 		if !reflect.DeepEqual(idx, want) {
 			t.Fatalf("pick indices = %v, want %v", idx, want)
@@ -171,7 +171,7 @@ func TestPlanPickRanksSkipsAndCaps(t *testing.T) {
 			stmtRow(t, tgt, map[string]string{"query": "SELECT b FROM t2", "total_exec_time": "90"}),
 			stmtRow(t, tgt, map[string]string{"query": "SELECT c FROM t3", "total_exec_time": "50"}),
 		}
-		idx, _ := NewPlanSampler(PlanConfig{PlansPerMinute: 2}).pick(rows)
+		idx, _ := NewPlanSampler(PlanConfig{PlansPerMinute: 2}).pick(rows, 1000)
 		want := []int{1, 2}
 		if !reflect.DeepEqual(idx, want) {
 			t.Fatalf("pick indices = %v, want %v (the two highest totals; the cap is the whole point)", idx, want)
@@ -183,7 +183,7 @@ func TestPlanPickRanksSkipsAndCaps(t *testing.T) {
 			stmtRow(t, tgt, map[string]string{"query": "SELECT b FROM t2", "total_exec_time": "50"}),
 			stmtRow(t, tgt, map[string]string{"query": "SELECT a FROM t1", "total_exec_time": "50"}),
 		}
-		idx, _ := NewPlanSampler(PlanConfig{PlansPerMinute: 1}).pick(rows)
+		idx, _ := NewPlanSampler(PlanConfig{PlansPerMinute: 1}).pick(rows, 1000)
 		if !reflect.DeepEqual(idx, []int{1}) {
 			t.Fatalf("pick indices = %v, want [1] (equal totals, so the template orders them)", idx)
 		}
@@ -198,7 +198,7 @@ func TestPlanPickRanksSkipsAndCaps(t *testing.T) {
 		if n := s.Config().Normalizer; n.Length != 64 {
 			t.Fatalf("Config().Normalizer.Length = %d, want 64", n.Length)
 		}
-		if idx, _ := s.pick(rows); len(idx) != 0 {
+		if idx, _ := s.pick(rows, 1000); len(idx) != 0 {
 			t.Fatalf("pick indices = %v, want none (a truncated template is not the statement)", idx)
 		}
 	})
@@ -208,7 +208,7 @@ func TestPlanPickRanksSkipsAndCaps(t *testing.T) {
 			stmtRow(t, tgt, map[string]string{"query": "", "total_exec_time": "99"}),
 			stmtRow(t, tgt, map[string]string{"query": "   ", "total_exec_time": "98"}),
 		}
-		if idx, _ := NewPlanSampler(PlanConfig{PlansPerMinute: 5}).pick(rows); len(idx) != 0 {
+		if idx, _ := NewPlanSampler(PlanConfig{PlansPerMinute: 5}).pick(rows, 1000); len(idx) != 0 {
 			t.Fatalf("pick indices = %v, want none", idx)
 		}
 	})
@@ -223,13 +223,13 @@ func TestPlanPickRanksSkipsAndCaps(t *testing.T) {
 			stmtRow(t, tgt, map[string]string{"query": "BEGIN", "total_exec_time": "700"}),
 			stmtRow(t, tgt, map[string]string{"query": "CREATE INDEX ON t8 (x)", "total_exec_time": "600"}),
 		}
-		if idx, _ := NewPlanSampler(PlanConfig{PlansPerMinute: 5}).pick(rows); len(idx) != 0 {
+		if idx, _ := NewPlanSampler(PlanConfig{PlansPerMinute: 5}).pick(rows, 1000); len(idx) != 0 {
 			t.Fatalf("pick indices = %v, want none", idx)
 		}
 	})
 
 	t.Run("empty input yields nothing and issues nothing", func(t *testing.T) {
-		idx, norms := NewPlanSampler(PlanConfig{}).pick(nil)
+		idx, norms := NewPlanSampler(PlanConfig{}).pick(nil, 1000)
 		if len(idx) != 0 || len(norms) != 0 {
 			t.Fatalf("pick(nil) = %v, %v; want two empties", idx, norms)
 		}
@@ -632,7 +632,7 @@ func TestPlanSampleCountsTheRound(t *testing.T) {
 			stmtRow(t, tgt, map[string]string{"query": raws[1], "total_exec_time": "200"}),
 			stmtRow(t, tgt, map[string]string{"query": raws[2], "total_exec_time": "100"}),
 		}
-		got, trips, err := s.sample(context.Background(), tx, rows)
+		got, trips, err := s.sample(context.Background(), tx, rows, nil)
 		if err != nil {
 			t.Fatalf("sample: %v", err)
 		}
@@ -663,7 +663,7 @@ func TestPlanSampleCountsTheRound(t *testing.T) {
 			stmtRow(t, tgt, map[string]string{"query": raws[0], "total_exec_time": "20"}),
 			stmtRow(t, tgt, map[string]string{"query": raws[1], "total_exec_time": "10"}),
 		}
-		got, trips, err := s.sample(context.Background(), tx, rows)
+		got, trips, err := s.sample(context.Background(), tx, rows, nil)
 		if err != nil {
 			t.Fatalf("sample: %v", err)
 		}
@@ -680,7 +680,7 @@ func TestPlanSampleCountsTheRound(t *testing.T) {
 
 	t.Run("a round with nothing to capture issues nothing", func(t *testing.T) {
 		s, tx, _ := planFixtureFor(t, nil)
-		got, trips, err := s.sample(context.Background(), tx, nil)
+		got, trips, err := s.sample(context.Background(), tx, nil, nil)
 		if err != nil || got != nil || trips != 0 {
 			t.Fatalf("sample(nil) = (%v, %d, %v), want (nil, 0, nil)", got, trips, err)
 		}
@@ -695,7 +695,7 @@ func TestPlanSampleCountsTheRound(t *testing.T) {
 		var s *PlanSampler
 		got, trips, err := s.sample(context.Background(), &planTx{}, []Row{
 			stmtRow(t, tgt, map[string]string{"query": "SELECT count(*) FROM customers"}),
-		})
+		}, nil)
 		if err != nil || got != nil || trips != 0 {
 			t.Fatalf("nil sampler = (%v, %d, %v), want (nil, 0, nil)", got, trips, err)
 		}
@@ -766,7 +766,7 @@ func TestStatementsAttachPlansToTheirRows(t *testing.T) {
 	info := []Row{stmtInfoRow(t, tgt, "app", "2026-11-01 00:00:00+00")}
 
 	s, planTxRows, _ := planFixtureFor(t, []string{raw})
-	c, _, tx := stmtFixtureWith(t, tgt, SQLConfig{Now: func() time.Time { return fixedClock }}, stmts, info)
+	c, _, tx := stmtFixtureWith(t, tgt, stmtClockCfg(), stmts, info)
 	// The two view queries come from the statements fixture; the capture's queries
 	// come from the plan fixture. One fake transaction answers both, which is the
 	// point: R3.10's capture is on the round's own transaction, not a second one.
@@ -796,9 +796,10 @@ func TestStatementsAttachPlansToTheirRows(t *testing.T) {
 	if row.Plan.SQL != raw {
 		t.Errorf("row.Plan.SQL = %q, want %q", row.Plan.SQL, raw)
 	}
-	// The extension-schema resolution + 2 view queries + 1 SET LOCAL + 3 capture queries.
-	if res.RoundTrips != 7 {
-		t.Errorf("RoundTrips = %d, want 7 (the resolution + 2 view queries + 4 from the sampler)", res.RoundTrips)
+	// The extension-schema resolution + 2 view queries + the pg_database
+	// enumeration + 1 SET LOCAL + 3 capture queries.
+	if res.RoundTrips != 8 {
+		t.Errorf("RoundTrips = %d, want 8 (the resolution + 2 view queries + the enumeration + 4 from the sampler)", res.RoundTrips)
 	}
 }
 
@@ -817,8 +818,8 @@ func TestStatementsWithoutASamplerIssueNoPlanQueries(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CollectStatements: %v", err)
 	}
-	if res.RoundTrips != 3 {
-		t.Errorf("RoundTrips = %d, want 3 (the resolution + 2 view queries; no sampler, so no plan queries)", res.RoundTrips)
+	if res.RoundTrips != 4 {
+		t.Errorf("RoundTrips = %d, want 4 (the resolution + 2 view queries + the pg_database enumeration; no sampler, so no plan queries)", res.RoundTrips)
 	}
 	if len(snaps) != 1 || len(snaps[0].Rows) != 1 {
 		t.Fatalf("got %d snapshots / %d rows, want 1 / 1", len(snaps), len(snaps[0].Rows))
