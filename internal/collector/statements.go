@@ -608,16 +608,16 @@ func (c *StatementsCollector) checkTarget(tgt Target) error {
 // minute). checkTarget is the half that still runs before Begin, so a target with
 // no major or no applicability costs zero round-trips.
 //
-// cfg travels in because the round fans out per database (R3.10's ruling (iii)) and
-// the projection is no longer a function of the view alone: the dbid filter is built
-// from cfg.Database, so one collector with two databases in its fan-out has two
-// different pg_stat_statements queries. Building the projections inside the
-// per-database transaction is what makes them match the transaction they run in, and
-// settings.go's runTx refuses the pairing when the two disagree for the same reason.
-func (c *StatementsCollector) projections(tgt Target, cfg SQLConfig, extSchema string) ([]viewProjection, error) {
+// No SQLConfig field enters the SQL, the fan-out notwithstanding (R3.10's ruling
+// (iii)): the dbid filter is `statStatementsScope`, whose right-hand side is
+// `pg_catalog.current_database()`, and the database a round reads is bound at
+// connect time, where pgxopener's DSN puts SQLConfig.Database in the URL path.
+// Building the projections inside each database's own transaction is what pairs a
+// projection with the transaction that runs it, and that needs the ordering alone.
+func (c *StatementsCollector) projections(tgt Target, extSchema string) ([]viewProjection, error) {
 	out := make([]viewProjection, 0, len(statementViews))
 	for _, v := range statementViews {
-		p, ok := Project(v, tgt.PGMajor, c.specFor(v, cfg, extSchema))
+		p, ok := Project(v, tgt.PGMajor, c.specFor(v, extSchema))
 		if !ok {
 			return nil, fmt.Errorf("collector %s: no projection for %s on PostgreSQL %d", CollectorStatement, v, tgt.PGMajor)
 		}
@@ -858,7 +858,7 @@ func (c *StatementsCollector) collectDatabase(ctx context.Context, tgt Target, c
 		}
 	}
 
-	projections, err := c.projections(tgt, cfg, extSchema)
+	projections, err := c.projections(tgt, extSchema)
 	if err != nil {
 		_ = tx.Rollback()
 		return dbRound{trips: trips, err: err}
@@ -1368,7 +1368,7 @@ func (c *StatementsCollector) WithExcludeRole(role string) *StatementsCollector 
 // The expression is schema-qualified per R2.5, which is what ValidateProjection
 // checks on the assembled WHERE; the same function the spec's usename Extra
 // already uses, so the filter compares on the value the row carries in `usename`.
-func (c *StatementsCollector) specFor(v pgversion.View, cfg SQLConfig, extSchema string) QuerySpec {
+func (c *StatementsCollector) specFor(v pgversion.View, extSchema string) QuerySpec {
 	spec := statementSpecs[v]
 	// Both views are the extension's, so both are qualified with the schema the
 	// round resolved. An empty extSchema cannot reach here: the round returns
@@ -1388,9 +1388,9 @@ func (c *StatementsCollector) specFor(v pgversion.View, cfg SQLConfig, extSchema
 		// statStatementsScope, and it is measured on the reference cluster rather
 		// than reasoned. What belongs here is only the part specific to this call.
 		//
-		// An empty cfg.Database cannot reach this line: SQLConfig.withDefaults
-		// resolves the zero to DefaultDatabase, and the collector's own defaulted
-		// config is the only source of the spec.
+		// Which is also why no SQLConfig reaches this function: the scope is the
+		// connection's own database, which pgxopener's DSN already bound from
+		// SQLConfig.Database, so naming it here too would be a second truth.
 		spec.Where += " AND " + statStatementsScope
 		if c.excludeRole != "" {
 			spec.Where = "pg_catalog.pg_get_userbyid(userid) <> " + quoteSQLLiteral(c.excludeRole) +

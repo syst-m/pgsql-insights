@@ -83,7 +83,7 @@ func stmtTarget(major int) Target {
 // is given the same database, so the two halves of a fixture agree.
 func stmtProjections(t *testing.T, tgt Target) []viewProjection {
 	t.Helper()
-	pps, err := NewStatementsCollector(nil, stmtCfg()).projections(tgt, stmtCfg(), stmtSchema)
+	pps, err := NewStatementsCollector(nil, stmtCfg()).projections(tgt, stmtSchema)
 	if err != nil {
 		t.Fatalf("projections(PG%d): %v", tgt.PGMajor, err)
 	}
@@ -100,7 +100,7 @@ func stmtProjections(t *testing.T, tgt Target) []viewProjection {
 // full projection result, and uninteresting, so no test accidentally depends on it.
 func stmtRow(t *testing.T, tgt Target, over map[string]string) Row {
 	t.Helper()
-	spec := NewStatementsCollector(nil, SQLConfig{}).specFor(pgversion.ViewStatStatements, stmtCfg(), stmtSchema)
+	spec := NewStatementsCollector(nil, SQLConfig{}).specFor(pgversion.ViewStatStatements, stmtSchema)
 	p, ok := Project(pgversion.ViewStatStatements, tgt.PGMajor, spec)
 	if !ok {
 		t.Fatalf("PG%d: no projection for pg_stat_statements", tgt.PGMajor)
@@ -137,7 +137,7 @@ func stmtRow(t *testing.T, tgt Target, over map[string]string) Row {
 // is nothing to leave out: the builder takes the two values plus the datname Extra.
 func stmtInfoRow(t *testing.T, tgt Target, datname, statsReset string) Row {
 	t.Helper()
-	spec := NewStatementsCollector(nil, SQLConfig{}).specFor(pgversion.ViewStatStatementsInfo, stmtCfg(), stmtSchema)
+	spec := NewStatementsCollector(nil, SQLConfig{}).specFor(pgversion.ViewStatStatementsInfo, stmtSchema)
 	p, ok := Project(pgversion.ViewStatStatementsInfo, tgt.PGMajor, spec)
 	if !ok {
 		t.Fatalf("PG%d: no projection for pg_stat_statements_info", tgt.PGMajor)
@@ -1251,7 +1251,7 @@ func stmtScopedWhere() string {
 func TestStatementsExcludeRoleIsTheBelt(t *testing.T) {
 	t.Run("no role configured leaves the const alone", func(t *testing.T) {
 		c := NewStatementsCollector(nil, SQLConfig{})
-		spec := c.specFor(pgversion.ViewStatStatements, stmtCfg(), stmtSchema)
+		spec := c.specFor(pgversion.ViewStatStatements, stmtSchema)
 		if spec.Where != stmtScopedWhere() {
 			t.Errorf("spec.Where changed without a role being set:\n got %q\nwant %q", spec.Where, stmtScopedWhere())
 		}
@@ -1267,7 +1267,7 @@ func TestStatementsExcludeRoleIsTheBelt(t *testing.T) {
 	t.Run("a configured role is added in front of the parenthesised text filter", func(t *testing.T) {
 		c := NewStatementsCollector(nil, SQLConfig{}).WithExcludeRole("appuser")
 		want := "pg_catalog.pg_get_userbyid(userid) <> 'appuser' AND (" + stmtScopedWhere() + ")"
-		if got := c.specFor(pgversion.ViewStatStatements, stmtCfg(), stmtSchema).Where; got != want {
+		if got := c.specFor(pgversion.ViewStatStatements, stmtSchema).Where; got != want {
 			t.Errorf("role filter:\n got %q\nwant %q", got, want)
 		}
 	})
@@ -1277,7 +1277,7 @@ func TestStatementsExcludeRoleIsTheBelt(t *testing.T) {
 	// the projection builder just assembled.
 	t.Run("the role value is quoted, not interpolated", func(t *testing.T) {
 		c := NewStatementsCollector(nil, SQLConfig{}).WithExcludeRole("o'brien")
-		got := c.specFor(pgversion.ViewStatStatements, stmtCfg(), stmtSchema).Where
+		got := c.specFor(pgversion.ViewStatStatements, stmtSchema).Where
 		if !strings.Contains(got, "<> 'o''brien'") {
 			t.Errorf("role name not SQL-quoted:\n%s", got)
 		}
@@ -1288,7 +1288,7 @@ func TestStatementsExcludeRoleIsTheBelt(t *testing.T) {
 	// TestStatementsQueriesAreSchemaQualified refuses a `query` filter on it.
 	t.Run("the info view never carries the role filter", func(t *testing.T) {
 		c := NewStatementsCollector(nil, SQLConfig{}).WithExcludeRole("appuser")
-		if got := c.specFor(pgversion.ViewStatStatementsInfo, stmtCfg(), stmtSchema).Where; got != "" {
+		if got := c.specFor(pgversion.ViewStatStatementsInfo, stmtSchema).Where; got != "" {
 			t.Errorf("pg_stat_statements_info carries a WHERE (%q); the view has no query column to filter", got)
 		}
 	})
@@ -1533,7 +1533,7 @@ const stmtScopeClause = statStatementsScope
 func TestStatementsDbidFilterPinsThePerDatabaseRead(t *testing.T) {
 	tgt := stmtTarget(16)
 	cfg := stmtCfg()
-	pps, err := NewStatementsCollector(nil, cfg).projections(tgt, cfg, stmtSchema)
+	pps, err := NewStatementsCollector(nil, cfg).projections(tgt, stmtSchema)
 	if err != nil {
 		t.Fatalf("projections: %v", err)
 	}
@@ -1951,7 +1951,7 @@ func TestStatementsPlanBudgetIsPerClusterNotPerDatabase(t *testing.T) {
 // of mistake as the query-keyed fixture above.
 func TestStatementsR28ExcludesOurOwnProjectionNotTheApplicationsReadOfTheView(t *testing.T) {
 	cfg := stmtCfg()
-	pps, err := NewStatementsCollector(nil, cfg).projections(stmtTarget(16), cfg, stmtSchema)
+	pps, err := NewStatementsCollector(nil, cfg).projections(stmtTarget(16), stmtSchema)
 	if err != nil {
 		t.Fatalf("projections: %v", err)
 	}
