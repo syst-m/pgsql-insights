@@ -1032,8 +1032,27 @@ spec:
         # hits/reads) but not the metrics; these two names follow Cloud SQL's
         # insights/aggregate vocabulary (spec §3.7). If Phase 2 names them
         # differently, edit these two rules only.
+        #
+        # Both ratios were rewritten once they had been firing on real traffic
+        # (since 467554c enabled the scrape), because the old shape had two
+        # faults, measured not assumed:
+        #   (a) clamp_min(denominator, 1) fabricates a zero ratio out of no
+        #       traffic -- the floor is in units of blocks (or seconds) per
+        #       second, so any cluster below 1 unit/s is understated by the
+        #       full denominator. Half a block per second at a 98 % hit ratio
+        #       evaluated as 0.5 and fired. Without the clamp an idle fleet is
+        #       NaN, and a filter comparison drops NaN, so an idle cluster is
+        #       silently quiet -- the correct silence, not a firing one.
+        #   (b) a bare sum() aggregated away namespace and cluster, so the
+        #       summary annotation rendered as "/". Every other per-cluster
+        #       rule here already groups; these two were the outliers.
+        # The `and ... > 0.1` volume floor (≈90 blocks per 15 m for the hit
+        # ratio) removes the noise band where a tiny nonzero denominator lets
+        # one missed block swing the ratio to 0 or 1. The 0.1 is an
+        # engineering choice: this file's header declares threshold calibration
+        # against a real fleet unperformed, and it remains unperformed.
         - alert: PGSICacheHitRatioLow
-          expr: sum(rate(pgsi_query_shared_blocks_hit_total[15m])) / clamp_min(sum(rate(pgsi_query_shared_blocks_hit_total[15m]) + rate(pgsi_query_shared_blocks_read_total[15m])), 1) < 0.9
+          expr: sum by (namespace, cluster) (rate(pgsi_query_shared_blocks_hit_total[15m])) / sum by (namespace, cluster) (rate(pgsi_query_shared_blocks_hit_total[15m]) + rate(pgsi_query_shared_blocks_read_total[15m])) < 0.9 and sum by (namespace, cluster) (rate(pgsi_query_shared_blocks_hit_total[15m]) + rate(pgsi_query_shared_blocks_read_total[15m])) > 0.1
           for: 30m
           labels:
             severity: warning
@@ -1047,8 +1066,19 @@ spec:
               Insights "cache" card (R5.1).
             runbook_url: https://github.com/syst-m/pgsql-insights/blob/main/docs/runbooks/pgsi-cache-hit-ratio.md
 
+        # Same two faults, opposite direction: clamp_min under-reported the
+        # lock share on any cluster below 1 execution-second/s (0.15 s of lock
+        # per 0.5 s of execution is 30 % lock-dominant, and the clamped form
+        # reported 0.15 and stayed quiet), and the bare sum() dropped the
+        # attribution labels. Grouped and unclamped here too; the volume floor
+        # sits on the execution-time denominator (0.1 s/s ≈ 6 s of execution
+        # per minute) and, like the hit ratio's, is uncalibrated against a
+        # real fleet. Note the numerator's metric is exported by nothing yet
+        # (A3's S25 withholds lock_time from the per-query member list), so
+        # until that export exists this rule evaluates NaN and stays quiet --
+        # recorded here, not fixed: whether the member ships is A3's ruling.
         - alert: PGSILockWaitDominant
-          expr: sum(rate(pgsi_query_lock_time_seconds_total[15m])) / clamp_min(sum(rate(pgsi_query_execution_time_seconds_total[15m])), 1) > 0.25
+          expr: sum by (namespace, cluster) (rate(pgsi_query_lock_time_seconds_total[15m])) / sum by (namespace, cluster) (rate(pgsi_query_execution_time_seconds_total[15m])) > 0.25 and sum by (namespace, cluster) (rate(pgsi_query_execution_time_seconds_total[15m])) > 0.1
           for: 30m
           labels:
             severity: warning

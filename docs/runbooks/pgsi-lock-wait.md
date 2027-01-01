@@ -11,8 +11,9 @@
 > Phase 2 picks it.
 
 ```promql
-sum(rate(pgsi_query_lock_time_seconds_total[15m]))
-  / clamp_min(sum(rate(pgsi_query_execution_time_seconds_total[15m])), 1) > 0.25
+sum by (namespace, cluster) (rate(pgsi_query_lock_time_seconds_total[15m]))
+  / sum by (namespace, cluster) (rate(pgsi_query_execution_time_seconds_total[15m])) > 0.25
+  and sum by (namespace, cluster) (rate(pgsi_query_execution_time_seconds_total[15m])) > 0.1
 ```
 
 ## What it means
@@ -22,10 +23,22 @@ executing. R9.4 exports lock time per (cluster, db, user) alongside execution ti
 R3.7 names lock wait as one of the three load-attribution axes (exec vs plan, IO, lock),
 so this is the aggregate view of what R4.4's blocking chain shows per session.
 
-The `clamp_min(…, 1)` on the denominator is the same guard as the hit-ratio rule: on a
-cluster doing nothing, execution time is ~0 and the ratio becomes infinite, which would
-page for contention on an idle database. Clamping makes the ratio 0 when there is no
-work, which is the honest answer.
+This rule carries **no denominator clamp**, for the same reason as the hit-ratio rule
+and with the same measured history: the `clamp_min(…, 1)` it replaced under-reported
+the lock share on any cluster below 1 execution-second per second — 0.15 s of lock
+per 0.5 s of execution is 30 % lock-dominant, and the clamped form reported 0.15 and
+stayed quiet. Unclamped, an idle cluster evaluates `0/0` → `NaN`, and the comparison
+drops `NaN` — silence on no traffic, which is the honest answer. The `and … > 0.1`
+volume floor (0.1 s of execution per second ≈ 6 s per minute) removes the noise band
+where one lock event against a tiny denominator swings the ratio; like the hit
+ratio's floor, it is uncalibrated against a real fleet. Both sides group by
+`(namespace, cluster)` so the alert attributes to a namespace and a cluster.
+
+One state to know before chasing a silent rule: `pgsi_query_lock_time_seconds_total`
+is not emitted by anything yet — A3's S25 withholds `lock_time` from the
+per-query member list pending an R9.4-granularity export that does not exist — so
+until that export ships, the numerator is absent, the ratio is `NaN`, and the rule
+cannot fire. Whether that member ships is a ruling, not a chart bug.
 
 What this rule cannot tell you is *which* query. R9.1's two-plane rule keeps lock totals
 in `/metrics` and every session's identity in the API, so the alert names the cluster and

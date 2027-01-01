@@ -12,7 +12,11 @@
 > changes with them.
 
 ```promql
-sum(rate(pgsi_query_shared_blocks_hit_total[15m])) / clamp_min(sum(rate(pgsi_query_shared_blocks_hit_total[15m]) + rate(pgsi_query_shared_blocks_read_total[15m])), 1) < 0.9
+sum by (namespace, cluster) (rate(pgsi_query_shared_blocks_hit_total[15m]))
+  / sum by (namespace, cluster) (rate(pgsi_query_shared_blocks_hit_total[15m])
+    + rate(pgsi_query_shared_blocks_read_total[15m])) < 0.9
+  and sum by (namespace, cluster) (rate(pgsi_query_shared_blocks_hit_total[15m])
+    + rate(pgsi_query_shared_blocks_read_total[15m])) > 0.1
 ```
 
 ## What it means
@@ -23,11 +27,24 @@ how often Postgres found a block already in `shared_buffers` instead of reading 
 disk. Below 90 % means a growing share of query time is spent on physical IO, which
 shows up as execution time rising while query counts stay flat.
 
-The `clamp_min(…, 1)` on the denominator is what makes the rule safe on a quiet
-database. Without it a cluster with almost no activity produces `0/0` → `NaN`, and
-`NaN < 0.9` is false — so an idle cluster silently stops being monitored. Clamping the
-denominator to at least 1 makes the ratio evaluate to 0 on a cluster doing nothing,
-which is the honest answer and does not fire.
+The rule carries **no denominator clamp**, and that is deliberate. The form it
+replaced clamped the denominator with `clamp_min(…, 1)` and claimed an idle
+cluster's clamped ratio of 0 "does not fire" — it did: `0 < 0.9` is true, and the
+floor is in units of blocks per second, so it understated the ratio by the whole
+denominator for any cluster below 1 block/s. A cluster doing half a block per
+second at a **98 % hit ratio** reported 0.5 and fired `warning`. Without a clamp an
+idle cluster evaluates `0/0` → `NaN`, and a filter comparison drops `NaN`, so an
+idle cluster is silently quiet — the correct silence, because there is no ratio to
+report on no traffic.
+
+The `and … > 0.1` volume floor (≈90 blocks per 15 m) removes the noise band where
+a tiny nonzero denominator lets one missed block swing the ratio to 0 or 1. The
+0.1 is an engineering choice, not a measured calibration — real-fleet threshold
+calibration is declared unperformed in the chart's rule header and remains so.
+
+Both sides group by `(namespace, cluster)`, so the alert attributes: the summary
+renders as `<namespace>/<cluster>`, where the ungrouped `sum()` the rule used to
+carry rendered as `/`.
 
 ## First three commands
 

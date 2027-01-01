@@ -579,15 +579,15 @@ func DefaultCatalogue() *Catalogue {
 	// member has to be named there to exist.
 	//
 	// cache_hit_ratio: R5.2 names "cache hit ratio" as a *ratio*, not a gauge.
-	// The formula is the one the committed rule set already uses
-	// (PGSICacheHitRatioLow), so the rule and the API answer with the same
-	// arithmetic.
+	// The formula is the rule set's own arithmetic (PGSICacheHitRatioLow) --
+	// hit over hit+reads, grouped on (namespace, cluster) like the rule and
+	// unclamped; the clamp_min it replaced fabricated 0 out of no traffic.
 	entries = append(entries, CatalogueEntry{
 		Name:        FamilyAggregate + ".cache_hit_ratio",
 		Family:      FamilyAggregate,
 		Metric:      "",
 		Unit:        derivedUnits[FamilyAggregate+".cache_hit_ratio"],
-		Query:       "sum(rate(pgsi_query_shared_blocks_hit_total[5m])) / clamp_min(sum(rate(pgsi_query_shared_blocks_hit_total[5m]) + rate(pgsi_query_shared_blocks_read_total[5m])), 1)",
+		Query:       "sum by (namespace, cluster) (rate(pgsi_query_shared_blocks_hit_total[5m])) / sum by (namespace, cluster) (rate(pgsi_query_shared_blocks_hit_total[5m]) + rate(pgsi_query_shared_blocks_read_total[5m]))",
 		ResultType:  ResultTypeVector,
 		Endpoint:    QueryMetricsPath,
 		Description: "R5.2/R9.4 cache hit ratio, derived from the hit and read counters (same formula as the PGSICacheHitRatioLow rule); no metric of its own.",
