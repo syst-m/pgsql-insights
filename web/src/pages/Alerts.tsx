@@ -239,25 +239,25 @@ export const ALERT_RULES: readonly AlertRule[] = [
     expr: "(pgsi_store_size_bytes / 536870912) > 0.9",
     runbookUrl: "https://github.com/syst-m/pgsql-insights/blob/main/docs/runbooks/pgsi-store-capacity.md",
   },
-  // PGSICacheHitRatioLow — `../../../chart/templates/prometheusrule.yaml:304`, group pgsi.warning, `for: 30m`
+  // PGSICacheHitRatioLow — `../../../chart/templates/prometheusrule.yaml:323`, group pgsi.warning, `for: 30m`
   {
     name: "PGSICacheHitRatioLow",
     group: "pgsi.warning",
     severity: "warning",
     forSeconds: 1800,
-    expr: "sum(rate(pgsi_query_shared_blocks_hit_total[15m])) / clamp_min(sum(rate(pgsi_query_shared_blocks_hit_total[15m]) + rate(pgsi_query_shared_blocks_read_total[15m])), 1) < 0.9",
+    expr: "sum by (namespace, cluster) (rate(pgsi_query_shared_blocks_hit_total[15m])) / sum by (namespace, cluster) (rate(pgsi_query_shared_blocks_hit_total[15m]) + rate(pgsi_query_shared_blocks_read_total[15m])) < 0.9 and sum by (namespace, cluster) (rate(pgsi_query_shared_blocks_hit_total[15m]) + rate(pgsi_query_shared_blocks_read_total[15m])) > 0.1",
     runbookUrl: "https://github.com/syst-m/pgsql-insights/blob/main/docs/runbooks/pgsi-cache-hit-ratio.md",
   },
-  // PGSILockWaitDominant — `../../../chart/templates/prometheusrule.yaml:319`, group pgsi.warning, `for: 30m`
+  // PGSILockWaitDominant — `../../../chart/templates/prometheusrule.yaml:349`, group pgsi.warning, `for: 30m`
   {
     name: "PGSILockWaitDominant",
     group: "pgsi.warning",
     severity: "warning",
     forSeconds: 1800,
-    expr: "sum(rate(pgsi_query_lock_time_seconds_total[15m])) / clamp_min(sum(rate(pgsi_query_execution_time_seconds_total[15m])), 1) > 0.25",
+    expr: "sum by (namespace, cluster) (rate(pgsi_query_lock_time_seconds_total[15m])) / sum by (namespace, cluster) (rate(pgsi_query_execution_time_seconds_total[15m])) > 0.25 and sum by (namespace, cluster) (rate(pgsi_query_execution_time_seconds_total[15m])) > 0.1",
     runbookUrl: "https://github.com/syst-m/pgsql-insights/blob/main/docs/runbooks/pgsi-lock-wait.md",
   },
-  // PGSIVersionSkew — `../../../chart/templates/prometheusrule.yaml:335`, group pgsi.warning, `for: 30m`
+  // PGSIVersionSkew — `../../../chart/templates/prometheusrule.yaml:365`, group pgsi.warning, `for: 30m`
   {
     name: "PGSIVersionSkew",
     group: "pgsi.warning",
